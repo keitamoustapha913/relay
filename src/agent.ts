@@ -336,11 +336,11 @@ relay --version        Show the installed version`);
         if (!draft.plan.permissionGap) planning.report("Plan ready for review", draft.plan.understanding);
         if (planning.warning) terminalOutput.error(planning.warning);
         draft.plannedAccess = access;
-        if (!planner.id) throw new Error("Could not save this planning session.");
-        thread = openThread(options, planner.id, folder);
+        if (!planner.id && draft.plan.schedule?.depth!=="minimal") throw new Error("Could not save this planning session.");
+        if (planner.id) thread = openThread(options, planner.id, folder);
         remember();
         sessionName ??= goal.objective;
-        saveGoal(planner.id, goal);
+        if (planner.id) saveGoal(planner.id, goal);
         await saveName();
         await refreshUsage();
       }
@@ -381,7 +381,7 @@ relay --version        Show the installed version`);
         }
         approve(goal);
         if (pair) pair.accessFixed = true;
-        saveGoal(thread.id!, goal);
+        if (thread.id) saveGoal(thread.id, goal);
         return runGoal(goal);
       }
       if (/^(?:sk-|ghp_|github_pat_|AIza|Bearer |-----BEGIN .*PRIVATE KEY)|^[A-Z_]*(?:KEY|TOKEN|PASSWORD|SECRET)\s*=/i.test(answer)) {
@@ -480,23 +480,29 @@ relay --version        Show the installed version`);
     try {
       if (thread.id) saveRun(thread.id);
       if (goal.adaptive) {
-        if (!thread.id) throw new Error("Adaptive needs its approved planning session.");
         const stats=goal.adaptive;
         const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
         messages.status=status(describe(choice));
         messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:0};
         messages.tokens=stats.plannerTokens+stats.builderTokens;
-        const id=thread.id;
+        const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
-          await execute(goal,{cli,home,thread:id,options,folder,signal:controller.signal,messages,
-            save:()=>saveRun(id),previousTokens:context?.total ?? stats.plannerTokens});
+          await execute(goal,{cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
+            started(id) {
+              thread=openThread(options,id,folder);
+              remember();
+              conversation.flush();
+              saveRun(id);
+            },
+            save,previousTokens:context?.total ?? stats.plannerTokens});
+          await saveName();
         } catch (error) {
           if (!controller.signal.aborted) {
             goal.status="blocked";
             const message=String(error);
             goal.note={current:"Stopped before finishing.",verified:goal.note?.verified??"",decisions:"",remaining:message.slice(0,800),next:"Review the issue and use /goal resume."};
             addChat(messages,"Agent",message);
-            saveRun(id);
+            save();
           }
         }
         await refreshUsage();
@@ -682,7 +688,9 @@ relay --version        Show the installed version`);
   }
 
   async function goalCommand(command: string) {
-    const saved = loadGoal(thread.id);
+    // A minimal plan can be reviewed and paused before Codex assigns a thread.
+    const pending = !thread.id && conversation.goal?.adaptive ? conversation.goal : undefined;
+    const saved = loadGoal(thread.id) ?? pending;
     if (command === "plan") {
       if (saved?.autonomous?.plan) {
         showPlan(saved);
@@ -697,7 +705,8 @@ relay --version        Show the installed version`);
       return;
     }
     if (command === "clear") {
-      if (thread.id) { conversation.clearGoal(); clearGoal(thread.id); }
+      conversation.clearGoal();
+      if (thread.id) clearGoal(thread.id);
       const last = runtime?.read();
       if (last?.kind === "goal" && last.thread === thread.id) runtime?.clear();
       terminalOutput.log("Goal and saved goal chat cleared.");

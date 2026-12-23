@@ -120,7 +120,8 @@ Saved sessions are associated with the working directory. Relay stores its goal 
 
 ## Adaptive goals
 
-[Read the comparison of time, token use and tested behavior](docs/adaptive-benchmark.md).
+[Initial mode comparison](docs/adaptive-benchmark.md) ·
+[Compare the original and updated planning depths](docs/adaptive-depth.md).
 
 Choose **Adaptive** in `/goal` or type `/goal adaptive` followed by your request. Select the manager and builder models and their reasoning levels. Review the proposed steps, checks, files and strategy. Describe changes or type `approve` to begin. The other modes keep their existing behavior.
 
@@ -130,7 +131,19 @@ Choose **Adaptive** in `/goal` or type `/goal adaptive` followed by your request
 | Pair | The manager gives one builder the whole plan |
 | Parallel | Relay runs up to two independent builders at a time and waits for required earlier steps before combining their work |
 
-You can ask for a different strategy during review. A small job may take less time as an ordinary prompt because Adaptive always prepares a plan for approval.
+### How much planning does Relay do?
+
+- **Minimal** prepares a local one-step plan without a model call for a narrow edit to one small, existing workspace file. For example, try `/goal adaptive Fix the off-by-one error. Only modify count.ts.` Relay asks for approval before the first model call.
+- **Short** asks the manager for a compact checklist with instructions and checks in one pass.
+- **Full** adds detailed design, checks and dependencies for larger requests or work involving sensitive operations. Say “use a full plan” when you want that detail.
+
+Relay uses request length, file references and scope cues to select the depth. Revisions to a minimal plan go through the manager. You can still change the plan or save it for later before any work begins.
+
+### When does Relay delegate?
+
+For automatic decisions, the manager estimates time and total tokens including handoffs and combined checks. Relay keeps work with the simpler option if it should take less than a minute. Otherwise delegation must save at least 20% in time with at most 10% more tokens, or save at least 20% in tokens without taking longer. Two builders must beat Solo and any qualifying one-builder option. These are estimates, and actual usage can differ.
+
+During review, reply `solo`, `pair` or `parallel` to request a strategy, or `automatic` to restore the normal decision. Explicit requests skip the savings thresholds. File and permission checks still apply.
 
 Parallel work uses separate temporary copies with workspace permissions. It skips common sensitive files, Git metadata and installed Node dependencies. Relay uses one builder instead when it cannot split the steps safely, the project contains links or special files, the copy would exceed 5,000 files or 64 MiB, or permissions are different. Only approved regular file additions and edits are copied back. A conflicting edit pauses the goal. These checks protect the merge, and do not provide a security boundary or lock files against other programs. Avoid simultaneous edits by other agents in the same project.
 

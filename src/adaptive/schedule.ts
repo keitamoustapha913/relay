@@ -1,7 +1,12 @@
 import type { Pair } from "../pair/pair.ts";
 
 export type Job = { after: number[]; files: string[]; brief: string };
-export type Schedule = { strategy: "solo" | "pair" | "parallel"; reason: string; jobs: Job[] };
+export type Schedule = {
+  depth?: import("./planning.ts").Depth;
+  strategy: "solo" | "pair" | "parallel";
+  reason: string;
+  jobs: Job[];
+};
 export type Adaptive = Pair & {
   planningMs: number;
   executionMs: number;
@@ -48,7 +53,7 @@ after lists only earlier step numbers (one-based) whose results are required, []
 files lists exact project-relative paths this step may create or edit. No wildcards or directories.
 Avoid artificial dependencies. Combine work on the same file. Make a final integrated check depend on both branches.
 In brief give precise instructions including interfaces, edge cases and the expected check for this step.
-Leave firstAssignment empty. No subdelegation. The user approves the strategy and entire plan together.`;
+No subdelegation. The user approves the strategy and entire plan together.`;
 
 export function safeFile(file: string) {
   return (
@@ -123,23 +128,27 @@ export function validate(plan: Schedule | undefined, count: number, canSplit: bo
 export function summary(plan: Schedule) {
   return [
     "Adaptive · " + plan.strategy + " · " + plan.reason,
-    ...plan.jobs.map(
-      (job, i) =>
-        "Step " +
-        (i + 1) +
-        " · " +
-        (job.after.length ? "after " + job.after.join(", ") : "can start immediately") +
-        " · " +
-        (job.files.join(", ") || "no file changes") +
-        "\n" +
-        job.brief,
-    ),
+    ...(plan.depth ? ["Planning depth · " + plan.depth] : []),
+    ...(plan.depth && plan.depth !== "full"
+      ? []
+      : plan.jobs.map(
+          (job, i) =>
+            "Step " +
+            (i + 1) +
+            " · " +
+            (job.after.length ? "after " + job.after.join(", ") : "can start immediately") +
+            " · " +
+            (job.files.join(", ") || "no file changes") +
+            "\n" +
+            job.brief,
+        )),
   ].join("\n");
 }
 
-export function metrics(a: Adaptive) {
+export function metrics(a: Adaptive, plan?: Schedule) {
   const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s";
   return (
+    (plan?.depth ? "Adaptive · " + plan.depth + " plan · " + plan.strategy + "\n" : "") +
     "Adaptive · Planning " +
     seconds(a.planningMs) +
     " · Work " +

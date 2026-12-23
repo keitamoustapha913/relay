@@ -55,7 +55,7 @@ export function showGoal(goal: Goal) {
     if (approved && evidence) terminalOutput.log(`Plan: ${evidence.filter(Boolean).length} of ${evidence.length} steps checked${review ? " · reviewing results" : ""}`);
     else terminalOutput.log("Waiting for plan approval.");
   }
-  if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive));
+  if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule));
   if (!goal.note) return;
   const labels = { current: "Progress", verified: "What worked", decisions: "What we learned", remaining: "Still left", next: "Next" };
   for (const key of fields) if (goal.note[key]) terminalOutput.log(labels[key] + ":", goal.note[key]);

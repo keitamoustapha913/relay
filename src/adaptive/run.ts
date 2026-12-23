@@ -51,7 +51,8 @@ export function checked(response: string, assigned: number[]): Result[] {
 type Context = {
   cli: string;
   home: string;
-  thread: string;
+  thread: string | null;
+  started?: (id:string)=>void;
   options: ThreadOptions;
   folder?: string;
   signal: AbortSignal;
@@ -61,13 +62,15 @@ type Context = {
 };
 
 export async function execute(goal: Goal, ctx: Context) {
-  const { cli, home, thread, options, folder, signal, messages, save } = ctx;
+  const { cli, home, options, folder, signal, messages, save } = ctx;
+  let thread=ctx.thread;
   const state = goal.autonomous!,
     stats = goal.adaptive!;
   const plan = state.plan!.schedule!,
     evidence = state.evidence!;
   const solo = plan.strategy === "solo",
     parallel = plan.strategy === "parallel";
+  if (!thread && !solo) throw new Error("Delegation needs a planning session.");
   const model = solo ? stats.planner : stats.builder;
   if (parallel && (options.sandboxMode !== "workspace-write" || folder))
     throw new Error(
@@ -156,7 +159,10 @@ export async function execute(goal: Goal, ctx: Context) {
             signal,
             child,
             (id) => {
-              if (!solo) linkBuilder(home, thread, id);
+              if (!thread) {
+                thread=id;
+                ctx.started?.(id);
+              } else if (!solo) linkBuilder(home,thread,id);
             },
             progress.update,
             resultsSchema,
