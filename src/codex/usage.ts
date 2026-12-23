@@ -29,10 +29,10 @@ export function recordUsage(stats: Usage, line: string) {
   }
   if (type === "response_item" && p.role === "user" && stats.role === "Other") {
     const text = p.content.map((item: {text?: string}) => item.text ?? "").join("\n");
-    if (text.startsWith("You are the read-only PLANNER.") ||
+    if (text.startsWith("Adaptive manager executing") || (text.startsWith("Goal for review only:") && text.includes("You are the Adaptive manager.")) || text.startsWith("You are the read-only PLANNER.") ||
         (text.startsWith("Goal for review only:") && text.includes("In firstAssignment give the builder"))) {
       stats.role = "Planner";
-    } else if (text.startsWith("Goal:") && text.includes("You are now the BUILDER. The planner handled design.")) {
+    } else if (text.startsWith("Adaptive builder executing") || (text.startsWith("Goal:") && text.includes("You are now the BUILDER. The planner handled design."))) {
       stats.role = "Builder";
     }
   }

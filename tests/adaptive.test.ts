@@ -1,0 +1,206 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ready, safeFile, validate, type Schedule } from "../src/adaptive/schedule.ts";
+import { projectCopy, publish } from "../src/adaptive/files.ts";
+import { checked } from "../src/adaptive/run.ts";
+
+function plan(): Schedule {
+  return {
+    strategy: "parallel",
+    reason: "Independent tasks",
+    jobs: [
+      { after: [], brief: "Build A", files: ["one.ts"] },
+      { after: [], brief: "Build B", files: ["two.ts"] },
+      { after: [], brief: "Build C", files: ["three.ts"] },
+      { after: [1, 2, 3], brief: "Check together", files: [] },
+    ],
+  };
+}
+
+test("Adaptive schedules two at most, waits for prerequisites and resumes without replay", () => {
+  const graph = plan();
+  validate(graph, 4, true);
+  assert.deepEqual(ready(graph, []), [1, 2]);
+  assert.deepEqual(ready(graph, ["ok", "ok"]), [3]);
+  assert.deepEqual(ready(graph, ["ok", "ok", "ok"]), [4]);
+  graph.jobs[0].after = [2];
+  assert.throws(() => validate(graph, 4, true), /earlier/);
+  assert.throws(() => validate(plan(), 3, true), /assignment/);
+});
+
+test("conflicting files serialize and unsafe or unnecessary parallelism becomes one pass", () => {
+  const graph = plan();
+  graph.jobs[1].files = ["ONE.ts"];
+  assert.deepEqual(ready(graph, []), [1, 3]);
+  graph.jobs[2].files = ["one.ts/child"];
+  validate(graph, 4, true);
+  assert.equal(graph.strategy, "pair");
+  assert.deepEqual(ready(graph, ["ok"]), [2, 3, 4]);
+  const limited = plan();
+  validate(limited, 4, false);
+  assert.equal(limited.strategy, "pair");
+  for (const file of [
+    "../out",
+    "/absolute",
+    ".git/config",
+    "secret.key",
+    "src/.env.local",
+    "data/./x",
+    "node_modules/pkg",
+  ])
+    assert.equal(safeFile(file), false);
+  for (const strategy of ["pair", "solo"] as const) {
+    const simple = { ...plan(), strategy };
+    validate(simple, 4, true);
+    assert.equal(simple.strategy, strategy);
+  }
+});
+
+test("builders see private copies and may only return their own outputs", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "adaptive-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, "one"), "original");
+  writeFileSync(join(root, ".env"), "ignored");
+  const a = projectCopy(root),
+    b = projectCopy(root);
+  t.after(() => {
+    a.close();
+    b.close();
+  });
+  assert.equal(existsSync(join(a.cwd, ".env")), false);
+  writeFileSync(join(a.cwd, "one"), "A");
+  writeFileSync(join(b.cwd, "two"), "B");
+  assert.equal(readFileSync(join(b.cwd, "one"), "utf8"), "original");
+  assert.throws(() => b.changes(["one"]), /Unapproved/);
+  const changes = [a.changes(["one"]), b.changes(["two"])];
+  assert.throws(() => publish([changes[0], changes[0]]), /Conflicting/);
+  publish(changes);
+  assert.equal(readFileSync(join(root, "two"), "utf8"), "B");
+  assert.equal(readFileSync(join(root, "one"), "utf8"), "A");
+  writeFileSync(join(root, "one"), "user edit");
+  assert.throws(() => publish(changes), /changed/);
+  assert.equal(readFileSync(join(root, "one"), "utf8"), "user edit");
+  symlinkSync(join(root, "one"), join(b.cwd, "link"));
+  assert.throws(() => b.changes(["two", "link"]), /link/);
+});
+
+test("a missing or duplicate result cannot complete the plan", () => {
+  const row = { step: 1, action: "fixed", evidence: "boundary test passed" };
+  const report = (...results: unknown[]) => JSON.stringify({ results, blocker: "" });
+  assert.deepEqual(checked(report(row), [1]), [row]);
+  assert.throws(() => checked(report(row, row), [1, 2]), /Missing/);
+  assert.throws(() => checked(report({ ...row, evidence: "pending" }), [1]), /Missing/);
+  assert.throws(() => checked(JSON.stringify({ blocker: "Missing account" }), [1]), /Missing account/);
+});
+
+test("preflight and publish stop when project paths are unsafe", async (t) => {
+  const { canCopy } = await import("../src/adaptive/files.ts");
+  const root = mkdtempSync(join(tmpdir(), "adaptive-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(canCopy(root), true);
+  const a = projectCopy(root);
+  t.after(() => a.close());
+  writeFileSync(join(a.cwd, "new"), "requested");
+  const result = a.changes(["new"]);
+  symlinkSync(join(root, "missing"), join(root, "new"));
+  assert.equal(canCopy(root), false);
+  assert.throws(() => publish([result]), /Unsafe destination/);
+  assert.equal(existsSync(join(root, "missing")), false);
+});
+
+test("parallel handoff saves both results and resumes at integration", async (t) => {
+  const { execute } = await import("../src/adaptive/run.ts");
+  const { documentText } = await import("../src/goals/autonomous.ts");
+  const { mkdirSync } = await import("node:fs");
+  const home = mkdtempSync(join(tmpdir(), "adaptive-"));
+  const cwd = process.cwd();
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(home, { recursive: true, force: true });
+  });
+  mkdirSync(join(home, "project"));
+  process.chdir(join(home, "project"));
+  const cli = join(home, "fixture.mjs");
+  writeFileSync(
+    cli,
+    `
+    import {createInterface} from "node:readline";
+    import {existsSync,writeFileSync} from "node:fs";
+    import {join} from "node:path";
+    const send = msg => console.log(JSON.stringify(msg));
+    let dir;
+    for await (const line of createInterface({input:process.stdin})) {
+      const {id,params}=JSON.parse(line);
+      if(id===1) send({id,result:{}});
+      if(id===2) {
+        dir=params.cwd;
+        send({id,result:{thread:{id:"child-"+process.pid}}});
+      }
+      if(id===3) {
+        const step=Number(params.input[0].text.match(/Work ONLY on steps ([0-9]+)/)[1]);
+        if(step===3 && (!existsSync(join(dir,"one.ts")) || !existsSync(join(dir,"two.ts")))) process.exit(1);
+        if(step!==3) writeFileSync(join(dir,step===1?"one.ts":"two.ts"),String(step));
+        const event=(method,values)=>send({method,params:{threadId:params.threadId,...values}});
+        send({id,result:{turn:{id:"turn"}}});
+        event("thread/tokenUsage/updated",{tokenUsage:{total:{totalTokens:100}}});
+        const text=JSON.stringify({results:[{step,action:"created",evidence:"check passed"}],blocker:""});
+        event("item/completed",{item:{type:"agentMessage",text}});
+        event("turn/completed",{turn:{status:"completed"}});
+      }
+    }
+  `,
+  );
+  const model = { model: "demo", modelReasoningEffort: "medium" } as const;
+  const graph = plan();
+  graph.jobs.splice(2, 1);
+  graph.jobs[2].after = [1, 2];
+  const goal: import("../src/goals/goal.ts").Goal = {
+    objective: "Combine",
+    references: [],
+    status: "paused",
+    step: 0,
+    adaptive: {
+      planner: model,
+      builder: model,
+      planningMs: 0,
+      executionMs: 0,
+      plannerTokens: 50,
+      builderTokens: 0,
+      overlapMs: 0,
+      calls: 0,
+    },
+    autonomous: {
+      approved: join(home, "approved.md"),
+      revisions: [],
+      evidence: ["", "", ""],
+      plan: { steps: ["First", "Second", "Check"], schedule: graph, understanding: "Build", needs: [] },
+    },
+  };
+  writeFileSync(goal.autonomous!.approved!, documentText(goal));
+  const stop = new AbortController();
+  const context = {
+    cli,
+    home,
+    thread: "parent",
+    options: { sandboxMode: "workspace-write" as const },
+    signal: stop.signal,
+    previousTokens: 50,
+    messages: { chat: [], draft: "", notice: "", pending: [] },
+    save() {
+      if (goal.step === 2) stop.abort();
+    },
+  };
+  await execute(goal, context);
+  assert.equal(goal.step, 2);
+  assert.equal(goal.adaptive!.calls, 2);
+  assert.equal(goal.adaptive!.builderTokens, 200);
+  const resumed = structuredClone(goal);
+  await execute(resumed, { ...context, signal: new AbortController().signal, save() {} });
+  assert.equal(resumed.status, "done");
+  assert.equal(resumed.adaptive!.calls, 3);
+  assert.equal(resumed.adaptive!.builderTokens, 300);
+  assert.equal(resumed.step, 3);
+});

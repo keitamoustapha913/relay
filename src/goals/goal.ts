@@ -1,3 +1,4 @@
+import { metrics } from "../adaptive/schedule.ts";
 import { output as terminalOutput } from "../terminal/output.ts";
 import { rmSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,6 +9,7 @@ const fields = ["current", "verified", "decisions", "remaining", "next"] as cons
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
+  adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;
   pair?: import("../pair/pair.ts").Pair;
   autonomous?: import("./autonomous.ts").Autonomous;
@@ -53,6 +55,7 @@ export function showGoal(goal: Goal) {
     if (approved && evidence) terminalOutput.log(`Plan: ${evidence.filter(Boolean).length} of ${evidence.length} steps checked${review ? " · reviewing results" : ""}`);
     else terminalOutput.log("Waiting for plan approval.");
   }
+  if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive));
   if (!goal.note) return;
   const labels = { current: "Progress", verified: "What worked", decisions: "What we learned", remaining: "Still left", next: "Next" };
   for (const key of fields) if (goal.note[key]) terminalOutput.log(labels[key] + ":", goal.note[key]);

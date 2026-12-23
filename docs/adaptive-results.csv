@@ -1,0 +1,23 @@
+Task,Mode,Seconds,Tokens,Astra,Luna,Reused input,Turns,Relay status,Quality
+bug,adaptive,37.1,102396,102396,0,83013,2,complete,9/9
+bug,lean,42.9,112514,29620,82894,78927,3,complete,9/9
+bug,pair,39.0,135061,44453,90608,81156,3,complete,9/9
+bug,solo,15.1,57250,57250,0,53152,1,complete,9/9
+check-pair,adaptive,82.8,129424,31284,98140,93898,2,complete,23/23
+check-parallel,adaptive,84.0,221490,31218,190272,165110,4,complete,23/23
+modules,adaptive,73.6,130473,130473,0,107027,2,complete,23/23
+modules,autonomous,111.0,287163,287163,0,258648,3,complete,23/23
+modules,default,40.0,75425,75425,0,58180,1,complete,23/23
+modules,goal-lean,186.3,394285,50153,344132,280790,7,complete,23/23
+modules,goal-pair,214.4,1374399,415281,959118,1142429,11,complete,23/23
+modules,lean,91.2,164838,30972,133866,127957,3,complete,23/23
+modules,pair,89.2,245119,48813,196306,165858,4,stopped,23/23
+modules,solo,29.9,44736,44736,0,34088,1,complete,23/23
+todo,adaptive,170.6,316243,316243,0,283019,2,complete,25/27
+todo,autonomous,303.9,1461240,1461240,0,1396230,3,stopped,25/27
+todo,default,181.6,477654,477654,0,437738,1,complete,25/27
+todo,goal-lean,192.3,297971,46636,251335,251940,2,stopped,2/27
+todo,goal-pair,412.5,1980910,487561,1493349,1699009,11,complete,23/27
+todo,lean,205.5,212886,31261,181625,166266,3,complete,24/27
+todo,pair,171.9,278869,52883,225986,204606,3,complete,24/27
+todo,solo,201.5,419581,419581,0,390069,1,complete,24/27

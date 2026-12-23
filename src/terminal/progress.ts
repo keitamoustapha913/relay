@@ -55,6 +55,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   const checked = new Set<number>();
   state?.evidence?.forEach((value, i) => { if (value) checked.add(i + 1); });
   let active = summarizing ? 0 : pair?.step ?? (state?.review ? 0 : steps.findIndex((_, i) => !checked.has(i + 1)) + 1);
+  if (messages.running) active=messages.running[0];
   const reports = new Map<number, { action: string; check: string }>();
   if (ordinary && !summarizing) active = reviewing ? steps.length : board?.active ?? 1;
   if (board) for (const [step, result] of Object.entries(board.results)) {
@@ -115,7 +116,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       const report = reports.get(n);
       const action = report?.action || board?.built[n] || state?.actions?.[selected];
       const check = checked.has(n) && (report?.check || state?.evidence?.[selected]);
-      const status = n === active ? (state?.review ? "Checking" : "In progress") : checked.has(n) ? "Done" : board?.built[n] ? "Built, not checked" : "Still left";
+      const status = (messages.running?.includes(n) ?? n === active) ? (state?.review ? "Checking" : "In progress") : checked.has(n) ? "Done" : board?.built[n] ? "Built, not checked" : "Still left";
       hint = `Step ${n} · Esc back · ↑↓ scroll · ${status}`;
       const section = (label: string, value: string) => {
         lines.push(accent(label), ...wrap(value, width));
@@ -129,7 +130,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       if (messages.readingPlan) hint = "↑↓ Select a step · Enter Details";
       for (const [i, step] of steps.entries()) {
         const n = i + 1;
-        const current = n === active;
+        const current = messages.running?.includes(n) ?? n === active;
         const label = current ? (state?.review ? "› Check" : "› Now") : checked.has(n) ? "✓ Done" : board?.built[n] ? "· Built" : "○ Left";
         const focus = messages.readingPlan && selected === i;
         const prefix = (messages.readingPlan ? (focus ? "▶ " : "  ") : "") + label.padEnd(8) + n + ". ";
@@ -222,8 +223,8 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const wide = width >= 85 && steps.length > 0 && messages.detailTop === undefined;
     const elapsed = Math.floor((Date.now() - started) / 1000);
     const clock = `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
-    const role = !pair ? "" : pair.assignment ? "Builder" : "Planner";
-    const stage = summarizing ? "Summarizing" : state?.review ? "Review" :
+    const role = goal.adaptive ? "Adaptive · "+state?.plan?.schedule?.strategy : !pair ? "" : pair.assignment ? "Builder" : "Planner";
+    const stage = messages.running && messages.running.length>1 ? "Steps "+messages.running.join(" + ") : summarizing ? "Summarizing" : state?.review ? "Review" :
       steps.length ? (active ? `Step ${active} of ${steps.length}` : "Checking the plan") : "Step " + (goal.step + 1);
     const stageLabel = [summarizing ? "" : role, stage, clock].filter(Boolean).join(" · ");
     const rows: string[] = [];
@@ -244,7 +245,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       messages.readingPlan ? (detail ? "Esc Back" : "Enter Details") : "↑↓ Scroll",
       !messages.readingPlan && width >= 51 ? "Enter Send" : ""].filter(Boolean).join(width < 45 ? " " : "   ");
     const tokens = (messages.tokens?.toLocaleString("en-US") ?? "?") + " tokens";
-    const counts = messages.roles && pair
+    const counts = messages.roles && (pair || goal.adaptive)
       ? `Planner ${messages.roles.Planner.toLocaleString("en-US")}   Builder ${messages.roles.Builder.toLocaleString("en-US")}` : "";
     const footer = [pad(counts, width - cells(tokens)) + bold(tokens), rule(width), keys];
     if (counts && cells(counts) + cells(tokens) + 1 > width) {

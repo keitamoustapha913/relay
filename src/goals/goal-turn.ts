@@ -7,6 +7,7 @@ export type Messages = {
   share?: import("../sharing/share.ts").Share;
   record?: (who: "You" | "Agent", text:string) => void;
   activity?: import("../terminal/activity.ts").Activity;
+  running?:number[];
   started?: number;
   status?: import("../terminal/ui.ts").Status;
   chat: ChatLine[];
@@ -33,7 +34,7 @@ export async function goalTurn(
   cli: string, threadId: string | null, options: ThreadOptions, folder: string | undefined,
   input: UserInput[], signal: AbortSignal, messages: Messages,
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
-  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared",
+  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(),
 ) {
   let response = "";
   let interrupt: (() => void) | undefined;
@@ -50,7 +51,7 @@ export async function goalTurn(
       if (id === 1) {
         send(threadId ? "thread/resume" : "thread/start", 2, {
           ...(threadId ? { threadId, excludeTurns: true } : { threadSource: pairMode === "isolated" ? "terminal_builder" : "terminal_harness" }),
-          cwd: process.cwd(), model: options.model, sandbox: options.sandboxMode,
+          cwd, model: options.model, sandbox: options.sandboxMode,
           approvalPolicy: options.approvalPolicy,
           config: {
             "sandbox_workspace_write.writable_roots": folder ? [folder] : [],

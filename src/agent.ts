@@ -1,3 +1,4 @@
+import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
@@ -311,22 +312,27 @@ relay --version        Show the installed version`);
 
   async function reviewGoal(goal: Goal, revision = "") {
     const draft = goal.autonomous!;
+    const pair = goal.adaptive ?? goal.pair;
     if (draft.approved) return runGoal(goal, revision);
     while (true) {
-      const access = goal.pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
+      const access = pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
         : mode === "read-only" ? "Read files only. Cannot save changes."
         : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
-      if (goal.pair) syncAccess(goal.pair, access);
+      if (pair) syncAccess(pair, access);
       if (!draft.plan || revision || draft.plannedAccess !== access) {
         if (revision) draft.revisions.push(revision);
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
-        const planner = openThread({ ...options, ...goal.pair?.planner, sandboxMode: "read-only" }, thread.id);
+        const planner = openThread({ ...options, ...pair?.planner, sandboxMode: "read-only" }, thread.id);
         const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
         planning.start("Preparing a plan", "Planner");
         const stop = showActivity(planning);
         const controller = new AbortController();
         track(goal,"running",()=>controller.abort());
-        draft.plan = await makePlan(planner, goal, access, planning,controller.signal).finally(stop);
+        const startedAt=Date.now();
+        draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace").finally(()=>{
+          if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;
+          stop();
+        });
         if (!draft.plan.permissionGap) planning.report("Plan ready for review", draft.plan.understanding);
         if (planning.warning) terminalOutput.error(planning.warning);
         draft.plannedAccess = access;
@@ -340,19 +346,19 @@ relay --version        Show the installed version`);
       }
       track(goal,"waiting");
       const gap = draft.plan.permissionGap?.trim();
-      if (goal.pair && gap) {
-        if (goal.pair.accessFixed) {
+      if (pair && gap) {
+        if (pair.accessFixed) {
           draft.plan = undefined;
           saveGoal(thread.id!, goal);
           return terminalOutput.log("Cannot proceed within the selected access.", gap);
         }
-        if (!await resolveGap(goal.pair, gap)) return;
+        if (!await resolveGap(pair, gap)) return;
         draft.plan = undefined;
         revision = "";
         saveGoal(thread.id!, goal);
         continue;
       }
-      if (goal.pair) terminalOutput.log("Planner:", describe(goal.pair.planner), "· Builder:", describe(goal.pair.builder));
+      if (pair) terminalOutput.log("Planner:", describe(pair.planner), "· Builder:", describe(pair.builder));
       showPlan(goal);
       conversation.add("Relay",documentText(goal),goal.reportRun);
       const needs = draft.plan.needs;
@@ -374,7 +380,7 @@ relay --version        Show the installed version`);
           continue;
         }
         approve(goal);
-        if (goal.pair) goal.pair.accessFixed = true;
+        if (pair) pair.accessFixed = true;
         saveGoal(thread.id!, goal);
         return runGoal(goal);
       }
@@ -473,6 +479,29 @@ relay --version        Show the installed version`);
     terminalOutput.log(ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
     try {
       if (thread.id) saveRun(thread.id);
+      if (goal.adaptive) {
+        if (!thread.id) throw new Error("Adaptive needs its approved planning session.");
+        const stats=goal.adaptive;
+        const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
+        messages.status=status(describe(choice));
+        messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:0};
+        messages.tokens=stats.plannerTokens+stats.builderTokens;
+        const id=thread.id;
+        try {
+          await execute(goal,{cli,home,thread:id,options,folder,signal:controller.signal,messages,
+            save:()=>saveRun(id),previousTokens:context?.total ?? stats.plannerTokens});
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            goal.status="blocked";
+            const message=String(error);
+            goal.note={current:"Stopped before finishing.",verified:goal.note?.verified??"",decisions:"",remaining:message.slice(0,800),next:"Review the issue and use /goal resume."};
+            addChat(messages,"Agent",message);
+            saveRun(id);
+          }
+        }
+        await refreshUsage();
+        if (!controller.signal.aborted) { showGoal(goal); return; }
+      }
       let failures = 0;
       let stalled = 0;
       while (!controller.signal.aborted) {
@@ -685,6 +714,7 @@ relay --version        Show the installed version`);
       terminalOutput.log("Use /goal resume [guidance] or /goal clear before starting another goal.");
       return;
     }
+    let adaptive = /^adaptive(?:\s|$)/i.test(command);
     let optimized = /^lean(?:\s|$)/i.test(command);
     let paired = optimized || /^pair(?:\s|$)/i.test(command);
     let autonomous = /^autonomous(?:\s|$)/i.test(command);
@@ -694,12 +724,15 @@ relay --version        Show the installed version`);
         ["Autonomous", "Approve once, then let one model finish."],
         ["Planner + Builder", "One plans and reviews. One builds and tests."],
         ["Optimized pair", "Two models with shorter reports between them."],
+        ["Adaptive","Approve one plan. Use one model, a pair, or two independent builders."],
       ]);
-      if (!modeChoice || !/^(default|autonomous|optimized pair|planner \+ builder)$/i.test(modeChoice)) return;
+      if (!modeChoice || !/^(default|adaptive|autonomous|optimized pair|planner \+ builder)$/i.test(modeChoice)) return;
+      adaptive = modeChoice === "Adaptive";
       optimized = modeChoice === "Optimized pair";
       paired = optimized || modeChoice === "Planner + Builder";
       autonomous = modeChoice.toLowerCase() === "autonomous";
-    } else if (autonomous || paired) command = command.slice(paired ? 4 : 10).trim();
+    } else if (autonomous || paired || adaptive) command = command.slice(adaptive ? 8 : paired ? 4 : 10).trim();
+    if (adaptive) paired = true;
     const pair = paired ? await choosePair(optimized) : undefined;
     if (paired && !pair) return;
     if (!command) {
@@ -712,7 +745,8 @@ relay --version        Show the installed version`);
     startGoal(goal);
     if (goal.references.length) terminalOutput.log("Attached:", goal.references.join(", "));
     if (!autonomous && !pair) return runGoal(goal);
-    goal.pair = pair;
+    if (adaptive && pair) goal.adaptive={...pair,planningMs:0,executionMs:0,plannerTokens:0,builderTokens:0,calls:0,overlapMs:0};
+    else goal.pair = pair;
     goal.autonomous = { revisions: [] };
     await reviewGoal(goal);
   }

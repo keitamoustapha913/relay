@@ -103,6 +103,7 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | --- | --- |
 | `/agent` | Start another agent in the same folder |
 | `/agents` | See agents and their progress |
+| `/goal adaptive` | Review a plan that chooses how many builders to use |
 | `/goal` | Start or resume a longer task with progress updates |
 | `/pair`, `/lean` | Choose a planner and builder for a task |
 | `/model` | Choose a model and reasoning effort |
@@ -117,11 +118,30 @@ Scroll with the mouse wheel, Shift plus the arrow keys, or Page Up and Page Down
 
 Saved sessions are associated with the working directory. Relay stores its goal and message records in `terminal-goals` under `CODEX_HOME` (by default `~/.codex`). Review exported files for private information before sharing them.
 
+## Adaptive goals
+
+[Read the comparison of time, token use and tested behavior](docs/adaptive-benchmark.md).
+
+Choose **Adaptive** in `/goal` or type `/goal adaptive` followed by your request. Select the manager and builder models and their reasoning levels. Review the proposed steps, checks, files and strategy. Describe changes or type `approve` to begin. The other modes keep their existing behavior.
+
+| Strategy | Who does the work |
+| --- | --- |
+| Solo | The manager implements and checks the plan itself |
+| Pair | The manager gives one builder the whole plan |
+| Parallel | Relay runs up to two independent builders at a time and waits for required earlier steps before combining their work |
+
+You can ask for a different strategy during review. A small job may take less time as an ordinary prompt because Adaptive always prepares a plan for approval.
+
+Parallel work uses separate temporary copies with workspace permissions. It skips common sensitive files, Git metadata and installed Node dependencies. Relay uses one builder instead when it cannot split the steps safely, the project contains links or special files, the copy would exceed 5,000 files or 64 MiB, or permissions are different. Only approved regular file additions and edits are copied back. A conflicting edit pauses the goal. These checks protect the merge, and do not provide a security boundary or lock files against other programs. Avoid simultaneous edits by other agents in the same project.
+
+Use Tab and the arrow keys to inspect step results. You can send corrections while work runs. Press Ctrl+C to pause and use `/goal resume` to continue. `/goal status` shows time spent planning and executing, time when two builders ran together, execution calls, and tokens by role. A call means one assignment to a model which may make several requests. Reused input counts toward token totals. The times exclude waiting for plan approval.
+
 ## Repository layout
 
 | Location | Contents |
 | --- | --- |
 | `install.sh`, `scripts/relay` | Per-user installer and global launcher |
+| `src/adaptive/` | Strategy, step scheduling, isolated project copies and usage measurements |
 | `src/runtime/` | Background worker, terminal connections and recovery records |
 | `src/agent.ts` | Entry point, command handling, and session lifecycle |
 | `src/codex/` | Codex sessions, permissions, and token tracking |
