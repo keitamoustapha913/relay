@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { fork } from "node:child_process";
 import { lstatSync, mkdirSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Socket } from "node:net";
@@ -8,8 +9,12 @@ import { enterScreen } from "../terminal/screen.ts";
 import { remoteTerminal } from "../terminal/io.ts";
 import { clean } from "../terminal/ui.ts";
 import { checkpoints, describeWork, projectKey, type Work } from "./checkpoint.ts";
+import { agentName, defaultAgent, names, register } from "./agents.ts";
 
 export type Runtime = {
+  name:string;
+  background:boolean;
+  readOnly:boolean;
   save: (work: Work, stop?: () => void) => void;
   clear: () => void;
   idle: () => void;
@@ -17,21 +22,29 @@ export type Runtime = {
 };
 type Main = (args:string[], runtime?:Runtime) => Promise<void>;
 
-function endpoint(home:string) {
+function endpoint(home:string,name:string) {
   const dir = join(homedir(),".relay","run");
   mkdirSync(dir,{recursive:true,mode:0o700});
   const stat = lstatSync(dir);
   if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o077)) {
     throw new Error("Relay needs a private ~/.relay/run folder with permissions 700.");
   }
-  const path = join(dir,projectKey(home)+".sock");
+  const path = join(dir,projectKey(home,process.cwd(),name)+".sock");
   if (Buffer.byteLength(path) >= 103) throw new Error("Home directory path is too long for a Relay socket.");
   return path;
 }
 
-// One local worker owns the project. Its process group has no controlling terminal.
-async function serve(path:string, home:string, main:Main, args:string[]) {
-  const store = checkpoints(home);
+// Each agent owns one socket per project and has no controlling terminal.
+async function serve(path:string, home:string, main:Main, args:string[], name:string, mode:string) {
+  const store = checkpoints(home,process.cwd(),name);
+  const suffix = name === defaultAgent ? "" : " "+name;
+  let launching = mode !== "interactive";
+  function reply(message:string) {
+    if (process.connected) {
+      process.send?.(message);
+      process.disconnect?.();
+    }
+  }
   let client: Socket | undefined;
   let active: Work | undefined;
   let stopTask: (()=>void) | undefined;
@@ -49,12 +62,17 @@ async function serve(path:string, home:string, main:Main, args:string[]) {
     if (!active) finish();
   });
   const runtime: Runtime = {
+    name, background:launching, readOnly:mode === "read-only",
     read:store.read,
     clear:store.clear,
     save(work,stop) {
       store.save(work);
       active = work;
       stopTask = stop;
+      if (launching) {
+        launching = false;
+        reply("ready");
+      }
     },
     idle() {
       if (active?.phase === "running" || active?.phase === "waiting") store.save({...active,phase:"paused"});
@@ -66,10 +84,19 @@ async function serve(path:string, home:string, main:Main, args:string[]) {
   let finishing = false;
   function finish() {
     if (finishing) return;
+    if (launching) reply("Could not start the task. Open relay agent "+name+" to check the session.");
     finishing = true;
     server.close();
     for (const peer of peers) peer.end();
     channel.input.end();
+  }
+  function run() {
+    started = true;
+    main(args,runtime).catch(e=>{
+      if (launching) reply(clean(String(e)));
+      client?.write("\r\n"+clean(String(e)));
+      process.exitCode = 1;
+    }).finally(finish);
   }
   const server = createServer(socket => {
     peers.add(socket);
@@ -91,24 +118,18 @@ async function serve(path:string, home:string, main:Main, args:string[]) {
           socket.end((client ? "Connected" : "Detached")+" · "+clean(info.replaceAll("\n"," · "))+"\n");
         } else if (msg.op === "stop") {
           if (!active) return socket.end("No task is running.\n");
-          socket.end("Stop requested. Use relay status to check progress.\n");
+          socket.end("Stop requested. Use relay status"+suffix+" to check progress.\n");
           if (stopTask) stopTask();
           else channel.input.write("\x03");
         } else if (msg.op === "attach") {
-          if (client && !msg.takeover) return socket.end("Already connected. Run relay attach to switch terminals.\n");
-          if (started && msg.hasArgs) return socket.end("A session is active. Run relay attach first.\n");
+          if (client && !msg.takeover) return socket.end("Already connected. Run relay attach"+suffix+" to switch terminals.\n");
+          if (started && msg.hasArgs) return socket.end("A session is active. Run relay attach"+suffix+" first.\n");
           client?.end();
           client = socket;
           socket.write("READY\n");
           if (paste) socket.write("\x1b[?2004h");
           channel.resize(msg.cols,msg.rows);
-          if (!started) {
-            started = true;
-            main(args,runtime).catch(e=>{
-              client?.write("\r\n"+clean(String(e)));
-              process.exitCode = 1;
-            }).finally(finish);
-          }
+          if (!started) run();
         } else if (client === socket && msg.op === "resize") channel.resize(msg.cols,msg.rows);
         else if (client === socket && msg.op === "keys") channel.input.write(Buffer.from(msg.data,"base64"));
       } catch { socket.destroy(); }
@@ -118,8 +139,10 @@ async function serve(path:string, home:string, main:Main, args:string[]) {
     server.once("error",fail);
     server.listen(path,ok);
   });
-  process.send?.("ready");
-  process.disconnect?.();
+  try { register(home,name); }
+  catch (error) { server.close(); throw error; }
+  if (launching) run();
+  else reply("ready");
   setTimeout(()=>{if (!started) finish();},15000).unref();
 }
 
@@ -143,17 +166,19 @@ function connect(path:string) {
   });
 }
 
-async function start(args:string[]) {
-  const child = fork(process.argv[1],["--relay-worker",...args],{detached:true,stdio:["ignore","ignore","ignore","ipc"]});
+async function start(args:string[],name:string,mode="interactive") {
+  // Send prompts over the private channel so they stay out of the worker process listing.
+  const child = fork(process.argv[1],["--relay-worker","--named",name,mode],{detached:true,stdio:["ignore","ignore","ignore","ipc"]});
   await new Promise<void>((resolve,reject)=>{
     child.once("error",reject);
-    child.once("message",()=>resolve());
-    child.once("exit",()=>reject(new Error("Could not start Relay. Check relay status.")));
+    child.once("message",message=>message === "ready" ? resolve() : reject(new Error(String(message))));
+    child.once("exit",()=>reject(new Error("Could not start Relay. Check relay agents.")));
+    child.send(args);
   });
   child.unref();
 }
 
-function attach(socket:Socket, takeover:boolean, hasArgs:boolean) {
+function attach(socket:Socket, takeover:boolean, hasArgs:boolean,suffix:string) {
   const {stdin,stdout} = process;
   const send = (msg:object) => {if (socket.writable) socket.write(JSON.stringify(msg)+"\n");};
   const resize = () => send({op:"resize",cols:stdout.columns,rows:stdout.rows});
@@ -185,40 +210,88 @@ function attach(socket:Socket, takeover:boolean, hasArgs:boolean) {
     stdin.setRawMode(false);
     stdin.pause();
     leave();
-    if (detaching) console.log("Disconnected. Use relay status to check work or relay attach to return.");
+    if (detaching) console.log("Disconnected. Use relay status"+suffix+" to check work or relay attach"+suffix+" to return.");
   });
   send({op:"attach",takeover,hasArgs,cols:stdout.columns,rows:stdout.rows});
 }
 
+export async function startAgent(home:string, value:string, prompt:string, readOnly=false) {
+  const name = agentName(value);
+  if (!prompt.trim() || prompt.trim().startsWith("/")) {
+    throw new Error('Give a plain task, for example relay start docs "Write the guide". For slash commands use relay agent '+name+".");
+  }
+  const socket = await connect(endpoint(home,name));
+  if (socket) {
+    socket.destroy();
+    throw new Error("Agent "+name+" is already open. Use relay attach "+name+".");
+  }
+  const last = checkpoints(home,process.cwd(),name).read();
+  if (last && last.phase !== "done") throw new Error("Unfinished work. Use relay recover "+name+" or choose another name.");
+  await start([prompt.trim()],name,readOnly ? "read-only" : "background");
+  return "Started "+name+". Use relay attach "+name+" to follow along.";
+}
+
+async function control(home:string,name:string,op:string) {
+  const socket = await connect(endpoint(home,name));
+  if (!socket) {
+    if (op === "stop") return "No running task.";
+    const last = checkpoints(home,process.cwd(),name).read();
+    return clean(describeWork(last).replaceAll("\n"," · "))+
+      (last && last.phase !== "done" ? "\nUse relay recover"+(name===defaultAgent ? "" : " "+name)+" to review the saved work." : "");
+  }
+  socket.setTimeout(3000,()=>socket.destroy(new Error("Agent is not responding.")));
+  socket.write(JSON.stringify({op})+"\n");
+  socket.setEncoding("utf8");
+  let result = "";
+  for await (const chunk of socket) result += chunk;
+  return result.trim();
+}
+
+export async function agentList(home:string) {
+  const rows = await Promise.all(names(home).map(async name=>{
+    try {
+      const status = await control(home,name,"status");
+      return name+"  ·  "+status.split("\n")[0];
+    } catch { return name+"  ·  Could not read status"; }
+  }));
+  return rows.join("\n");
+}
+
 export async function launch(home:string,main:Main) {
-  const args = process.argv.slice(2);
+  let args = process.argv.slice(2);
+  if (args[0] === "--relay-worker" && process.send) {
+    const named = args[1] === "--named";
+    const name = named ? agentName(args[2]) : defaultAgent;
+    const input = named ? (await once(process,"message"))[0] : args.slice(1);
+    return serve(endpoint(home,name),home,main,input,name,named ? args[3] : "interactive");
+  }
+  const verb = args[0];
+  if (verb === "agents" && args.length === 1) return console.log(await agentList(home));
+  if (verb === "start") return console.log(await startAgent(home,args[1],args.slice(2).join(" ")));
+  let name = defaultAgent;
+  if (verb === "agent") {
+    name = agentName(args[1]);
+    args = args.slice(2);
+  } else if (["status","stop","attach","recover"].includes(verb) && args.length > 1) {
+    if (args.length > 2) throw new Error("Specify one agent name.");
+    name = agentName(args[1]);
+    args = [verb];
+  }
   const command = args.length === 1 ? args[0] : "";
-  if (args[0] === "--relay-worker" && process.send) return serve(endpoint(home),home,main,args.slice(1));
+  if (command === "status" || command === "stop") return console.log(await control(home,name,command));
   if (["--version","-v","--help","-h","sessions"].includes(command)) return main(args);
-  const terminal = process.stdin.isTTY && process.stdout.isTTY;
-  const control = command === "status" || command === "stop";
-  if (!terminal && !control) {
-    if (command === "attach" || command === "recover") throw new Error("Open an interactive terminal first.");
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    if (verb === "agent" || command === "attach" || command === "recover") throw new Error("Open an interactive terminal first.");
     return main(args);
   }
-  const path = endpoint(home);
+  const path = endpoint(home,name);
   let socket = await connect(path);
-  if (control) {
-    if (!socket) {
-      const last = checkpoints(home).read();
-      console.log(command === "stop" ? "No running task." : clean(describeWork(last).replaceAll("\n"," · ")));
-      if (command === "status" && last && last.phase !== "done") console.log("Use relay recover to review the saved work.");
-      return;
-    }
-    socket.on("data",chunk => process.stdout.write(chunk));
-    socket.end(JSON.stringify({op:command})+"\n");
-    return;
-  }
   if (!socket) {
+    if (name !== defaultAgent && verb !== "agent" && !names(home).includes(name)) throw new Error("Unknown agent. Run relay agents to see available names.");
     if (command === "attach") console.log("No live worker. Opening the saved session.");
-    await start(command === "attach" ? [] : args);
+    await start(command === "attach" ? [] : args,name);
     socket = await connect(path);
-    if (!socket) throw new Error("Relay stopped during startup. Check relay status.");
+    if (!socket) throw new Error("Relay stopped during startup. Check relay agents.");
   }
-  attach(socket,command === "attach",!!args.length && command !== "attach");
+  attach(socket,command === "attach",!!args.length && command !== "attach",name===defaultAgent ? "" : " "+name);
 }

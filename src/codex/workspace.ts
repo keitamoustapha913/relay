@@ -13,24 +13,33 @@ type Last = {
 
 // The Codex session remains the source of truth. This file only remembers the
 // last choice, including an explicit new session with no messages yet.
-export function workspace(home: string, cwd = process.cwd()) {
+export function workspace(home: string, cwd = process.cwd(), name = "default") {
   const folder = realpathSync(cwd);
   const records = join(home, "terminal-goals");
   const dir = join(records, "workspaces");
-  const path = join(dir, createHash("sha256").update(folder).digest("hex") + ".json");
+  const named = name !== "default";
+  const hash = (key:string)=>createHash("sha256").update(key).digest("hex");
+  const path = join(dir,hash(named ? JSON.stringify([folder,name]) : folder)+".json");
+  // Keep old conversations with their agent, even after /new.
+  const ownerFile = (id:string)=>join(dir,hash(JSON.stringify([folder,id]))+".owner");
+  function owns(id:string) {
+    const file = ownerFile(id);
+    return existsSync(file) ? readFileSync(file,"utf8") === name : !named;
+  }
   function save(id: string | null, options: ThreadOptions) {
     const last: Last = { id, model: options.model, effort: options.modelReasoningEffort,
       readOnly: options.sandboxMode === "read-only" };
     mkdirSync(dir, {recursive:true, mode:0o700});
+    if (named && id) writeFileSync(ownerFile(id),name,{mode:0o600});
     const tmp = path + "." + randomUUID();
     writeFileSync(tmp, JSON.stringify(last), {mode:0o600});
     renameSync(tmp, path);
   }
   async function previous(list: () => Promise<Session[]>) {
     const last: Last | undefined = existsSync(path) ? JSON.parse(readFileSync(path,"utf8")) : undefined;
-    if (last?.id === null) return;
+    if (last?.id === null || (named && !last)) return;
     // Only resume a session still listed for this account and working directory.
-    const sessions = (await list()).filter(s => !s.cwd || s.cwd === folder);
+    const sessions = (await list()).filter(s => (!s.cwd || s.cwd === folder) && owns(s.id));
     if (last) {
       const session = sessions.find(s => s.id === last.id);
       if (!session) throw new Error("The previous session is unavailable. Use /resume to choose another.");
@@ -41,5 +50,5 @@ export function workspace(home: string, cwd = process.cwd()) {
       .some(ext => existsSync(join(records,s.id+ext)))).sort((a,b) => b.updatedAt-a.updatedAt)[0];
     if (session) return {session};
   }
-  return {save,previous};
+  return {save,previous,owns};
 }

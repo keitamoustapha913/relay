@@ -16,6 +16,8 @@ const commands = [
   ["/visual", "Explain with a diagram"],
   ["/new", "Start a fresh conversation", "Conversations"],
   ["/resume", "Continue a saved session"],
+  ["/agent", "Start a background task · shared files"],
+  ["/agents", "See agents in this project"],
   ["/recover", "Review interrupted work"],
   ["/rename", "Name this session"],
   ["/compact", "Make room by summarizing the chat"],
@@ -37,7 +39,7 @@ const permissions = [
 
 export const menu = permissions.map(([name, text], i) => `${i + 1}  ${name}  ${text}`).join("\n");
 
-export function createTerminal(share?: import("../sharing/share.ts").Share) {
+export function createTerminal(share?: import("../sharing/share.ts").Share, agent = "default") {
   const interactive = Boolean(stdin.isTTY && stdout.isTTY);
   // Route keys through the menu first. Readline still handles editing and history.
   const input = interactive ? new PassThrough() : stdin;
@@ -200,7 +202,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share) {
       const below = offset + (offset === 1 ? " line below" : " lines below");
       hint = offset ? "End Latest · " + below + "   " + scroll : "/ Commands   " + scroll;
     }
-    if (activity && !menu.length && detach) hint = "Ctrl+D Detach · relay attach to return";
+    if (activity && !menu.length && detach) hint = "Ctrl+D Detach · relay attach"+(agent === "default" ? "" : " "+agent)+" to return";
     if (!menu.length && share?.notice) hint = share.notice;
     else if (kind === "commands" && !menu.length && share && width >= cells(hint) + cells(tokens) + 22 && !fix) hint += "   Ctrl+Y Copy last";
     const footer = cells(hint) + cells(tokens) + 2 <= width ? pad(hint, width - cells(tokens)) + tokens : clip(hint, width);

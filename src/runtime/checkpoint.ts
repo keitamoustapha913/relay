@@ -13,13 +13,13 @@ export type Work = {
   updated?: string;
 };
 
-export function projectKey(home: string, cwd = process.cwd()) {
-  return createHash("sha256").update(JSON.stringify([resolve(home),realpathSync(cwd)])).digest("hex").slice(0,32);
+export function projectKey(home: string, cwd = process.cwd(), name = "default") {
+  return createHash("sha256").update(JSON.stringify([resolve(home),realpathSync(cwd),...(name === "default" ? [] : [name])])).digest("hex").slice(0,32);
 }
 
-export function checkpoints(home: string, cwd = process.cwd()) {
+export function checkpoints(home: string, cwd = process.cwd(), name = "default") {
   const dir = join(home,"terminal-goals","recovery");
-  const file = join(dir,projectKey(home,cwd)+".json");
+  const file = join(dir,projectKey(home,cwd,name)+".json");
   function read(): Work | undefined {
     try { return JSON.parse(readFileSync(file,"utf8")); }
     catch (e) {

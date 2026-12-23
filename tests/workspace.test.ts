@@ -42,3 +42,25 @@ test("first launch selects only Relay records, and new stays empty across restar
   project.save(null,{});
   assert.equal(await workspace(home,home).previous(list),undefined);
 });
+
+test("agents keep separate histories even when the default agent opens last",async t=>{
+  const home = mkdtempSync(join(tmpdir(),"relay-agents-"));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const docs = workspace(home,home,"docs");
+  const api = workspace(home,home,"api");
+  const original = workspace(home,home);
+  const list = async()=>["first","second"].map((id,updatedAt)=>({
+    id,updatedAt,name:null,preview:"demo",model:null,reasoningEffort:null,
+  }));
+  docs.save("first",{sandboxMode:"read-only"});
+  writeFileSync(join(home,"terminal-goals","first.messages.jsonl"),"");
+  assert.equal(await api.previous(list),undefined);
+  assert.equal(await original.previous(list),undefined);
+  api.save("second",{});
+  assert.equal((await docs.previous(list))?.last?.readOnly,true);
+  assert.equal((await api.previous(list))?.session.id,"second");
+  docs.save(null,{});
+  assert.equal(docs.owns("first"),true);
+  assert.equal(api.owns("first"),false);
+  assert.equal(original.owns("first"),false);
+});

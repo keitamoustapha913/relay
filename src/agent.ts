@@ -1,4 +1,4 @@
-import { launch, type Runtime } from "./runtime/background.ts";
+import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
@@ -108,17 +108,20 @@ function sessionTitle(session: Session) {
 }
 
 async function main(args:string[], runtime?: Runtime) {
-  const command = args.length === 1 ? args[0] : "";
+  const command = !runtime?.background && args.length === 1 ? args[0] : "";
   if (command === "--version" || command === "-v") {
     const pkg = JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
     return console.log("Relay " + pkg.version);
   }
   if (command === "--help" || command === "-h") {
     return console.log(`relay                  Reopen this folder's conversation
-relay attach           Reconnect here, switching terminals if needed
-relay status           Check running or saved work
-relay stop             Interrupt the current task and keep its checkpoint
-relay recover          Review interrupted work before continuing
+relay agents           See agents in this project
+relay agent NAME       Open a separate conversation in the same project
+relay start NAME "task"  Run a prompt in the background (agents share files)
+relay attach [NAME]    Reconnect here, switching terminals if needed
+relay status [NAME]    Check running or saved work
+relay stop [NAME]      Interrupt the current task and keep its checkpoint
+relay recover [NAME]   Review interrupted work before continuing
 relay new              Start a fresh conversation
 relay resume           Choose a saved session
 relay sessions         List sessions in this folder
@@ -135,11 +138,11 @@ relay --version        Show the installed version`);
     for (const saved of sessions) console.log(new Date(saved.updatedAt*1000).toLocaleString(),sessionTitle(saved));
     return;
   }
-  const project = workspace(home);
-  const options: ThreadOptions = { sandboxMode: "workspace-write", approvalPolicy: "never", skipGitRepoCheck: true };
+  const project = workspace(home,process.cwd(),runtime?.name);
+  const options: ThreadOptions = { sandboxMode: runtime?.readOnly ? "read-only" : "workspace-write", approvalPolicy: "never", skipGitRepoCheck: true };
   let folder: string | undefined;
   let thread = openThread(options);
-  let mode = "workspace";
+  let mode = runtime?.readOnly ? "read-only" : "workspace";
   function track(goal: Goal, phase: Work["phase"], stop?: () => void) {
     runtime?.save({kind: goal.pair && !goal.autonomous ? "pair" : "goal", phase,
       thread:thread.id,request:goal.objective,readOnly:mode === "read-only",goal},stop);
@@ -208,7 +211,7 @@ relay --version        Show the installed version`);
   const defaults = displayDefaults();
   const conversation = new Conversation(() => thread.id);
   const share = new Share(conversation);
-  const { ask, close, draw, showActivity, clearHistory, restoreHistory, onGoalKey, prompt, interactive } = createTerminal(share);
+  const { ask, close, draw, showActivity, clearHistory, restoreHistory, onGoalKey, prompt, interactive } = createTerminal(share,runtime?.name);
   share.refresh = draw;
   function startGoal(goal: Goal) {
     conversation.goal = goal;
@@ -216,6 +219,7 @@ relay --version        Show the installed version`);
   }
   function status(model: string, access = mode) {
     return {
+      agent: runtime?.name,
       name: pendingName ?? sessionName ?? "New session",
       access,
       model,
@@ -796,6 +800,7 @@ relay --version        Show the installed version`);
           welcome = false;
         }
       } catch (error) {
+        if (runtime?.background) throw error;
         welcome = false;
         terminalOutput.error("Could not reopen the previous conversation.",String(error));
       }
@@ -808,7 +813,7 @@ relay --version        Show the installed version`);
       }
     }
     while (true) {
-      runtime?.idle();
+      if (!initial) runtime?.idle();
       if (context && !lowContext()) autoCompactReady = true;
       if (autoCompactReady && lowContext()) {
         await compactConversation(true);
@@ -821,7 +826,8 @@ relay --version        Show the installed version`);
       const count = (value?: number) => value?.toLocaleString("en-US") ?? (thread.id ? "?" : "0");
       const tokens = count(sessionTotal()) + " tokens";
       if (conversation.warning) { terminalOutput.error(conversation.warning); conversation.warning = ""; }
-      let task = initial || await ask(prompt(info, tokens, welcome), "commands");
+      const label = prompt(info, tokens, welcome && !initial);
+      let task = initial || await ask(label, "commands");
       welcome = false;
       initial = "";
       if (task === undefined || task === "/exit") break;
@@ -858,6 +864,22 @@ relay --version        Show the installed version`);
         } catch (error) {
           terminalOutput.error(String(error));
         }
+        continue;
+      }
+      if (task === "/agents" || /^\/agent(?:\s|$)/.test(task)) {
+        try {
+          if (task === "/agents") {
+            terminalOutput.log(await agentList(home));
+            terminalOutput.log("Use /agent NAME task to start one. In another terminal run relay attach NAME.");
+          } else {
+            const [,givenName,givenTask] = task.match(/^\/agent\s+(\S+)(?:\s+([\s\S]+))?$/) ?? [];
+            const name = givenName || await ask("Agent name (example: docs) › ");
+            if (!name) continue;
+            const request = givenTask || await ask("Agents share files. What should "+name+" do? › ");
+            if (!request) continue;
+            terminalOutput.log(await startAgent(home,name,request,mode === "read-only"));
+          }
+        } catch (error) { terminalOutput.error(String(error)); }
         continue;
       }
       if (task === "/reports") {
@@ -915,7 +937,7 @@ relay --version        Show the installed version`);
       }
       if (task === "/resume") {
         try {
-          const sessions = await listSessions(cli, thread.id);
+          const sessions = (await listSessions(cli, thread.id)).filter(s=>project.owns(s.id));
           if (!sessions.length) {
             terminalOutput.log("No other saved sessions in this folder.");
             continue;

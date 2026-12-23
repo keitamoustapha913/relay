@@ -36,6 +36,31 @@ Relay uses your local Codex sign-in. Model requests use your account's allowance
 
 Interactive startup remembers each folder separately. On first use, Relay looks for the most recent session with Relay records in that folder. It checks the current Codex account's session list before restoring history. Read-only access is retained. Full Access and additional folder permissions must be selected again. Piped input starts fresh.
 
+## Run several agents at once
+
+Give each agent a name and a separate task. Both commands return to the shell as soon as Relay saves the task.
+
+```sh
+relay start docs "Write a getting started guide in docs/setup.md"
+relay start tests "Add tests for the parser in tests/parser.test.ts"
+relay agents
+```
+
+**Agents share your project files.** Give them different files to edit, or use separate project folders for overlapping work. Each agent uses your Codex allowance, keeps its own conversation and recovery record, and can run one task at a time.
+
+| Command | What it does |
+| --- | --- |
+| `relay agents` | List this project's agents and their current or last saved task |
+| `relay agent docs` | Open the docs agent to chat, pick a model or use `/goal`, `/pair` or `/lean` |
+| `relay attach docs` | Follow the docs agent in this terminal. Press Ctrl+D to leave it running |
+| `relay status tests` | Check only the tests agent |
+| `relay stop tests` | Stop only the tests agent |
+| `relay recover tests` | Review its interrupted work before continuing |
+
+Inside Relay, type `/agent` for guided setup or `/agent docs Write a setup guide` to start immediately. Use `/agents` for a status snapshot. Omitting the name from status, attach, stop and recover selects the original `default` agent. Names use up to 32 lowercase letters, digits, hyphens or underscores and start with a letter or digit.
+
+Reusing a name continues its conversation. Use `/new` inside that agent for a fresh one. Background starts accept plain prompts and refuse to replace unfinished tasks. They use workspace access unless the agent or the launching Relay session is read-only. Full Access and extra folders must be selected inside the agent.
+
 ## Leave a task running
 
 Start a prompt, goal, `/pair` or `/lean` in an interactive terminal. Once work starts, press **Ctrl+D** or close the terminal. Relay keeps working with the same permissions and model usage continues. If a plan needs approval, Relay waits for you. Return to the **same project folder** to use these commands.
@@ -47,11 +72,11 @@ Start a prompt, goal, `/pair` or `/lean` in an interactive terminal. Once work s
 | `relay stop` | Request a stop and save progress. Changes already made remain in place |
 | `relay recover` | Review interrupted work and choose whether to continue |
 
-One interactive worker runs per project folder and Codex home. A detached worker exits when work finishes. Open `relay` to read the saved conversation. Close open sessions before updating or uninstalling.
+A detached worker exits when work finishes. Open `relay` to read the saved conversation. Close open sessions before updating or uninstalling.
 
 ### After a crash or restart
 
-A reboot stops the worker. Logging out may also stop it. Relay saves the latest task for each folder under `$CODEX_HOME/terminal-goals/recovery` (normally `~/.codex/terminal-goals/recovery`). This includes request text and, for goals, the last saved steps and messages. Avoid putting secrets in prompts. Starting another task replaces this checkpoint.
+A reboot stops the worker. Logging out may also stop it. Relay saves the latest task for each agent in each folder under `$CODEX_HOME/terminal-goals/recovery` (normally `~/.codex/terminal-goals/recovery`). This includes request text and, for goals, the last saved steps and messages. Avoid putting secrets in prompts. Starting another task replaces this checkpoint.
 
 Use `relay recover` or type `/recover` inside Relay. Review the request and select **Resume** to continue. Cancel is selected by default. Relay asks the model to inspect existing work before continuing. Check any external actions yourself if repeating them could have consequences. Work since the last save may be incomplete. For an older unfinished goal, reopen its session and use `/goal resume`.
 
@@ -76,6 +101,8 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 
 | Command | Purpose |
 | --- | --- |
+| `/agent` | Start another agent in the same folder |
+| `/agents` | See agents and their progress |
 | `/goal` | Start or resume a longer task with progress updates |
 | `/pair`, `/lean` | Choose a planner and builder for a task |
 | `/model` | Choose a model and reasoning effort |
