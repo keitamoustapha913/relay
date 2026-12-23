@@ -2,7 +2,7 @@ import { parseVisual, renderVisual } from "./visual.ts";
 import { enterScreen } from "./screen.ts";
 import { planningStep, reviewStep, readBuiltSteps, recordResult } from "../pair/pair-board.ts";
 import { accent, bold, cells, clip, done as completedStyle, header, highlight, pad, rule, withScrollbar, wrap } from "./ui.ts";
-import { stdout } from "node:process";
+import { stdin, stdout } from "./io.ts";
 import { stripVTControlCharacters } from "node:util";
 import type { ThreadItem } from "@openai/codex-sdk";
 import type { Messages } from "../goals/goal-turn.ts";
@@ -20,7 +20,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   const feed = messages.activity;
   messages.hasVisual ??= messages.chat.some(m => m.who === "Agent" && !!parseVisual(m.text));
   const started = messages.started ??= Date.now();
-  const live = stdout.isTTY && process.stdin.isTTY;
+  const live = stdout.isTTY && stdin.isTTY;
   let now = goal.status === "continue" && goal.note?.next || "Reviewing your goal and checking where to start.";
   let done = goal.note?.verified || "Nothing checked yet.";
   let left = goal.note?.remaining || "Check the result against your goal.";
@@ -240,7 +240,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       ? `Last update ${quiet}s ago: ${now}`
       : ordinary ? activity || now : [activity, now].filter(Boolean).join(" ");
     const pause = pair && !state ? "Ctrl+C Stop" : "Ctrl+C Pause";
-    const keys = [pause, messages.share && width >= 70 ? "Ctrl+K Copy" : "", steps.length ? (messages.readingPlan ? "Tab Chat" : "Tab Plan") : "",
+    const keys = [pause, width >= 55 ? "Ctrl+D Detach" : "", messages.share && width >= 70 ? "Ctrl+K Copy" : "", steps.length ? (messages.readingPlan ? "Tab Chat" : "Tab Plan") : "",
       messages.readingPlan ? (detail ? "Esc Back" : "Enter Details") : "↑↓ Scroll",
       !messages.readingPlan && width >= 51 ? "Enter Send" : ""].filter(Boolean).join(width < 45 ? " " : "   ");
     const tokens = (messages.tokens?.toLocaleString("en-US") ?? "?") + " tokens";

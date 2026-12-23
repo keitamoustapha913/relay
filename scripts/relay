@@ -7,6 +7,7 @@ export PATH="$(cat "$app/node-bin"):$PATH"
 case "${1:-}" in
   update) exec bash "$app/install.sh" ;;
   uninstall)
+    node "$app/scripts/check-idle.mjs"
     if [[ "${2:-}" != --yes ]]; then
       read -r -p "Remove Relay and keep your sessions? [y/N] " answer
       [[ "$answer" == y || "$answer" == Y ]] || exit 0

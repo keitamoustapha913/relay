@@ -44,7 +44,7 @@ export const workSchema = {
   },
 };
 
-export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity): Promise<Plan> {
+export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal): Promise<Plan> {
   const draft = goal.autonomous!;
   const schema = goal.pair ? {
     ...planSchema,
@@ -83,7 +83,7 @@ If essential user input is missing, leave firstAssignment empty.` : ""}
 References: ${JSON.stringify(goal.references)}
 Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
-  const {events} = await thread.runStreamed([{ type: "text", text }, ...referenceInputs(goal)], { outputSchema: schema });
+  const {events} = await thread.runStreamed([{ type: "text", text }, ...referenceInputs(goal)], { outputSchema: schema, signal });
   let response = "";
   for await (const event of events) {
     if (event.type === "turn.failed") throw new Error(event.error.message);

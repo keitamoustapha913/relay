@@ -1,5 +1,5 @@
 import type { Key } from "node:readline";
-import { stdout } from "node:process";
+import { stdout } from "../terminal/io.ts";
 import { clipboard, saveExport } from "./clipboard.ts";
 import { Conversation, parts, transcript } from "./conversation.ts";
 import { accent, clip, highlight, pad, rule, splitLine, withScrollbar } from "../terminal/ui.ts";

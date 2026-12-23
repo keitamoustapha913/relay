@@ -1,4 +1,4 @@
-import { stdout } from "node:process";
+import { stdout, remote } from "./io.ts";
 
 // A terminal has only one alternate screen. Nested views redraw that screen
 // without switching back to the shell between builder and planner turns.
@@ -12,7 +12,7 @@ function restore() {
   process.off("SIGTERM", terminate);
   process.off("SIGHUP", hangup);
   process.off("SIGINT", interrupt);
-  stdout.write("\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l");
+  if (!remote) stdout.write("\x1b[?1006l\x1b[?1000l\x1b[?2004l\x1b[0m\x1b[?25h\x1b[?1049l");
 }
 function terminate() { process.exit(143); }
 function hangup() { process.exit(129); }
@@ -27,7 +27,7 @@ export function enterScreen() {
     process.once("SIGTERM", terminate);
     process.once("SIGHUP", hangup);
     process.on("SIGINT", interrupt);
-    stdout.write("\x1b[?1049h\x1b[?1000h\x1b[?1006h");
+    if (!remote) stdout.write("\x1b[?1049h\x1b[?1000h\x1b[?1006h");
   }
   stdout.write(clear);
   let open = true;

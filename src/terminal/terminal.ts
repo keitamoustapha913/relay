@@ -3,7 +3,7 @@ import { enterScreen } from "./screen.ts";
 import { readKeys } from "./mouse.ts";
 import type { Key } from "node:readline";
 import { createInterface } from "node:readline/promises";
-import { stdin, stdout } from "node:process";
+import { stdin, stdout, detach } from "./io.ts";
 import { localFile, pasteGoalInput } from "../goals/goal-input.ts";
 import { setDisplay } from "./output.ts";
 import { PassThrough, Writable } from "node:stream";
@@ -16,6 +16,7 @@ const commands = [
   ["/visual", "Explain with a diagram"],
   ["/new", "Start a fresh conversation", "Conversations"],
   ["/resume", "Continue a saved session"],
+  ["/recover", "Review interrupted work"],
   ["/rename", "Name this session"],
   ["/compact", "Make room by summarizing the chat"],
   ["/copy", "Copy replies, code or diagrams"],
@@ -199,6 +200,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share) {
       const below = offset + (offset === 1 ? " line below" : " lines below");
       hint = offset ? "End Latest · " + below + "   " + scroll : "/ Commands   " + scroll;
     }
+    if (activity && !menu.length && detach) hint = "Ctrl+D Detach · relay attach to return";
     if (!menu.length && share?.notice) hint = share.notice;
     else if (kind === "commands" && !menu.length && share && width >= cells(hint) + cells(tokens) + 22 && !fix) hint += "   Ctrl+Y Copy last";
     const footer = cells(hint) + cells(tokens) + 2 <= width ? pad(hint, width - cells(tokens)) + tokens : clip(hint, width);
@@ -235,6 +237,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share) {
 
   function onKey(text: string, key: Key) {
     if (share?.key(key)) return;
+    if (detach && paste === undefined && key.ctrl && key.name === "d") return detach();
     if (goalKey) return goalKey(text, key);
     if (share && paste === undefined && key.ctrl && key.name === "y" && !rl.line) return share.open("quick");
     if (share && paste === undefined && key.ctrl && key.name === "k" && !rl.line) return share.open("/copy");

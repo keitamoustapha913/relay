@@ -1,3 +1,5 @@
+import { launch, type Runtime } from "./runtime/background.ts";
+import { describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
 import { parseVisual, visualGuide } from "./terminal/visual.ts";
@@ -105,8 +107,7 @@ function sessionTitle(session: Session) {
     .replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g," ").trim().slice(0,160);
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+async function main(args:string[], runtime?: Runtime) {
   const command = args.length === 1 ? args[0] : "";
   if (command === "--version" || command === "-v") {
     const pkg = JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
@@ -114,6 +115,10 @@ async function main() {
   }
   if (command === "--help" || command === "-h") {
     return console.log(`relay                  Reopen this folder's conversation
+relay attach           Reconnect here, switching terminals if needed
+relay status           Check running or saved work
+relay stop             Interrupt the current task and keep its checkpoint
+relay recover          Review interrupted work before continuing
 relay new              Start a fresh conversation
 relay resume           Choose a saved session
 relay sessions         List sessions in this folder
@@ -135,6 +140,10 @@ relay --version        Show the installed version`);
   let folder: string | undefined;
   let thread = openThread(options);
   let mode = "workspace";
+  function track(goal: Goal, phase: Work["phase"], stop?: () => void) {
+    runtime?.save({kind: goal.pair && !goal.autonomous ? "pair" : "goal", phase,
+      thread:thread.id,request:goal.objective,readOnly:mode === "read-only",goal},stop);
+  }
   function remember(fresh = false) {
     if (!thread.id && !fresh) return;
     try { project.save(thread.id,options); }
@@ -311,7 +320,9 @@ relay --version        Show the installed version`);
         const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
         planning.start("Preparing a plan", "Planner");
         const stop = showActivity(planning);
-        draft.plan = await makePlan(planner, goal, access, planning).finally(stop);
+        const controller = new AbortController();
+        track(goal,"running",()=>controller.abort());
+        draft.plan = await makePlan(planner, goal, access, planning,controller.signal).finally(stop);
         if (!draft.plan.permissionGap) planning.report("Plan ready for review", draft.plan.understanding);
         if (planning.warning) terminalOutput.error(planning.warning);
         draft.plannedAccess = access;
@@ -323,6 +334,7 @@ relay --version        Show the installed version`);
         await saveName();
         await refreshUsage();
       }
+      track(goal,"waiting");
       const gap = draft.plan.permissionGap?.trim();
       if (goal.pair && gap) {
         if (goal.pair.accessFixed) {
@@ -344,6 +356,7 @@ relay --version        Show the installed version`);
       const answer = await ask(needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ");
       if (!answer || answer === "/exit") {
+        track(goal,"paused");
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
         return;
       }
@@ -384,9 +397,11 @@ relay --version        Show the installed version`);
     }
     function saveRun(id: string) {
       if (!ordinary) saveGoal(id, goal);
+      track(goal,goal.status === "done" || goal.status === "blocked" ? goal.status : "running",pause);
     }
     const controller = new AbortController();
     const pause = () => controller.abort();
+    track(goal,"running",pause);
     const feed = new Activity(goal.reportRun ??= randomUUID(), () => thread.id);
     const messages: Messages = {
       share, activity: feed,
@@ -505,6 +520,7 @@ relay --version        Show the installed version`);
           if (planning) {
             const gap = JSON.parse(turn.response).permissionGap?.trim();
             if (gap && !pair!.accessFixed) {
+              track(goal,"waiting");
               onGoalKey();
               let proceed;
               try { proceed = await resolveGap(pair!, gap); }
@@ -618,9 +634,10 @@ relay --version        Show the installed version`);
       }
       if (messages.draft) terminalOutput.log("Unsent draft:", messages.draft);
     }
+    track(goal,"paused");
     if (ordinary) {
       await refreshUsage();
-      return terminalOutput.log("Paired task stopped.");
+      return terminalOutput.log("Paired task stopped. Use /recover to continue.");
     }
     if (!thread.id) {
       terminalOutput.log("No session was saved. Start again with /goal.");
@@ -648,6 +665,8 @@ relay --version        Show the installed version`);
     }
     if (command === "clear") {
       if (thread.id) { conversation.clearGoal(); clearGoal(thread.id); }
+      const last = runtime?.read();
+      if (last?.kind === "goal" && last.thread === thread.id) runtime?.clear();
       terminalOutput.log("Goal and saved goal chat cleared.");
       if (saved?.autonomous?.approved) terminalOutput.log("The approved plan is still saved at", saved.autonomous.approved);
       return;
@@ -723,9 +742,51 @@ relay --version        Show the installed version`);
     }
   }
 
+  const recoveryGuide = "The previous run was interrupted. Inspect actual files and results before continuing. Skip finished work. If an external action may already have occurred, check for confirmation and never repeat it blindly.";
+  async function recover() {
+    const work = runtime?.read();
+    if (!work || work.phase === "done") {
+      terminalOutput.log("No unfinished work to recover.");
+      return;
+    }
+    const saved = work.thread && work.thread !== thread.id
+      ? (await listSessions(cli,null)).find(s => s.id === work.thread) : undefined;
+    if (work.thread && work.thread !== thread.id && !saved) throw new Error("The original session is unavailable for this folder and account.");
+    terminalOutput.log(describeWork(work));
+    const choice = await ask("Resume saved work? › ", [
+      ["Cancel","Keep the checkpoint without starting work."],
+      ["Resume","Check existing work first, then continue. Model usage applies."],
+    ]);
+    if (choice !== "Resume") return;
+    if (work.readOnly) { options.sandboxMode = "read-only"; mode = "read-only"; folder = undefined; }
+    if (saved) await restore(saved);
+    else if (!work.thread || work.readOnly) {
+      thread = openThread(options,work.thread,folder);
+      if (!work.thread) {
+        conversation.reset(home);
+        sessionName = undefined;
+        context = usage = undefined;
+        clearHistory();
+      }
+    }
+    if (work.goal) {
+      const goal = work.goal;
+      conversation.goal = goal;
+      if (!work.thread) startGoal(goal);
+      if (goal.autonomous && !goal.autonomous.approved) await reviewGoal(goal);
+      else {
+        goal.pending ??= [];
+        if (!goal.pending.includes(recoveryGuide)) goal.pending.push(recoveryGuide);
+        await runGoal(goal);
+      }
+      return;
+    }
+    return work.request;
+  }
+
   let welcome = true;
   if (!interactive) terminalOutput.log("Relay ·", process.cwd(), "· /permissions · /model · /compact · /new · /resume · /rename · /goal · /pair · /lean · /tokens · /exit");
-  let initial = command === "new" ? "/new" : command === "resume" ? "/resume" : args.join(" ").trim();
+  let initial = command === "recover" ? "/recover" : command === "new" ? "/new" : command === "resume" ? "/resume" : args.join(" ").trim();
   try {
     if (interactive && initial !== "/new" && initial !== "/resume") {
       try {
@@ -739,7 +800,15 @@ relay --version        Show the installed version`);
         terminalOutput.error("Could not reopen the previous conversation.",String(error));
       }
     }
+    if (runtime && !initial) {
+      const work = runtime.read();
+      if (work && work.phase !== "done" && work.thread === thread.id) {
+        welcome = false;
+        terminalOutput.log(describeWork(work),"\nUse /recover to review and continue.");
+      }
+    }
     while (true) {
+      runtime?.idle();
       if (context && !lowContext()) autoCompactReady = true;
       if (autoCompactReady && lowContext()) {
         await compactConversation(true);
@@ -763,6 +832,14 @@ relay --version        Show the installed version`);
           task === "/export" ? transcript([...conversation.messages,...conversation.reports()].sort((a,b)=>a.time-b.time)) :
           conversation.messages.findLast(m => m.who === "Relay")?.text || "Nothing to copy yet.");
         continue;
+      }
+      const recovering = task === "/recover";
+      if (recovering) {
+        try {
+          const request = await recover();
+          if (!request) continue;
+          task = request;
+        } catch (e) { terminalOutput.error(String(e)); continue; }
       }
       let originalTask = task;
       const visual = /^\/visual(?:\s|$)/.test(task);
@@ -889,7 +966,20 @@ relay --version        Show the installed version`);
           feed.start("Reading your request");
           const stop = showActivity(feed);
           conversation.add("You",originalTask);
-          try { await runTask(thread, task, feed, interactive, conversation, () => { remember(); conversation.flush(); }); }
+          const controller = new AbortController();
+          const record = (phase: Work["phase"]) => runtime?.save({kind:"prompt",phase,thread:thread.id,
+            request:originalTask,readOnly:mode === "read-only"},()=>controller.abort());
+          try {
+            record("running");
+            await runTask(thread, recovering ? recoveryGuide + "\nOriginal request: " + task : task, feed, interactive, conversation, () => {
+              remember(); conversation.flush(); record("running");
+            },controller.signal);
+            record(controller.signal.aborted ? "paused" : "done");
+          } catch (error) {
+            record("paused");
+            if (!controller.signal.aborted) throw error;
+            terminalOutput.log("Task stopped. Use /recover to review it.");
+          }
           finally { stop(); conversation.flush(); remember(); }
           if (feed.warning) terminalOutput.error(feed.warning);
         } catch (error) {
@@ -908,14 +998,14 @@ relay --version        Show the installed version`);
   }
 }
 
-async function runTask(thread: Thread, task: Input, feed: Activity, interactive: boolean, conversation: Conversation, started: () => void) {
-  const label = (text: string) => process.stdout.isTTY ? accent(text) : text;
+async function runTask(thread: Thread, task: Input, feed: Activity, interactive: boolean, conversation: Conversation, started: () => void, signal: AbortSignal) {
+  const label = (text: string) => interactive ? accent(text) : text;
   if (!interactive) terminalOutput.log(label("Working…"));
   const input: Input = interactive && typeof task === "string" ? [
     {type:"text", text:task},
     {type:"text", text:visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. Do not change the requested final format."},
   ] : task;
-  const { events } = await thread.runStreamed(input);
+  const { events } = await thread.runStreamed(input,{signal});
   for await (const event of events) {
     if (event.type === "thread.started") started();
     if (event.type === "turn.failed") throw new Error(event.error.message);
@@ -949,13 +1039,13 @@ async function runTask(thread: Thread, task: Input, feed: Activity, interactive:
         terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
       }
       if (item.phase !== "commentary") conversation.add("Relay",item.text);
-      if (process.stdout.isTTY) terminalOutput.log("\n" + label("Relay"));
+      if (interactive) terminalOutput.log("\n" + label("Relay"));
       terminalOutput.log(item.text);
     }
   }
 }
 
-main().catch(error => {
+launch(home,main).catch(error => {
   terminalOutput.error(error.message);
   process.exitCode = 1;
 });

@@ -25,7 +25,7 @@ Relay uses your local Codex sign-in. Model requests use your account's allowance
 
 | Terminal command | What happens |
 | --- | --- |
-| `relay` | Reopen this folder's last conversation, or start a new one |
+| `relay` | Reconnect to detached work or reopen this folder's conversation |
 | `relay new` | Start fresh without deleting previous sessions |
 | `relay resume` | Pick a different saved session |
 | `relay sessions` | List sessions for the current folder |
@@ -36,7 +36,24 @@ Relay uses your local Codex sign-in. Model requests use your account's allowance
 
 Interactive startup remembers each folder separately. On first use, Relay looks for the most recent session with Relay records in that folder. It checks the current Codex account's session list before restoring history. Read-only access is retained. Full Access and additional folder permissions must be selected again. Piped input starts fresh.
 
-Closing the terminal stops execution. Reopening restores the conversation, reports and saved goal progress. Use `/goal resume` to continue an unfinished goal.
+## Leave a task running
+
+Start a prompt, goal, `/pair` or `/lean` in an interactive terminal. Once work starts, press **Ctrl+D** or close the terminal. Relay keeps working with the same permissions and model usage continues. If a plan needs approval, Relay waits for you. Return to the **same project folder** to use these commands.
+
+| Command | What happens |
+| --- | --- |
+| `relay status` | Check whether work is running, waiting, interrupted or finished |
+| `relay attach` | Return to the live screen, taking over from another terminal if connected |
+| `relay stop` | Request a stop and save progress. Changes already made remain in place |
+| `relay recover` | Review interrupted work and choose whether to continue |
+
+One interactive worker runs per project folder and Codex home. A detached worker exits when work finishes. Open `relay` to read the saved conversation. Close open sessions before updating or uninstalling.
+
+### After a crash or restart
+
+A reboot stops the worker. Logging out may also stop it. Relay saves the latest task for each folder under `$CODEX_HOME/terminal-goals/recovery` (normally `~/.codex/terminal-goals/recovery`). This includes request text and, for goals, the last saved steps and messages. Avoid putting secrets in prompts. Starting another task replaces this checkpoint.
+
+Use `relay recover` or type `/recover` inside Relay. Review the request and select **Resume** to continue. Cancel is selected by default. Relay asks the model to inspect existing work before continuing. Check any external actions yourself if repeating them could have consequences. Work since the last save may be incomplete. For an older unfinished goal, reopen its session and use `/goal resume`.
 
 The launcher lives in `~/.local/bin/relay`, and application files live under `~/.local/share/relay`. Updates and uninstall leave Codex data alone.
 
@@ -78,6 +95,7 @@ Saved sessions are associated with the working directory. Relay stores its goal 
 | Location | Contents |
 | --- | --- |
 | `install.sh`, `scripts/relay` | Per-user installer and global launcher |
+| `src/runtime/` | Background worker, terminal connections and recovery records |
 | `src/agent.ts` | Entry point, command handling, and session lifecycle |
 | `src/codex/` | Codex sessions, permissions, and token tracking |
 | `src/goals/` | Goal input, planning, execution, and saved progress |

@@ -44,6 +44,7 @@ install_relay() (
   node node_modules/@openai/codex/bin/codex.js --version
   node src/agent.ts --version
   chmod +x scripts/relay
+  node scripts/check-idle.mjs
   local old
   old=$(readlink "$base/current" || true)
   ln -s "$stage" "$stage.next"
