@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import { globSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { compact, listSessions, renameSession } from "./codex/sessions.ts";
+import { workspace } from "./codex/workspace.ts";
+import { compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
 import { clearGoal, checkpoint, handoff, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
 import { approve, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
@@ -99,11 +100,46 @@ function openThread(options: ThreadOptions, id?: string | null, folder?: string)
 
 const AUTO_COMPACT_REMAINING = 30;
 
+function sessionTitle(session: Session) {
+  return (session.name || userPrompt(session.preview || "") || "Untitled")
+    .replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g," ").trim().slice(0,160);
+}
+
 async function main() {
+  const args = process.argv.slice(2);
+  const command = args.length === 1 ? args[0] : "";
+  if (command === "--version" || command === "-v") {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
+    return console.log("Relay " + pkg.version);
+  }
+  if (command === "--help" || command === "-h") {
+    return console.log(`relay                  Reopen this folder's conversation
+relay new              Start a fresh conversation
+relay resume           Choose a saved session
+relay sessions         List sessions in this folder
+relay "your question"  Start with a prompt
+relay login            Sign in to Codex
+relay doctor           Check installation and login
+relay update           Install the latest version
+relay uninstall        Remove Relay and keep saved sessions
+relay --version        Show the installed version`);
+  }
+  if (command === "sessions") {
+    const sessions = await listSessions(cli,null);
+    if (!sessions.length) console.log("No saved sessions in this folder.");
+    for (const saved of sessions) console.log(new Date(saved.updatedAt*1000).toLocaleString(),sessionTitle(saved));
+    return;
+  }
+  const project = workspace(home);
   const options: ThreadOptions = { sandboxMode: "workspace-write", approvalPolicy: "never", skipGitRepoCheck: true };
   let folder: string | undefined;
   let thread = openThread(options);
   let mode = "workspace";
+  function remember(fresh = false) {
+    if (!thread.id && !fresh) return;
+    try { project.save(thread.id,options); }
+    catch { terminalOutput.error("Could not remember this folder’s session. Use /resume next time."); }
+  }
   let context: ReturnType<typeof readContext>;
   let autoCompactReady = true;
   const readUsage = sessionUsage(home);
@@ -230,6 +266,7 @@ async function main() {
       return false;
     }
     thread = openThread(options, thread.id, folder);
+    remember();
     terminalOutput.log("Permissions:", mode);
     return true;
   }
@@ -280,6 +317,7 @@ async function main() {
         draft.plannedAccess = access;
         if (!planner.id) throw new Error("Could not save this planning session.");
         thread = openThread(options, planner.id, folder);
+        remember();
         sessionName ??= goal.objective;
         saveGoal(planner.id, goal);
         await saveName();
@@ -459,6 +497,7 @@ async function main() {
             messages, id => {
               if (isolated) linkBuilder(home, thread.id!, id);
               else if (!thread.id) thread = openThread(options, id, folder);
+              remember();
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, schema, isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
@@ -655,10 +694,51 @@ async function main() {
     await reviewGoal(goal);
   }
 
+  async function restore(saved: Session, last?: {model?: string; effort?: ThreadOptions["modelReasoningEffort"]; readOnly?: boolean}) {
+    if (last?.readOnly) {
+      options.sandboxMode = "read-only";
+      mode = "read-only";
+    }
+    pendingName = undefined;
+    sessionName = sessionTitle(saved);
+    options.model = last ? last.model : saved.model ?? undefined;
+    options.modelReasoningEffort = last ? last.effort : saved.reasoningEffort ?? undefined;
+    thread = openThread(options, saved.id, folder);
+    conversation.reset(home);
+    await refreshUsage();
+    autoCompactReady = !lowContext();
+    remember();
+    restoreHistory(conversation.messages);
+    if (!interactive) terminalOutput.log(transcript(conversation.messages,false));
+    terminalOutput.log("Resumed", sessionName);
+    if (!conversation.messages.length) terminalOutput.log("No earlier messages were available to display.");
+    try {
+      const latest = readReports(thread.id).at(-1);
+      if (latest) terminalOutput.log("Latest report ·", latest.title, "\n" + latest.text, "\n/reports · Read earlier updates");
+    } catch { terminalOutput.error("Could not read saved reports."); }
+    const savedGoal = loadGoal(thread.id);
+    if (savedGoal && savedGoal.status !== "done") {
+      showGoal(savedGoal);
+      terminalOutput.log("Use /goal resume to continue.");
+    }
+  }
+
   let welcome = true;
   if (!interactive) terminalOutput.log("Relay ·", process.cwd(), "· /permissions · /model · /compact · /new · /resume · /rename · /goal · /pair · /lean · /tokens · /exit");
-  let initial = process.argv.slice(2).join(" ").trim();
+  let initial = command === "new" ? "/new" : command === "resume" ? "/resume" : args.join(" ").trim();
   try {
+    if (interactive && initial !== "/new" && initial !== "/resume") {
+      try {
+        const previous = await project.previous(() => listSessions(cli,null));
+        if (previous) {
+          await restore(previous.session,previous.last);
+          welcome = false;
+        }
+      } catch (error) {
+        welcome = false;
+        terminalOutput.error("Could not reopen the previous conversation.",String(error));
+      }
+    }
     while (true) {
       if (context && !lowContext()) autoCompactReady = true;
       if (autoCompactReady && lowContext()) {
@@ -747,6 +827,7 @@ async function main() {
         sessionName = undefined;
         pendingName = undefined;
         thread = openThread(options, null, folder);
+        remember(true);
         conversation.reset(home);
         context = undefined;
         usage = undefined;
@@ -765,34 +846,13 @@ async function main() {
           const rows = sessions.map(session => {
             const date = new Date(session.updatedAt * 1000);
             const time = date.toLocaleString("sv-SE").slice(0, 16);
-            const title = (session.name || userPrompt(session.preview || "") || "Untitled")
-              .replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+            const title = sessionTitle(session);
             return [time, title, session.id];
           });
           const id = await ask("Resume › ", rows);
           const saved = sessions.find(session => session.id === id);
           if (!saved) continue;
-          pendingName = undefined;
-          sessionName = rows[sessions.indexOf(saved)][1];
-          options.model = saved.model ?? undefined;
-          options.modelReasoningEffort = saved.reasoningEffort ?? undefined;
-          thread = openThread(options, saved.id, folder);
-          conversation.reset(home);
-          await refreshUsage();
-          autoCompactReady = true;
-          restoreHistory(conversation.messages);
-          if (!interactive) terminalOutput.log(transcript(conversation.messages,false));
-          terminalOutput.log("Resumed", sessionName);
-          if (!conversation.messages.length) terminalOutput.log("No earlier messages were available to display.");
-          try {
-            const latest = readReports(thread.id).at(-1);
-            if (latest) terminalOutput.log("Latest report ·", latest.title, "\n" + latest.text, "\n/reports · Read earlier updates");
-          } catch { terminalOutput.error("Could not read saved reports."); }
-          const savedGoal = loadGoal(thread.id);
-          if (savedGoal && savedGoal.status !== "done") {
-            showGoal(savedGoal);
-            terminalOutput.log("Use /goal resume to continue.");
-          }
+          await restore(saved);
         } catch (error) {
           terminalOutput.error("Could not resume session.", String(error));
         }
@@ -816,6 +876,7 @@ async function main() {
           options.model = model.slug;
           options.modelReasoningEffort = choice.modelReasoningEffort;
           thread = openThread(options, thread.id, folder);
+          remember();
           terminalOutput.log("Model:", model.slug, "· Reasoning:", choice.modelReasoningEffort);
         } catch (error) {
           terminalOutput.error(String(error));
@@ -828,8 +889,8 @@ async function main() {
           feed.start("Reading your request");
           const stop = showActivity(feed);
           conversation.add("You",originalTask);
-          try { await runTask(thread, task, feed, interactive, conversation); }
-          finally { stop(); conversation.flush(); }
+          try { await runTask(thread, task, feed, interactive, conversation, () => { remember(); conversation.flush(); }); }
+          finally { stop(); conversation.flush(); remember(); }
           if (feed.warning) terminalOutput.error(feed.warning);
         } catch (error) {
           terminalOutput.error(String(error));
@@ -847,7 +908,7 @@ async function main() {
   }
 }
 
-async function runTask(thread: Thread, task: Input, feed: Activity, interactive: boolean, conversation: Conversation) {
+async function runTask(thread: Thread, task: Input, feed: Activity, interactive: boolean, conversation: Conversation, started: () => void) {
   const label = (text: string) => process.stdout.isTTY ? accent(text) : text;
   if (!interactive) terminalOutput.log(label("Working…"));
   const input: Input = interactive && typeof task === "string" ? [
@@ -856,6 +917,7 @@ async function runTask(thread: Thread, task: Input, feed: Activity, interactive:
   ] : task;
   const { events } = await thread.runStreamed(input);
   for await (const event of events) {
+    if (event.type === "thread.started") started();
     if (event.type === "turn.failed") throw new Error(event.error.message);
     if (event.type === "error") throw new Error(event.message);
     if (event.type === "item.started" || event.type === "item.completed" || event.type === "item.updated") {

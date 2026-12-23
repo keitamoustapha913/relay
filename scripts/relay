@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -eo pipefail
+base="$HOME/.local/share/relay"
+app="$base/current"
+[[ -f "$base/.relay-install" ]] || { echo "Relay installation missing." >&2; exit 1; }
+export PATH="$(cat "$app/node-bin"):$PATH"
+case "${1:-}" in
+  update) exec bash "$app/install.sh" ;;
+  uninstall)
+    if [[ "${2:-}" != --yes ]]; then
+      read -r -p "Remove Relay and keep your sessions? [y/N] " answer
+      [[ "$answer" == y || "$answer" == Y ]] || exit 0
+    fi
+    [[ "$(readlink "$HOME/.local/bin/relay")" == "$app/scripts/relay" ]] || exit 1
+    unlink "$HOME/.local/bin/relay"
+    for release in "$base"/releases/build.*; do
+      [[ -f "$release/scripts/relay" ]] || continue
+      rm -r -- "$release"
+    done
+    unlink "$app"
+    unlink "$base/.relay-install"
+    rmdir "$base/releases" "$base" 2>/dev/null || true
+    echo "Relay removed. Your sessions and Node.js are still available."
+    ;;
+  login) shift; exec node "$app/node_modules/@openai/codex/bin/codex.js" login "$@" ;;
+  doctor)
+    node --version
+    node "$app/src/agent.ts" --version
+    node "$app/node_modules/@openai/codex/bin/codex.js" --version
+    node "$app/node_modules/@openai/codex/bin/codex.js" login status
+    ;;
+  *) exec node "$app/src/agent.ts" "$@" ;;
+esac

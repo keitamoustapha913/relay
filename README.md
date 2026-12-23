@@ -2,21 +2,56 @@
 
 Relay is a full-screen terminal assistant built with TypeScript and the OpenAI Codex SDK. Use it to discuss a project, edit code, run tests, or follow a longer task through a live checklist.
 
-## Getting started
+## Install
 
-Use Node.js 24 and npm in a Linux terminal. With [NVM](https://github.com/nvm-sh/nvm), `nvm install` reads `.nvmrc` and selects Node.js 24. Skip that command if Node.js 24 is already active.
+On Linux, WSL or macOS with Bash, Git and curl, run the following command.
 
 ```sh
-git clone git@github.com:keitamoustapha913/relay.git
+curl -fsSL https://raw.githubusercontent.com/keitamoustapha913/relay/main/install.sh | bash
+```
+
+The [installer](install.sh) downloads the main branch and installs Relay for your user without sudo. It uses Node.js 24 or newer if available and otherwise installs Node.js 24 through NVM. Open a new terminal if the installer added `~/.local/bin` to your shell path.
+
+```sh
+relay doctor
+relay login   # Only if you need to sign in to Codex
+cd ~/your-project
+relay
+```
+
+Relay uses your local Codex sign-in. Model requests use your account's allowance or billing. Relay starts with permission to edit files in the current folder. Use `/permissions` to review access. Full access allows commands to run with your computer user's permissions.
+
+## Sessions and updates
+
+| Terminal command | What happens |
+| --- | --- |
+| `relay` | Reopen this folder's last conversation, or start a new one |
+| `relay new` | Start fresh without deleting previous sessions |
+| `relay resume` | Pick a different saved session |
+| `relay sessions` | List sessions for the current folder |
+| `relay "your question"` | Open with a prompt |
+| `relay --version` | Show the installed version |
+| `relay update` | Install the latest main branch after checking the new release |
+| `relay uninstall` | Remove the installed application and keep session data, Node.js and NVM |
+
+Interactive startup remembers each folder separately. On first use, Relay looks for the most recent session with Relay records in that folder. It checks the current Codex account's session list before restoring history. Read-only access is retained. Full Access and additional folder permissions must be selected again. Piped input starts fresh.
+
+Closing the terminal stops execution. Reopening restores the conversation, reports and saved goal progress. Use `/goal resume` to continue an unfinished goal.
+
+The launcher lives in `~/.local/bin/relay`, and application files live under `~/.local/share/relay`. Updates and uninstall leave Codex data alone.
+
+## Run from source
+
+With Node.js 24 and npm installed, run the following commands. If you use NVM, run `nvm install` in the repository to select the version in `.nvmrc`.
+
+```sh
+git clone https://github.com/keitamoustapha913/relay.git
 cd relay
-nvm install
 npm ci
 npm start
 ```
 
-Relay uses your local Codex sign-in. If you haven't signed in, run `npx codex login` after installing the dependencies. Model requests use your account's allowance or billing.
-
-Relay starts with permission to edit files in the current workspace. Use `/permissions` to review access before starting a task. Full access allows commands to run with your computer user's permissions.
+Run `bash install.sh --local` to install the current checkout instead of downloading main.
 
 ## Using Relay
 
@@ -42,6 +77,7 @@ Saved sessions are associated with the working directory. Relay stores its goal 
 
 | Location | Contents |
 | --- | --- |
+| `install.sh`, `scripts/relay` | Per-user installer and global launcher |
 | `src/agent.ts` | Entry point, command handling, and session lifecycle |
 | `src/codex/` | Codex sessions, permissions, and token tracking |
 | `src/goals/` | Goal input, planning, execution, and saved progress |

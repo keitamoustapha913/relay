@@ -32,7 +32,8 @@ export async function* connection(cli: string, goal = false) {
   }
 }
 
-type Session = {
+export type Session = {
+  cwd?: string;
   id: string;
   name: string | null;
   preview: string;
