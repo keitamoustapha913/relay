@@ -14,14 +14,14 @@ import { dirname, join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { safeFile } from "./schedule.ts";
 
-function snapshot(root: string, target?: string, preflight = false) {
+function snapshot(root: string, targets: string[] = [], preflight = false) {
   const files = new Map<string, string>();
   let size = 0;
   function walk(dir: string) {
     for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
       const file = join(dir, entry.name);
       if (!safeFile(file)) {
-        if (target || preflight) continue;
+        if (targets.length || preflight) continue;
         throw new Error("Unexpected output in a builder copy: " + file);
       }
       if (entry.isDirectory()) {
@@ -32,11 +32,11 @@ function snapshot(root: string, target?: string, preflight = false) {
       const path = join(root, file);
       size += lstatSync(path).size;
       if (size > 64 * 1024 * 1024 || files.size >= 5000) throw new Error("Project too large for parallel copies.");
-      if (target) {
+      for (const target of targets) {
         mkdirSync(dirname(join(target, file)), { recursive: true });
-        copyFileSync(path, join(target, file));
+        copyFileSync(target === targets[0] ? path : join(targets[0], file), join(target, file));
       }
-      files.set(file, preflight ? "" : digest(join(target ?? root, file)));
+      files.set(file, preflight ? "" : digest(join(targets[0] ?? root, file)));
     }
   }
   walk("");
@@ -51,7 +51,7 @@ export function canCopy(root = process.cwd()) {
   root = resolve(root);
   if (root === sep || tmpdir() === root || tmpdir().startsWith(root + sep)) return false;
   try {
-    snapshot(root, undefined, true);
+    snapshot(root, [], true);
     return true;
   } catch {
     return false;
@@ -59,25 +59,34 @@ export function canCopy(root = process.cwd()) {
 }
 
 export function projectCopy(root = process.cwd()) {
+  return projectCopies(1, root)[0];
+}
+
+// Seed isolated folders from the same bytes. Walk and hash the source just once per batch.
+export function projectCopies(count: number, root = process.cwd()) {
   root = resolve(root);
-  if (!canCopy(root)) throw new Error("Cannot safely copy this project for parallel work.");
-  const cwd = mkdtempSync(join(tmpdir(), "relay-step-"));
-  const close = () => rmSync(cwd, { recursive: true, force: true });
+  if (root === sep || tmpdir() === root || tmpdir().startsWith(root + sep))
+    throw new Error("Cannot safely copy this project for parallel work.");
+  const dirs: string[] = [];
   try {
-    const before = snapshot(root, cwd);
-    function changes(allowed: string[]) {
-      const after = snapshot(cwd);
-      const edits = new Map<string, Buffer>();
-      for (const file of new Set([...before.keys(), ...after.keys()])) {
-        if (before.get(file) === after.get(file)) continue;
-        if (!after.has(file) || !allowed.includes(file)) throw new Error("Unapproved file change: " + file);
-        edits.set(file, readFileSync(join(cwd, file)));
+    for (let i = 0; i < count; i++) dirs.push(mkdtempSync(join(tmpdir(), "relay-step-")));
+    const before = snapshot(root, dirs);
+    return dirs.map((cwd) => {
+      const close = () => rmSync(cwd, { recursive: true, force: true });
+      function changes(allowed: string[]) {
+        const after = snapshot(cwd);
+        const edits = new Map<string, Buffer>();
+        for (const file of new Set([...before.keys(), ...after.keys()])) {
+          if (before.get(file) === after.get(file)) continue;
+          if (!after.has(file) || !allowed.includes(file)) throw new Error("Unapproved file change: " + file);
+          edits.set(file, readFileSync(join(cwd, file)));
+        }
+        return { root, before, edits };
       }
-      return { root, before, edits };
-    }
-    return { cwd, close, changes };
+      return { cwd, close, changes };
+    });
   } catch (error) {
-    close();
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
     throw error;
   }
 }

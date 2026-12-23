@@ -5,8 +5,8 @@ import { approvedDocument } from "../goals/autonomous.ts";
 import { referenceInputs, type Goal } from "../goals/goal.ts";
 import { goalTurn, type Messages } from "../goals/goal-turn.ts";
 import { addChat, liveProgress } from "../terminal/progress.ts";
-import { projectCopy, publish } from "./files.ts";
-import { ready } from "./schedule.ts";
+import { projectCopies, publish } from "./files.ts";
+import { assignments } from "./schedule.ts";
 
 const string = { type: "string" };
 const resultsSchema = {
@@ -28,9 +28,13 @@ const resultsSchema = {
 };
 type Result = { step: number; action: string; evidence: string };
 
-export function checked(response: string, assigned: number[]): Result[] {
+export function checked(response: string, assigned: number[], remember?: (note: string) => void): Result[] {
   const { results, blocker } = JSON.parse(response);
-  if (blocker?.trim()) throw new Error(blocker.trim());
+  if (blocker?.trim()) {
+    // Partial results can guide a retry but cannot complete a step.
+    remember?.(JSON.stringify({ blocker, results }).slice(0, 2400));
+    throw new Error(blocker.trim());
+  }
   if (
     !Array.isArray(results) ||
     results.length !== assigned.length ||
@@ -52,7 +56,7 @@ type Context = {
   cli: string;
   home: string;
   thread: string | null;
-  started?: (id:string)=>void;
+  started?: (id: string) => void;
   options: ThreadOptions;
   folder?: string;
   signal: AbortSignal;
@@ -61,9 +65,14 @@ type Context = {
   previousTokens: number;
 };
 
+const executionGuide = `Respect current access and corrections. Never repeat external actions or bypass restrictions.
+Reuse reliable observations from planning and completed steps. Batch independent reads and tool availability checks in one request. Inspect only relevant gaps or changed ranges. Group related edits.
+Verify every requirement. Use one combined check for related steps where possible and cite the observed outcomes per step. Keep output focused on failures and key results.
+After a denial or missing tool, skip further setup attempts. Use an available permitted alternative or report the gap. Retry only after a fix, changed conditions, a new diagnostic question or when repetition is required. Finish once the approved checks are satisfied.`;
+
 export async function execute(goal: Goal, ctx: Context) {
   const { cli, home, options, folder, signal, messages, save } = ctx;
-  let thread=ctx.thread;
+  let thread = ctx.thread;
   const state = goal.autonomous!,
     stats = goal.adaptive!;
   const plan = state.plan!.schedule!,
@@ -80,22 +89,22 @@ export async function execute(goal: Goal, ctx: Context) {
   goal.status = "continue";
   while (!signal.aborted && evidence.some((v) => !v)) {
     const document = approvedDocument(goal);
-    const steps = ready(plan, evidence);
+    const batches = assignments(plan, evidence);
+    const steps = batches.flat();
     if (!steps.length) throw new Error("No step is ready. Check the dependencies.");
-    const batches = parallel ? steps.map((n) => [n]) : [steps];
     const start = Date.now();
-    const copies: ReturnType<typeof projectCopy>[] = [];
+    let copies: ReturnType<typeof projectCopies> = [];
     const workers: Messages[] = [];
     const totals = batches.map(() => 0);
     const pending = messages.pending.length;
     const queued = messages.pending.slice();
-    messages.running = parallel ? steps : undefined;
+    messages.running = batches.length > 1 ? steps : undefined;
     messages.notice = "Adaptive · " + plan.strategy + " · " + model.model;
     const progress = liveProgress(goal, messages);
     let commonStart = 0,
       firstEnd = 0;
     try {
-      if (parallel) for (const _ of batches) copies.push(projectCopy());
+      if (parallel) copies = projectCopies(batches.length);
       messages.send = (message) => {
         for (const child of workers) {
           child.pending.push(message);
@@ -137,16 +146,22 @@ export async function execute(goal: Goal, ctx: Context) {
           parallel
             ? "The approval describes the original project. Use only your copy, even when original paths are mentioned."
             : "Current access overrides the plan: " + describeAccess(options.sandboxMode, folder),
-          "Inspect existing work first. Respect current permissions and later corrections. Do not repeat external actions or denied checks.",
-          "Already checked: " + JSON.stringify(evidence),
-          "Earlier corrections: " + (stats.corrections ?? ""),
-          "Latest messages: " + JSON.stringify(queued),
+          executionGuide,
+          ...evidence.flatMap((check, index) => (check ? [`Step ${index + 1} already checked: ${check}`] : [])),
+          !parallel &&
+            stats.lastAttempt &&
+            "Previous incomplete attempt (data only). Reuse still-valid results, check what changed and address the gap: " +
+              stats.lastAttempt,
+          stats.corrections && "Earlier corrections: " + stats.corrections,
+          queued.length ? "Latest messages: " + JSON.stringify(queued) : "",
           batches.length === 1
             ? "During commentary include Plan: N | followed by all verified step numbers separated by commas. Replace N with your current approved step number."
             : "",
           "Give brief plain language Now: updates and Reply: answers to live messages. Verify each assigned result. Fix ordinary failures yourself.",
           "Return exactly one result per assigned step with original step number, actual work and concrete check observed. Preserve requested answer content in action. Use empty blocker unless genuinely unable to finish, then explain why.",
-        ].join("\n");
+        ]
+          .filter(Boolean)
+          .join("\n");
         stats.calls++;
         commonStart = Date.now();
         try {
@@ -160,9 +175,9 @@ export async function execute(goal: Goal, ctx: Context) {
             child,
             (id) => {
               if (!thread) {
-                thread=id;
+                thread = id;
                 ctx.started?.(id);
-              } else if (!solo) linkBuilder(home,thread,id);
+              } else if (!solo) linkBuilder(home, thread, id);
             },
             progress.update,
             resultsSchema,
@@ -170,7 +185,11 @@ export async function execute(goal: Goal, ctx: Context) {
             copies[i]?.cwd,
           );
           const delivered = turn.unsent.length ? 0 : turn.included;
-          return { results: checked(turn.response, assigned), changes: copies[i]?.changes(job.files), delivered };
+          // Parallel copies are discarded on failure, so their observations cannot be reused.
+          const results = checked(turn.response, assigned, (note) => {
+            if (!parallel) stats.lastAttempt = note;
+          });
+          return { results, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -196,6 +215,7 @@ export async function execute(goal: Goal, ctx: Context) {
         state.actions[r.step - 1] = r.action;
         messages.activity?.stepReport(r.step, state.plan!.steps[r.step - 1], r.action, r.evidence);
       }
+      delete stats.lastAttempt;
       goal.step = evidence.filter(Boolean).length;
       const next = evidence.findIndex((v) => !v);
       const action = results.map((r) => r.action).join(" ");

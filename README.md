@@ -147,7 +147,9 @@ During review, reply `solo`, `pair` or `parallel` to request a strategy, or `aut
 
 Parallel work uses separate temporary copies with workspace permissions. It skips common sensitive files, Git metadata and installed Node dependencies. Relay uses one builder instead when it cannot split the steps safely, the project contains links or special files, the copy would exceed 5,000 files or 64 MiB, or permissions are different. Only approved regular file additions and edits are copied back. A conflicting edit pauses the goal. These checks protect the merge, and do not provide a security boundary or lock files against other programs. Avoid simultaneous edits by other agents in the same project.
 
-Use Tab and the arrow keys to inspect step results. You can send corrections while work runs. Press Ctrl+C to pause and use `/goal resume` to continue. `/goal status` shows time spent planning and executing, time when two builders ran together, execution calls, and tokens by role. A call means one assignment to a model which may make several requests. Reused input counts toward token totals. The times exclude waiting for plan approval.
+Adaptive asks each model to group related file reads and checks, reuse results while they still apply, and skip repeated attempts with unavailable tools. Required checks still need evidence. Parallel builders start from one shared scan of the project, each in a separate folder. When only one step can run at a time, consecutive steps with the same allowed files can share an assignment.
+
+Use Tab and the arrow keys to inspect step results. You can send corrections while work runs. Press Ctrl+C to pause and use `/goal resume` to continue. `/goal status` shows time spent planning and executing, time when two builders ran together, work assignments, and tokens by role. One assignment can involve several model requests. Use `/tokens` to see the recorded request count for each model and role across the session. Reused input counts toward token totals. The times exclude waiting for plan approval.
 
 ## Repository layout
 

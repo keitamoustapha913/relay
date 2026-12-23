@@ -15,6 +15,7 @@ export type Adaptive = Pair & {
   calls: number;
   overlapMs: number;
   corrections?: string;
+  lastAttempt?: string;
 };
 
 export const scheduleField = {
@@ -93,6 +94,31 @@ export function ready(plan: Schedule, evidence: string[]) {
   return other ? [first.n, other.n] : [first.n];
 }
 
+// Keep a serial stretch in one turn only while the approved file access stays identical.
+// Stop before any opportunity to run independent work concurrently.
+export function assignments(plan: Schedule, evidence: string[]): number[][] {
+  const steps = ready(plan, evidence);
+  if (!steps.length) return [];
+  if (plan.strategy !== "parallel") return [steps];
+  if (steps.length > 1) return steps.map((step) => [step]);
+  const files = plan.jobs[steps[0] - 1].files;
+  const done = evidence.slice();
+  while (true) {
+    done[steps[steps.length - 1] - 1] = "scheduled";
+    const next = ready(plan, done);
+    if (next.length !== 1) break;
+    const allowed = plan.jobs[next[0] - 1].files;
+    if (
+      allowed.length !== files.length ||
+      !files.every((file) => allowed.includes(file)) ||
+      !allowed.every((file) => files.includes(file))
+    )
+      break;
+    steps.push(next[0]);
+  }
+  return [steps];
+}
+
 export function validate(plan: Schedule | undefined, count: number, canSplit: boolean) {
   if (
     !plan ||
@@ -155,7 +181,7 @@ export function metrics(a: Adaptive, plan?: Schedule) {
     seconds(a.executionMs) +
     " · Two builders active " +
     seconds(a.overlapMs) +
-    " · Execution calls " +
+    " · Work assignments " +
     a.calls +
     "\nManager " +
     a.plannerTokens.toLocaleString("en-US") +

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ready, safeFile, validate, type Schedule } from "../src/adaptive/schedule.ts";
-import { projectCopy, publish } from "../src/adaptive/files.ts";
+import { assignments, ready, safeFile, validate, type Schedule } from "../src/adaptive/schedule.ts";
+import { projectCopies, projectCopy, publish } from "../src/adaptive/files.ts";
 import { checked } from "../src/adaptive/run.ts";
 
 function plan(): Schedule {
@@ -59,13 +59,29 @@ test("conflicting files serialize and unsafe or unnecessary parallelism becomes 
   }
 });
 
+test("combine serial checks without widening file access or losing parallel work", () => {
+  const graph = plan();
+  graph.jobs.push({ after: [4], files: [], brief: "Verify edge cases" });
+  assert.deepEqual(assignments(graph, []), [[1], [2]]);
+  assert.deepEqual(assignments(graph, ["ok", "ok"]), [[3]]);
+  assert.deepEqual(assignments(graph, ["ok", "ok", "ok"]), [[4, 5]]);
+  assert.deepEqual(assignments(graph, ["ok", "ok", "ok", "ok"]), [[5]]);
+  graph.jobs[4].files = ["new.ts"];
+  assert.deepEqual(assignments(graph, ["ok", "ok", "ok"]), [[4]]);
+  graph.jobs[4].files = [];
+  graph.jobs.push({ after: [4], files: [], brief: "Check another edge" });
+  assert.deepEqual(assignments(graph, ["ok", "ok", "ok"]), [[4]]);
+  assert.deepEqual(assignments(graph, ["ok", "ok", "ok", "ok"]), [[5], [6]]);
+  graph.strategy = "solo";
+  assert.deepEqual(assignments(graph, ["ok"]), [[2, 3, 4, 5, 6]]);
+});
+
 test("builders see private copies and may only return their own outputs", (t) => {
   const root = mkdtempSync(join(tmpdir(), "adaptive-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(root, "one"), "original");
   writeFileSync(join(root, ".env"), "ignored");
-  const a = projectCopy(root),
-    b = projectCopy(root);
+  const [a, b] = projectCopies(2, root);
   t.after(() => {
     a.close();
     b.close();
@@ -94,6 +110,23 @@ test("a missing or duplicate result cannot complete the plan", () => {
   assert.throws(() => checked(report(row, row), [1, 2]), /Missing/);
   assert.throws(() => checked(report({ ...row, evidence: "pending" }), [1]), /Missing/);
   assert.throws(() => checked(JSON.stringify({ blocker: "Missing account" }), [1]), /Missing account/);
+});
+
+test("blocked results are bounded retry context and never count as completed work", () => {
+  let note = "";
+  const reply = JSON.stringify({
+    blocker: "Missing tool",
+    results: [{ step: 1, action: "Created file", evidence: "Parsing passed " + "x".repeat(3000) }],
+  });
+  assert.throws(
+    () =>
+      checked(reply, [1], (text) => {
+        note = text;
+      }),
+    /Missing tool/,
+  );
+  assert.match(note, /Parsing passed/);
+  assert.equal(note.length, 2400);
 });
 
 test("preflight and publish stop when project paths are unsafe", async (t) => {
@@ -140,13 +173,15 @@ test("parallel handoff saves both results and resumes at integration", async (t)
         send({id,result:{thread:{id:"child-"+process.pid}}});
       }
       if(id===3) {
-        const step=Number(params.input[0].text.match(/Work ONLY on steps ([0-9]+)/)[1]);
+        const assigned=params.input[0].text.match(/Work ONLY on steps ([0-9, ]+)/)[1].split(",").map(Number);
+        const step=assigned[0];
+        if(step===3 && !params.input[0].text.includes("Step 2 already checked: check passed")) process.exit(1);
         if(step===3 && (!existsSync(join(dir,"one.ts")) || !existsSync(join(dir,"two.ts")))) process.exit(1);
         if(step!==3) writeFileSync(join(dir,step===1?"one.ts":"two.ts"),String(step));
         const event=(method,values)=>send({method,params:{threadId:params.threadId,...values}});
         send({id,result:{turn:{id:"turn"}}});
         event("thread/tokenUsage/updated",{tokenUsage:{total:{totalTokens:100}}});
-        const text=JSON.stringify({results:[{step,action:"created",evidence:"check passed"}],blocker:""});
+        const text=JSON.stringify({results:assigned.map(step=>({step,action:"created",evidence:"check passed"})),blocker:""});
         event("item/completed",{item:{type:"agentMessage",text}});
         event("turn/completed",{turn:{status:"completed"}});
       }
@@ -157,6 +192,7 @@ test("parallel handoff saves both results and resumes at integration", async (t)
   const graph = plan();
   graph.jobs.splice(2, 1);
   graph.jobs[2].after = [1, 2];
+  graph.jobs.push({ after: [3], files: [], brief: "Double-check the result" });
   const goal: import("../src/goals/goal.ts").Goal = {
     objective: "Combine",
     references: [],
@@ -175,8 +211,13 @@ test("parallel handoff saves both results and resumes at integration", async (t)
     autonomous: {
       approved: join(home, "approved.md"),
       revisions: [],
-      evidence: ["", "", ""],
-      plan: { steps: ["First", "Second", "Check"], schedule: graph, understanding: "Build", needs: [] },
+      evidence: ["", "", "", ""],
+      plan: {
+        steps: ["First", "Second", "Check", "Final review"],
+        schedule: graph,
+        understanding: "Build",
+        needs: [],
+      },
     },
   };
   writeFileSync(goal.autonomous!.approved!, documentText(goal));
@@ -202,5 +243,5 @@ test("parallel handoff saves both results and resumes at integration", async (t)
   assert.equal(resumed.status, "done");
   assert.equal(resumed.adaptive!.calls, 3);
   assert.equal(resumed.adaptive!.builderTokens, 300);
-  assert.equal(resumed.step, 3);
+  assert.equal(resumed.step, 4);
 });

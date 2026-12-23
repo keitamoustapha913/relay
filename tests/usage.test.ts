@@ -26,7 +26,7 @@ test("roles stay separate even on the same model, and reused input counts only o
     ...turn("d", "Ordinary question"),
   ]) recordUsage(stats, line);
   assert.deepEqual(stats.roles, { Planner: 220, Builder: 110, Other: 110 });
-  assert.deepEqual(stats.rows.get("Builder · same-model"), { input: 100, cached: 80, output: 10, total: 110 });
+  assert.deepEqual(stats.rows.get("Builder · same-model"), { requests: 1, input: 100, cached: 80, output: 10, total: 110 });
 });
 
 test("resuming and reading new records keeps totals separate by session", async t => {
@@ -62,5 +62,6 @@ test("isolated builders count once, including after a fresh start", async t => {
     const stats = await reader("parent");
     assert.deepEqual(stats?.roles,{Planner:110,Builder:220,Other:0});
     assert.equal(stats?.rows.get("Builder · luna")?.total,220);
+    assert.equal(stats?.rows.get("Builder · luna")?.requests,2);
   }
 });

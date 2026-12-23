@@ -24,3 +24,16 @@ One fresh run per version per prompt. Baseline is commit 554ab9a. The updated de
 The [earlier prompts and scoring](adaptive-benchmark.md) were reused. Both versions ran with workspace permissions, GPT-6.3-Astra and GPT-6-Luna at medium reasoning in fresh folders. The input driver supplied approval for the fixed local test tasks. Runs overlapped and varied in load. Timing covers first recorded task start through final recorded completion including handoffs and tools. App planning and work timers also include local startup and cleanup, so they can sum to slightly more than the recorded version comparison. Total tokens include reused input once, and matched /tokens for every run. Billing was not measured.
 
 The generated files were left untouched. Node 24 ran the shipping and module checks. Offline Chrome ran the 22 app checks and five extra storage and editing checks outside the workers. Scores do not cover visual taste or full accessibility.
+
+## Execution follow-up
+
+One additional run used the same standalone to-do prompt, workspace access, Astra medium and 27 independent offline browser checks. Both runs selected short planning and solo execution. Requests count unique recorded model responses including planning. Tokens include reused input.
+
+| Run | Seconds | Requests | Tokens | Checks passed | Relay status |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Updated planning | 159.5 | 15 | 305,299 | 24/27 | Complete |
+| Grouped execution guidance | 168.1 | 13 | 272,420 | 25/27 | Blocked |
+
+The second run fixed a keyboard focus issue. Chromium could not start inside the workspace, so the model reported the approved browser checks as unfinished. Separate browser tests found that toggling or deleting another task lost an unsaved edit. The lower token count includes a different amount of completed verification. One run cannot establish a typical saving.
+
+After this run, Relay gained planning guidance for permitted fallback checks and a short record of blocked solo or pair attempts to help on resume. The comparison excludes those additions and does not exercise parallel scheduling.

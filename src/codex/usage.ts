@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 type Role = "Planner" | "Builder" | "Other";
-type Counts = { input: number; cached: number; output: number; total: number };
+type Counts = { requests: number; input: number; cached: number; output: number; total: number };
 export type Usage = {
   rows: Map<string, Counts>;
   roles: Record<Role, number>;
@@ -40,7 +40,8 @@ export function recordUsage(stats: Usage, line: string) {
   if (p.response_id) stats.seen.add(p.response_id);
   const role = p.turn_id === stats.turn ? stats.role : "Other";
   const key = role + " · " + p.model;
-  const row = stats.rows.get(key) ?? { input: 0, cached: 0, output: 0, total: 0 };
+  const row = stats.rows.get(key) ?? { requests: 0, input: 0, cached: 0, output: 0, total: 0 };
+  row.requests++;
   row.input += p.usage.input_tokens;
   row.cached += p.usage.cached_input_tokens ?? 0;
   row.output += p.usage.output_tokens;
@@ -103,8 +104,8 @@ export function sessionUsage(home: string) {
       if (!part) continue;
       for (const role of ["Planner", "Builder", "Other"] as const) total.roles[role] += part.roles[role];
       for (const [label, row] of part.rows) {
-        const sum = total.rows.get(label) ?? { input: 0, cached: 0, output: 0, total: 0 };
-        for (const key of ["input", "cached", "output", "total"] as const) sum[key] += row[key];
+        const sum = total.rows.get(label) ?? { requests: 0, input: 0, cached: 0, output: 0, total: 0 };
+        for (const key of ["requests", "input", "cached", "output", "total"] as const) sum[key] += row[key];
         total.rows.set(label, sum);
       }
     }
@@ -126,7 +127,7 @@ export function printUsage(stats: Usage) {
     terminalOutput.log(`Paired work: ${format(combined)} tokens · ${(100 * Builder / combined).toFixed(1)}% used by the builder`);
   }
   for (const [label, row] of stats.rows) {
-    terminalOutput.log(`${label} · ${format(row.total)} tokens`);
+    terminalOutput.log(`${label} · ${format(row.total)} tokens · Model requests: ${format(row.requests)}`);
     terminalOutput.log(`  Read: ${format(row.input)} (includes ${format(row.cached)} reused) · Generated: ${format(row.output)}`);
   }
 }
