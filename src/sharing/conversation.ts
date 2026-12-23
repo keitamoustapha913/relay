@@ -1,10 +1,10 @@
 import { appendFileSync, globSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { directory, loadGoal, type Goal } from "./goal.ts";
-import { documentText } from "./autonomous.ts";
-import { readReports } from "./activity.ts";
-import { parseVisual, renderVisual } from "./visual.ts";
+import { directory, loadGoal, type Goal } from "../goals/goal.ts";
+import { documentText } from "../goals/autonomous.ts";
+import { readReports } from "../terminal/activity.ts";
+import { parseVisual, renderVisual } from "../terminal/visual.ts";
 
 export type Message = { who: "You" | "Relay" | "Report"; text: string; time: number; run?: string };
 const path = (id: string) => resolve(directory, id + ".messages.jsonl");

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
-import { clip, cells, header, wrap } from "./ui.ts";
+import { clip, cells, header, wrap } from "../src/terminal/ui.ts";
 
 test("terminal width respects combining characters, emoji and pasted control codes", () => {
   assert.equal(clip("会話abc", 5), "会話…");
@@ -25,11 +25,11 @@ test("status retains permissions and context with long session names", () => {
 test("goal display adapts to resizing, supports history and details, and restores terminal", () => {
   // Isolate the simulated TTY so the test runner keeps its own stdout.
   const result = execFileSync(process.execPath, ["--input-type=module", "-e", `
-    import {liveProgress} from './progress.ts';
-    import {Activity} from './activity.ts';
+    import {liveProgress} from '../src/terminal/progress.ts';
+    import {Activity} from '../src/terminal/activity.ts';
     import assert from 'node:assert/strict';
     import {stripVTControlCharacters as strip} from 'node:util';
-    import {cells} from './ui.ts';
+    import {cells} from '../src/terminal/ui.ts';
     const out = process.stdout;
     Object.assign(out, {isTTY:true, columns:96, rows:24});
     process.stdin.isTTY = true;
@@ -84,13 +84,13 @@ test("goal display adapts to resizing, supports history and details, and restore
     } finally {panel.stop()}
     assert.ok(events.includes('\\x1b[?1049h') && events.endsWith('\\x1b[?1049l'));
     write("ok");
-  `], { encoding: "utf8" });
+  `], { cwd: import.meta.dirname, encoding: "utf8" });
   assert.equal(result, "ok");
 });
 test("standalone pair shows live steps, checks, quiet time, chat and the handoff", () => {
   const result = execFileSync(process.execPath, ["--input-type=module", "-e", `
-    import {liveProgress, addChat} from './progress.ts';
-    import {createBoard} from './pair-board.ts';
+    import {liveProgress, addChat} from '../src/terminal/progress.ts';
+    import {createBoard} from '../src/pair/pair-board.ts';
     import assert from 'node:assert/strict';
     import {stripVTControlCharacters as strip} from 'node:util';
     const out = process.stdout;
@@ -133,14 +133,14 @@ test("standalone pair shows live steps, checks, quiet time, chat and the handoff
       } finally {panel.stop()}
     }
     write("ok");
-  `], { encoding: "utf8" });
+  `], { cwd: import.meta.dirname, encoding: "utf8" });
   assert.equal(result, "ok");
 });
 
 test("returning from live goals keeps the harness on its own screen until exit", () => {
   const output = execFileSync(process.execPath, ["--input-type=module", "-e", `
-    import {enterScreen} from './screen.ts';
-    import {liveProgress} from './progress.ts';
+    import {enterScreen} from '../src/terminal/screen.ts';
+    import {liveProgress} from '../src/terminal/progress.ts';
     Object.assign(process.stdout, {isTTY:true, columns:96, rows:24});
     process.stdin.isTTY = true;
     const leave = enterScreen();
@@ -151,7 +151,7 @@ test("returning from live goals keeps the harness on its own screen until exit",
     process.stdout.write("Back at prompt");
     leave();
     leave();
-  `], {encoding:"utf8"});
+  `], { cwd: import.meta.dirname, encoding:"utf8"});
   assert.equal(output.split("\x1b[?1049h").length - 1, 1);
   assert.equal(output.split("\x1b[?1049l").length - 1, 1);
   assert.ok(output.indexOf("Back at prompt") < output.indexOf("\x1b[?1049l"));
@@ -161,8 +161,8 @@ test("the draft stays below menus and scrolling output, including after resizing
   execFileSync(process.execPath, ["--input-type=module", "-e", `
     import assert from "node:assert/strict";
     import {stripVTControlCharacters as strip} from "node:util";
-    import {createTerminal, correction} from "./terminal.ts";
-    import {output} from "./output.ts";
+    import {createTerminal, correction} from "../src/terminal/terminal.ts";
+    import {output} from "../src/terminal/output.ts";
     const {stdin, stdout} = process;
     Object.assign(stdout, {isTTY:true, columns:80, rows:24});
     Object.assign(stdin, {isTTY:true, setRawMode() {}});
@@ -239,5 +239,5 @@ test("the draft stays below menus and scrolling output, including after resizing
     key("return", "\\r");
     assert.equal(await answer, "/permissions");
     term.close();
-  `], {stdio:["pipe","pipe","inherit"]});
+  `], { cwd: import.meta.dirname, stdio:["pipe","pipe","inherit"]});
 });

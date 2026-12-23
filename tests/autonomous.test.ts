@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Goal } from "./goal.ts";
+import type { Goal } from "../src/goals/goal.ts";
 
 const home = mkdtempSync(join(tmpdir(), "autonomous-test-"));
 process.env.CODEX_HOME = home;
-const { approve, checkPlan, documentText, instructions } = await import("./autonomous.ts");
-const { saveGoal, loadGoal } = await import("./goal.ts");
+const { approve, checkPlan, documentText, instructions } = await import("../src/goals/autonomous.ts");
+const { saveGoal, loadGoal } = await import("../src/goals/goal.ts");
 test.after(() => rmSync(home, { recursive: true, force: true }));
 
 function proposal(): Goal {

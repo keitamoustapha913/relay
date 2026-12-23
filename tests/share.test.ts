@@ -7,9 +7,9 @@ import { join } from "node:path";
 const home = mkdtempSync(join(tmpdir(),"relay-share-"));
 process.env.CODEX_HOME = home;
 after(() => rmSync(home,{recursive:true,force:true}));
-const { Conversation, parts, transcript, userPrompt } = await import("./conversation.ts");
-const { Share } = await import("./share.ts");
-const { saveExport } = await import("./clipboard.ts");
+const { Conversation, parts, transcript, userPrompt } = await import("../src/sharing/conversation.ts");
+const { Share } = await import("../src/sharing/share.ts");
+const { saveExport } = await import("../src/sharing/clipboard.ts");
 
 test("copy original code, preserve diagram spacing and keep code examples literal", () => {
   const block = "function hello() {\n  return '世界';\n}";
@@ -94,9 +94,9 @@ test("handoff includes recorded evidence and next action without marking gaps co
 test("a live goal keeps receiving updates while the copy menu protects the draft", async () => {
   const {execFileSync} = await import("node:child_process");
   execFileSync(process.execPath,["--input-type=module","-e",`
-    import {liveProgress} from './progress.ts';
-    import {Conversation} from './conversation.ts';
-    import {Share} from './share.ts';
+    import {liveProgress} from '../src/terminal/progress.ts';
+    import {Conversation} from '../src/sharing/conversation.ts';
+    import {Share} from '../src/sharing/share.ts';
     import assert from 'node:assert/strict';
     import {stripVTControlCharacters as strip} from 'node:util';
     const out = process.stdout;
@@ -121,7 +121,7 @@ test("a live goal keeps receiving updates while the copy menu protects the draft
       assert.match(screen,/Do not lose this/);
       assert.match(screen,/Copied to clipboard/);
     } finally {panel.stop()}
-  `]);
+  `], { cwd: import.meta.dirname });
 });
 
 

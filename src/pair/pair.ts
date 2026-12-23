@@ -1,9 +1,9 @@
 import { boardInstructions, boardSchema, createBoard, recordResult, resultsSchema, type Board } from "./pair-board.ts";
 import { designInstructions, directionField, executionInstructions, formatDirection, requireDirection, reviewInstructions, type Direction } from "./direction.ts";
-import { accessCheck, builderAccess, gapField } from "./access.ts";
+import { accessCheck, builderAccess, gapField } from "../codex/access.ts";
 import type { ModelReasoningEffort, UserInput } from "@openai/codex-sdk";
-import { workSchema, approvedDocument, instructions } from "./autonomous.ts";
-import { checkpointSchema, handoff, referenceInputs, type Goal } from "./goal.ts";
+import { workSchema, approvedDocument, instructions } from "../goals/autonomous.ts";
+import { checkpointSchema, handoff, referenceInputs, type Goal } from "../goals/goal.ts";
 
 export type Choice = { model: string; modelReasoningEffort: ModelReasoningEffort };
 export type Pair = {

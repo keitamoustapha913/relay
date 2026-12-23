@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "PATH=\"$PWD/.tools/bin:$PATH\" node agent.ts",
-    "test": "PATH=\"$PWD/.tools/bin:$PATH\" node --test *.test.ts"
+    "start": "PATH=\"$PWD/.tools/bin:$PATH\" node src/agent.ts",
+    "test": "PATH=\"$PWD/.tools/bin:$PATH\" node --test tests/*.test.ts"
   },
   "dependencies": {
     "@openai/codex": "0.180.0",

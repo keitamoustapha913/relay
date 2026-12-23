@@ -1,12 +1,12 @@
 import { parseVisual, renderVisual } from "./visual.ts";
 import { enterScreen } from "./screen.ts";
-import { planningStep, reviewStep, readBuiltSteps, recordResult } from "./pair-board.ts";
+import { planningStep, reviewStep, readBuiltSteps, recordResult } from "../pair/pair-board.ts";
 import { accent, bold, cells, clip, done as completedStyle, header, highlight, pad, rule, withScrollbar, wrap } from "./ui.ts";
 import { stdout } from "node:process";
 import { stripVTControlCharacters } from "node:util";
 import type { ThreadItem } from "@openai/codex-sdk";
-import type { Messages } from "./goal-turn.ts";
-import type { Goal } from "./goal.ts";
+import type { Messages } from "../goals/goal-turn.ts";
+import type { Goal } from "../goals/goal.ts";
 
 export function addChat(messages: Messages, who: "You" | "Agent", text: string) {
   const clean = stripVTControlCharacters(text).replace(/\s+/g, " ").trim();

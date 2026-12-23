@@ -4,7 +4,7 @@ import { readKeys } from "./mouse.ts";
 import type { Key } from "node:readline";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
-import { localFile, pasteGoalInput } from "./goal-input.ts";
+import { localFile, pasteGoalInput } from "../goals/goal-input.ts";
 import { setDisplay } from "./output.ts";
 import { PassThrough, Writable } from "node:stream";
 import { accent, bold, cells, clean, clip, header, highlight, pad, rule, splitLine, withScrollbar, wrap, type Status } from "./ui.ts";
@@ -36,7 +36,7 @@ const permissions = [
 
 export const menu = permissions.map(([name, text], i) => `${i + 1}  ${name}  ${text}`).join("\n");
 
-export function createTerminal(share?: import("./share.ts").Share) {
+export function createTerminal(share?: import("../sharing/share.ts").Share) {
   const interactive = Boolean(stdin.isTTY && stdout.isTTY);
   // Route keys through the menu first. Readline still handles editing and history.
   const input = interactive ? new PassThrough() : stdin;
@@ -105,7 +105,7 @@ export function createTerminal(share?: import("./share.ts").Share) {
     if (redraw) draw();
   }
 
-  function restoreHistory(messages: readonly import("./conversation.ts").Message[]) {
+  function restoreHistory(messages: readonly import("../sharing/conversation.ts").Message[]) {
     clearHistory();
     // Rebuild the scrollback in one pass. Each reply has its own code fences.
     messageWidth = 0;

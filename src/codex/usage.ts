@@ -1,4 +1,4 @@
-import { output as terminalOutput } from "./output.ts";
+import { output as terminalOutput } from "../terminal/output.ts";
 import { appendFileSync, mkdirSync, existsSync, readFileSync, createReadStream, globSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";

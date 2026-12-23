@@ -2,7 +2,7 @@ import type { Key } from "node:readline";
 import { stdout } from "node:process";
 import { clipboard, saveExport } from "./clipboard.ts";
 import { Conversation, parts, transcript } from "./conversation.ts";
-import { accent, clip, highlight, pad, rule, splitLine, withScrollbar } from "./ui.ts";
+import { accent, clip, highlight, pad, rule, splitLine, withScrollbar } from "../terminal/ui.ts";
 
 type Choice = { label: string; text?: string; file?: "md"|"txt"; open?: () => void };
 type Menu = {title:string; items:Choice[]; index:number; selected:Set<number>; multi:boolean; offset:number};

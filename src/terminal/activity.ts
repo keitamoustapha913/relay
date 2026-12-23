@@ -1,7 +1,7 @@
 import type { ThreadItem } from "@openai/codex-sdk";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { directory, type Goal } from "./goal.ts";
+import { directory, type Goal } from "../goals/goal.ts";
 import { accent, clip, done, wrap } from "./ui.ts";
 
 export type Report = { time: number; title: string; text: string; run: string; step?: number };

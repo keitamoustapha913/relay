@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Goal } from "./goal.ts";
+import type { Goal } from "../src/goals/goal.ts";
 
 const home = mkdtempSync(join(tmpdir(), "pair-test-"));
 process.env.CODEX_HOME = home;
-const { plannerResult, builderResult, pairedInput } = await import("./pair.ts");
-const { approve, checkPlan } = await import("./autonomous.ts");
-const { saveGoal, loadGoal } = await import("./goal.ts");
+const { plannerResult, builderResult, pairedInput } = await import("../src/pair/pair.ts");
+const { approve, checkPlan } = await import("../src/goals/autonomous.ts");
+const { saveGoal, loadGoal } = await import("../src/goals/goal.ts");
 test.after(() => rmSync(home, { recursive: true, force: true }));
 
 function task(): Goal {
@@ -140,8 +140,8 @@ test("optimized builder escalates decisions and never signs off unchecked work",
   assert.throws(() => plannerResult(goal,finish));
 });
 
-const { syncAccess, builderSchema } = await import("./pair.ts");
-const { describeAccess } = await import("./access.ts");
+const { syncAccess, builderSchema } = await import("../src/pair/pair.ts");
+const { describeAccess } = await import("../src/codex/access.ts");
 
 for (const optimized of [false, true]) {
   const name = optimized ? "optimized" : "original";
@@ -322,7 +322,7 @@ for (const optimized of [false, true]) {
 }
 
 test("a plain progress range shows work without claiming it was checked", async () => {
-  const {createBoard, readBuiltSteps} = await import("./pair-board.ts");
+  const {createBoard, readBuiltSteps} = await import("../src/pair/pair-board.ts");
   const board = createBoard("Task", ["Page","Controls","Saving","Keyboard","Test"], "Plan");
   readBuiltSteps(board,"Finished: Steps 2–4 are implemented in index.html.\nLeft: Steps 5–6 need verification.");
   assert.equal(board.active, 5);

@@ -1,17 +1,17 @@
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
-import { connection } from "./sessions.ts";
+import { connection } from "../codex/sessions.ts";
 import { checkpointSchema, type ChatLine } from "./goal.ts";
-import type { liveProgress } from "./progress.ts";
+import type { liveProgress } from "../terminal/progress.ts";
 
 export type Messages = {
-  share?: import("./share.ts").Share;
+  share?: import("../sharing/share.ts").Share;
   record?: (who: "You" | "Agent", text:string) => void;
-  activity?: import("./activity.ts").Activity;
+  activity?: import("../terminal/activity.ts").Activity;
   started?: number;
-  status?: import("./ui.ts").Status;
+  status?: import("../terminal/ui.ts").Status;
   chat: ChatLine[];
   tokens?: number;
-  roles?: import("./usage.ts").Usage["roles"];
+  roles?: import("../codex/usage.ts").Usage["roles"];
   updateTokens?: (total: number) => void;
   saveChat?: () => void;
   chatTop?: number;

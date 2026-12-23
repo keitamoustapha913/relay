@@ -1,4 +1,4 @@
-import { output as terminalOutput } from "./output.ts";
+import { output as terminalOutput } from "../terminal/output.ts";
 import { rmSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -9,7 +9,7 @@ type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
   reportRun?: string;
-  pair?: import("./pair.ts").Pair;
+  pair?: import("../pair/pair.ts").Pair;
   autonomous?: import("./autonomous.ts").Autonomous;
   objective: string;
   references: string[];

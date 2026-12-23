@@ -1,5 +1,5 @@
 import type { ThreadOptions } from "@openai/codex-sdk";
-import type { Pair } from "./pair.ts";
+import type { Pair } from "../pair/pair.ts";
 
 export function describeAccess(sandbox: ThreadOptions["sandboxMode"], folder?: string) {
   const cwd = JSON.stringify(process.cwd());

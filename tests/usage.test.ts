@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { linkBuilder, emptyUsage, recordUsage, sessionUsage } from "./usage.ts";
+import { linkBuilder, emptyUsage, recordUsage, sessionUsage } from "../src/codex/usage.ts";
 
 function turn(id: string, text: string, model = "same-model") {
   return [

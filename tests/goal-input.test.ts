@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { goalInput } from "./goal-input.ts";
-import { referenceInputs } from "./goal.ts";
+import { goalInput } from "../src/goals/goal-input.ts";
+import { referenceInputs } from "../src/goals/goal.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "input-test-"));
 const notes = join(folder, "page notes.md");

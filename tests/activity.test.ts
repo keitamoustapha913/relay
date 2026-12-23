@@ -9,7 +9,7 @@ import type { ThreadItem } from "@openai/codex-sdk";
 const home = mkdtempSync(join(tmpdir(), "relay-activity-"));
 process.env.CODEX_HOME = home;
 after(() => rmSync(home, {recursive:true, force:true}));
-const { Activity, readReports } = await import("./activity.ts");
+const { Activity, readReports } = await import("../src/terminal/activity.ts");
 
 test("group repeated activity, keep failures distinct and hide private command text", () => {
   const feed = new Activity("run", () => null);

@@ -37,6 +37,18 @@ Scroll with the mouse wheel, Shift plus the arrow keys, or Page Up and Page Down
 
 Saved sessions are associated with the working directory. Relay stores its goal and message records in `terminal-goals` under `CODEX_HOME` (by default `~/.codex`). Review exported files for private information before sharing them.
 
+## Repository layout
+
+| Location | Contents |
+| --- | --- |
+| `src/agent.ts` | Entry point, command handling, and session lifecycle |
+| `src/codex/` | Codex sessions, permissions, and token tracking |
+| `src/goals/` | Goal input, planning, execution, and saved progress |
+| `src/pair/` | Planner and builder coordination, task directions, and checklists |
+| `src/terminal/` | Screen layout, keyboard and mouse input, activity, and diagrams |
+| `src/sharing/` | Conversation history, clipboard, exports, and handoffs |
+| `tests/` | Automated tests, including interactive terminal checks |
+
 ## Tests
 
 Run `npm test` to run the TypeScript tests with Node's built-in test runner.

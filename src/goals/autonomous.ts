@@ -1,6 +1,6 @@
-import { output as terminalOutput } from "./output.ts";
-import { designInstructions, directionField, formatDirection, requireDirection, type Direction } from "./direction.ts";
-import { accessCheck, gapField } from "./access.ts";
+import { output as terminalOutput } from "../terminal/output.ts";
+import { designInstructions, directionField, formatDirection, requireDirection, type Direction } from "../pair/direction.ts";
+import { accessCheck, gapField } from "../codex/access.ts";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -44,7 +44,7 @@ export const workSchema = {
   },
 };
 
-export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("./activity.ts").Activity): Promise<Plan> {
+export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity): Promise<Plan> {
   const draft = goal.autonomous!;
   const schema = goal.pair ? {
     ...planSchema,

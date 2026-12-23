@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripVTControlCharacters as strip } from "node:util";
-import { cells } from "./ui.ts";
-import { parseVisual, renderVisual } from "./visual.ts";
+import { cells } from "../src/terminal/ui.ts";
+import { parseVisual, renderVisual } from "../src/terminal/visual.ts";
 
 test("diagrams retain meaning on narrow screens with wide and accented characters", () => {
   for (const kind of ["flow","compare","tree","bars"]) {
