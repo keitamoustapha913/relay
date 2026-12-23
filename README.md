@@ -4,11 +4,12 @@ Relay is a full-screen terminal assistant built with TypeScript and the OpenAI C
 
 ## Getting started
 
-Use Node.js 24 and npm in a Linux terminal. If you use nvm, run `nvm use` in the repository to select the version in `.nvmrc`.
+Use Node.js 24 and npm in a Linux terminal. With [NVM](https://github.com/nvm-sh/nvm), `nvm install` reads `.nvmrc` and selects Node.js 24. Skip that command if Node.js 24 is already active.
 
 ```sh
 git clone git@github.com:keitamoustapha913/relay.git
 cd relay
+nvm install
 npm ci
 npm start
 ```
