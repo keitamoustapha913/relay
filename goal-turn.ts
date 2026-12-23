@@ -1,0 +1,122 @@
+import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
+import { connection } from "./sessions.ts";
+import { checkpointSchema, type ChatLine } from "./goal.ts";
+import type { liveProgress } from "./progress.ts";
+
+export type Messages = {
+  share?: import("./share.ts").Share;
+  record?: (who: "You" | "Agent", text:string) => void;
+  activity?: import("./activity.ts").Activity;
+  started?: number;
+  status?: import("./ui.ts").Status;
+  chat: ChatLine[];
+  tokens?: number;
+  roles?: import("./usage.ts").Usage["roles"];
+  updateTokens?: (total: number) => void;
+  saveChat?: () => void;
+  chatTop?: number;
+  fullChat?: boolean;
+  hasVisual?: boolean;
+  selectedStep?: number;
+  detailTop?: number;
+  readingPlan?: boolean;
+  scroll?: (key: string) => void;
+  pending: string[];
+  draft: string;
+  notice: string;
+  refresh?: () => void;
+  send?: (message: string) => void;
+};
+
+// Unlike the SDK's single-request runner, this connection can take new input mid-step.
+export async function goalTurn(
+  cli: string, threadId: string | null, options: ThreadOptions, folder: string | undefined,
+  input: UserInput[], signal: AbortSignal, messages: Messages,
+  started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
+  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared",
+) {
+  let response = "";
+  let interrupt: (() => void) | undefined;
+  let included = messages.pending.length;
+  let request = 10;
+  const waiting = new Map<number, string>();
+  const text = (value: string) => ({ type: "text", text: value, text_elements: [] });
+  const notice = (message: string) => {
+    messages.notice = message;
+    messages.refresh?.();
+  };
+  try {
+    for await (const { id, method, params, result, error, send } of connection(cli, true)) {
+      if (id === 1) {
+        send(threadId ? "thread/resume" : "thread/start", 2, {
+          ...(threadId ? { threadId, excludeTurns: true } : { threadSource: pairMode === "isolated" ? "terminal_builder" : "terminal_harness" }),
+          cwd: process.cwd(), model: options.model, sandbox: options.sandboxMode,
+          approvalPolicy: options.approvalPolicy,
+          config: {
+            "sandbox_workspace_write.writable_roots": folder ? [folder] : [],
+            ...(pairMode && options.sandboxMode === "workspace-write" ? { "sandbox_workspace_write.network_access": false } : {}),
+          },
+        });
+      } else if (id === 2) {
+        threadId = result.thread.id;
+        started(result.thread.id);
+        if (signal.aborted) break;
+        send("turn/start", 3, {
+          threadId, effort: options.modelReasoningEffort, outputSchema,
+          input: input.map(i => i.type === "text" ? text(i.text) : { type: "localImage", path: i.path }),
+        });
+      } else if (id === 3) {
+        const turnId = result.turn.id;
+        interrupt = () => send("turn/interrupt", 4, { threadId, turnId });
+        signal.addEventListener("abort", interrupt, { once: true });
+        if (signal.aborted) interrupt();
+        messages.send = message => {
+          included++;
+          const key = request++;
+          waiting.set(key, message);
+          send("turn/steer", key, { threadId, expectedTurnId: turnId, input: [text(message)] });
+          notice("Sending your message…");
+        };
+        for (const queued of messages.pending.slice(included)) messages.send(queued);
+      } else if (waiting.has(id)) {
+        if (!error) waiting.delete(id);
+        notice(waiting.size ? "Waiting to send remaining messages…" : "Message received by Relay.");
+      } else if (params?.threadId === threadId) {
+        if (method === "thread/tokenUsage/updated") {
+          const total = params.tokenUsage.total?.totalTokens;
+          const used = params.tokenUsage.last?.totalTokens;
+          const limit = params.tokenUsage.modelContextWindow;
+          if (messages.status && Number.isFinite(used) && limit > 0) {
+            messages.status.remaining = Math.round(100 * Math.max(0, 1 - used / limit)) + "%";
+          }
+          if (Number.isFinite(total)) {
+            if (messages.updateTokens) messages.updateTokens(total);
+            else messages.tokens = total;
+          }
+          messages.refresh?.();
+        } else if (method === "item/started" || method === "item/completed") {
+          const item = params.item;
+          const complete = method === "item/completed";
+          if (complete && item.type === "agentMessage") response = item.text;
+          const types: Record<string, string> = {
+            agentMessage: "agent_message", commandExecution: "command_execution",
+            fileChange: "file_change", webSearch: "web_search", mcpToolCall: "mcp_tool_call", dynamicToolCall: "tool_call",
+          };
+          if (types[item.type]) update({ ...item, type: types[item.type] }, complete);
+        } else if (method === "turn/plan/updated") {
+          update({ type: "todo_list", id: params.turnId, items: params.plan.map(
+            (p: {step: string; status: string}) => ({ text: p.step, completed: p.status === "completed" })
+          ) }, false);
+        } else if (method === "turn/completed") {
+          if (params.turn.status !== "completed") throw new Error(params.turn.error?.message ?? "Step interrupted.");
+          messages.send = undefined;
+          return { response, included, unsent: [...waiting.values()] };
+        }
+      }
+    }
+    throw new Error("Goal stopped.");
+  } finally {
+    if (interrupt) signal.removeEventListener("abort", interrupt);
+    messages.send = undefined;
+  }
+}

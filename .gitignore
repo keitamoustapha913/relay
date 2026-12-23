@@ -1,0 +1,11 @@
+node_modules/
+.tools
+.env
+.env.*
+!.env.example
+.codex/
+*.log
+coverage/
+.DS_Store
+/relay-20*.md
+/relay-20*.txt

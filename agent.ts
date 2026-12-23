@@ -1,0 +1,899 @@
+import { Conversation, transcript, userPrompt } from "./conversation.ts";
+import { Share } from "./share.ts";
+import { parseVisual, visualGuide } from "./visual.ts";
+import { Activity, readReports } from "./activity.ts";
+import { randomUUID } from "node:crypto";
+import { output as terminalOutput } from "./output.ts";
+import { formatDirection } from "./direction.ts";
+import { describeAccess } from "./access.ts";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { globSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+import { compact, listSessions, renameSession } from "./sessions.ts";
+import { clearGoal, checkpoint, handoff, loadGoal, saveGoal, showGoal, type Goal } from "./goal.ts";
+import { goalInput } from "./goal-input.ts";
+import { approve, checkPlan, documentText, instructions, makePlan, workSchema } from "./autonomous.ts";
+import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair.ts";
+import { goalTurn, type Messages } from "./goal-turn.ts";
+import { liveProgress, addChat } from "./progress.ts";
+import { linkBuilder, sessionUsage, printUsage, splitLabel, type Usage } from "./usage.ts";
+import { accent } from "./ui.ts";
+import { createTerminal, menu } from "./terminal.ts";
+import { Codex, type Thread, type Input, type ThreadOptions, type ModelReasoningEffort } from "@openai/codex-sdk";
+
+type Model = {
+  slug: string;
+  description: string;
+  visibility: string;
+  context_window: number;
+  effective_context_window_percent: number;
+  default_reasoning_level: string;
+  supported_reasoning_levels: { effort: ModelReasoningEffort; description: string }[];
+};
+
+const cli = fileURLToPath(import.meta.resolve("@openai/codex/bin/codex.js"));
+
+function listModels(): Model[] {
+  const catalog = execFileSync(process.execPath, [cli, "debug", "models"], {
+    encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 15000,
+  });
+  return JSON.parse(catalog).models.filter((model: Model) => model.visibility === "list");
+}
+
+const home = process.env.CODEX_HOME || resolve(homedir(), ".codex");
+
+// SDK turn totals can include several requests. Use the last request's footprint.
+function readContext(id: string | null) {
+  if (!id) return;
+  try {
+    const [file] = globSync(`sessions/*/*/*/*-${id}.jsonl`, { cwd: home });
+    if (!file) return;
+    const tail = execFileSync("tail", ["-c", "1048576", resolve(home, file)], {
+      encoding: "utf8", maxBuffer: 2 * 1024 * 1024,
+    });
+    for (const line of tail.split("\n").reverse()) {
+      if (!line.includes('"token_count"') || !line.startsWith("{")) continue;
+      const { payload } = JSON.parse(line);
+      if (payload?.type !== "token_count" || !payload.info) continue;
+      const used = payload.info.last_token_usage?.total_tokens;
+      const limit = payload.info.model_context_window;
+      const totals = payload.info.total_token_usage;
+      if (Number.isFinite(used) && limit > 0) return {
+        used, limit, total: totals?.total_tokens as number | undefined,
+        input: totals?.input_tokens as number | undefined,
+        output: totals?.output_tokens as number | undefined,
+        cached: totals?.cached_input_tokens as number | undefined,
+      };
+    }
+  } catch { /* Session data may be unavailable. */ }
+}
+
+function displayDefaults() {
+  let config = "";
+  try {
+    // Only read top-level settings, ignoring named profiles and project tables.
+    config = readFileSync(resolve(home, "config.toml"), "utf8").split(/^\s*\[/m, 1)[0];
+  } catch { /* Codex can run without a config file. */ }
+  let model = config.match(/^\s*model\s*=\s*["']([^"']+)["']/m)?.[1];
+  let effort = config.match(/^\s*model_reasoning_effort\s*=\s*["']([^"']+)["']/m)?.[1];
+  if (!model || !effort) {
+    try {
+      const models = listModels();
+      model ??= models[0]?.slug;
+      effort ??= models.find(m => m.slug === model)?.default_reasoning_level;
+    } catch { /* Keep the prompt usable when the catalog is unavailable. */ }
+  }
+  return { model: model ?? "default model", effort: effort ?? "default effort" };
+}
+
+function openThread(options: ThreadOptions, id?: string | null, folder?: string) {
+  // Explicitly clear old writable roots when resuming without an extra folder.
+  const codex = new Codex({
+    config: { sandbox_workspace_write: { writable_roots: folder ? [folder] : [] } },
+  });
+
+  return id ? codex.resumeThread(id, options) : codex.startThread(options);
+}
+
+const AUTO_COMPACT_REMAINING = 30;
+
+async function main() {
+  const options: ThreadOptions = { sandboxMode: "workspace-write", approvalPolicy: "never", skipGitRepoCheck: true };
+  let folder: string | undefined;
+  let thread = openThread(options);
+  let mode = "workspace";
+  let context: ReturnType<typeof readContext>;
+  let autoCompactReady = true;
+  const readUsage = sessionUsage(home);
+  let usage: Usage | undefined;
+  async function refreshUsage() {
+    usage = await readUsage(thread.id);
+    context = readContext(thread.id);
+  }
+  function sessionTotal() {
+    if (!usage) return context?.total;
+    const { Planner, Builder, Other } = usage.roles;
+    return Planner + Builder + Other;
+  }
+
+  // The SDK assigns the thread ID on the first turn.
+  let sessionName: string | undefined;
+  let pendingName: string | undefined;
+  async function saveName() {
+    if (!pendingName || !thread.id) return;
+    try {
+      await renameSession(cli, thread.id, pendingName);
+      sessionName = pendingName;
+      terminalOutput.log("Session renamed to", pendingName);
+      pendingName = undefined;
+    } catch (error) {
+      terminalOutput.error("Could not rename session.", String(error));
+      pendingName = undefined;
+    }
+  }
+
+  function lowContext() {
+    return context && 100 * (context.limit - context.used) <= AUTO_COMPACT_REMAINING * context.limit;
+  }
+
+  async function compactConversation(automatic = false, report: (text: string) => void = terminalOutput.log) {
+    if (!thread.id) {
+      terminalOutput.log("Nothing to compact yet.");
+      return;
+    }
+    // Avoid repeating compaction if the summary itself still fills the window.
+    autoCompactReady = false;
+    report(automatic ? "Making room for more work by summarizing the conversation…" : "Compacting conversation…");
+    const activity = new Activity(randomUUID(), () => thread.id);
+    activity.start("Summarizing the conversation");
+    const stop = report === terminalOutput.log ? showActivity(activity) : () => {};
+    try {
+      const compacted = await compact(cli, thread.id, options, folder);
+      await refreshUsage();
+      context ??= compacted;
+      report("Conversation summarized.");
+      return true;
+    } catch (error) {
+      report("Could not summarize the conversation. " + String(error));
+    } finally { stop(); }
+  }
+
+  const defaults = displayDefaults();
+  const conversation = new Conversation(() => thread.id);
+  const share = new Share(conversation);
+  const { ask, close, draw, showActivity, clearHistory, restoreHistory, onGoalKey, prompt, interactive } = createTerminal(share);
+  share.refresh = draw;
+  function startGoal(goal: Goal) {
+    conversation.goal = goal;
+    conversation.add("You",goal.objective,goal.reportRun ??= randomUUID());
+  }
+  function status(model: string, access = mode) {
+    return {
+      name: pendingName ?? sessionName ?? "New session",
+      access,
+      model,
+      remaining: context ? Math.round(100 * Math.max(0, 1 - context.used / context.limit)) + "%"
+        : thread.id ? "?" : "100%",
+    };
+  }
+
+  async function chooseModel(models: Model[], role: string, preferred?: string, effort?: string): Promise<Choice | undefined> {
+    const name = await ask(role ? role + " model › " : "Model › ", models.map(m => [m.slug, m.description]), preferred);
+    const model = models.find(m => m.slug === name);
+    if (!model) return;
+    const levels = model.supported_reasoning_levels;
+    const current = name === preferred && effort ? effort : model.default_reasoning_level;
+    const selected = await ask(role ? role + " reasoning › " : "Reasoning › ", levels.map(l => [l.effort, l.description]), current);
+    const level = levels.find(l => l.effort === selected);
+    if (level) return { model: model.slug, modelReasoningEffort: level.effort };
+  }
+
+  async function choosePair(optimized = false): Promise<Pair | undefined> {
+    const models = listModels();
+    const planner = await chooseModel(models, "Planner", models.find(m => m.slug.includes("astra"))?.slug, "medium");
+    if (!planner) return;
+    const builder = await chooseModel(models, "Builder", models.find(m => m.slug.includes("luna"))?.slug, "medium");
+    if (!builder) return;
+    terminalOutput.log("Planner:", describe(planner), "· Builder:", describe(builder));
+    return { planner, builder, optimized };
+  }
+
+  const accessNow = () => describeAccess(options.sandboxMode, folder);
+  async function changePermissions(choice = "") {
+    if (!choice) {
+      choice = await ask("Permissions › ", "permissions", folder ? "folder" : mode) || "";
+    }
+    if (!choice) return false;
+    const selected = /^([1-4])$/.test(choice) ? ["", "read-only", "workspace", "full", "folder"][Number(choice)] : choice;
+    if (selected === "folder") {
+      const path = await ask("Folder to create or allow › ");
+      if (!path) return false;
+      try {
+        const dir = resolve(path.replace(/^~(?=\/|$)/, homedir()));
+        mkdirSync(dir, { recursive: true });
+        folder = realpathSync(dir);
+        options.sandboxMode = "workspace-write";
+        mode = "workspace + " + folder;
+      } catch (error) {
+        terminalOutput.error(String(error));
+        return false;
+      }
+    } else if (selected === "read-only" || selected === "workspace" || selected === "full") {
+      const modes = { "read-only": "read-only", workspace: "workspace-write", full: "danger-full-access" } as const;
+      options.sandboxMode = modes[selected];
+      folder = undefined;
+      mode = selected;
+    } else {
+      terminalOutput.log(menu);
+      return false;
+    }
+    thread = openThread(options, thread.id, folder);
+    terminalOutput.log("Permissions:", mode);
+    return true;
+  }
+
+  async function resolveGap(pair: Pair, gap: string) {
+    terminalOutput.log("Builder access:", accessNow());
+    terminalOutput.log("Permission needed:", gap);
+    const answer = await ask("How should I proceed? › ", [
+      ["Keep", "Do what is possible with current access"],
+      ["Change", "Choose permissions, then check the plan again"],
+      ["Stop", "Return without starting the builder"],
+    ]);
+    if (answer !== "Keep" && answer !== "Change") return false;
+    if (answer === "Change" && !await changePermissions()) return false;
+    syncAccess(pair, accessNow());
+    pair.accessFixed = true;
+    terminalOutput.log("Using", accessNow());
+    return true;
+  }
+
+  function showPlan(goal: Goal) {
+    terminalOutput.log(documentText(goal));
+    const overview = goal.autonomous?.plan?.overview;
+    if (interactive && Array.isArray(overview)) {
+      const line = ["Visual: flow", "Plan at a glance", ...overview].join(" | ");
+      if (parseVisual(line)) terminalOutput.log(line);
+    }
+  }
+
+  async function reviewGoal(goal: Goal, revision = "") {
+    const draft = goal.autonomous!;
+    if (draft.approved) return runGoal(goal, revision);
+    while (true) {
+      const access = goal.pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
+        : mode === "read-only" ? "Read files only. Cannot save changes."
+        : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
+      if (goal.pair) syncAccess(goal.pair, access);
+      if (!draft.plan || revision || draft.plannedAccess !== access) {
+        if (revision) draft.revisions.push(revision);
+        terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
+        const planner = openThread({ ...options, ...goal.pair?.planner, sandboxMode: "read-only" }, thread.id);
+        const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
+        planning.start("Preparing a plan", "Planner");
+        const stop = showActivity(planning);
+        draft.plan = await makePlan(planner, goal, access, planning).finally(stop);
+        if (!draft.plan.permissionGap) planning.report("Plan ready for review", draft.plan.understanding);
+        if (planning.warning) terminalOutput.error(planning.warning);
+        draft.plannedAccess = access;
+        if (!planner.id) throw new Error("Could not save this planning session.");
+        thread = openThread(options, planner.id, folder);
+        sessionName ??= goal.objective;
+        saveGoal(planner.id, goal);
+        await saveName();
+        await refreshUsage();
+      }
+      const gap = draft.plan.permissionGap?.trim();
+      if (goal.pair && gap) {
+        if (goal.pair.accessFixed) {
+          draft.plan = undefined;
+          saveGoal(thread.id!, goal);
+          return terminalOutput.log("Cannot proceed within the selected access.", gap);
+        }
+        if (!await resolveGap(goal.pair, gap)) return;
+        draft.plan = undefined;
+        revision = "";
+        saveGoal(thread.id!, goal);
+        continue;
+      }
+      if (goal.pair) terminalOutput.log("Planner:", describe(goal.pair.planner), "· Builder:", describe(goal.pair.builder));
+      showPlan(goal);
+      conversation.add("Relay",documentText(goal),goal.reportRun);
+      const needs = draft.plan.needs;
+      if (needs.length) terminalOutput.log("Give a file location or setting name, never a secret key. You can also ask to skip a part or stop at a specific step.");
+      const answer = await ask(needs.length ? "Your answer or change (Enter saves for later) › "
+        : "Type approve to start, describe a change, or press Enter to save for later › ");
+      if (!answer || answer === "/exit") {
+        terminalOutput.log("Plan saved. Use /goal resume to review it later.");
+        return;
+      }
+      if (/^(?:i )?(approve|yes|ok|continue|go ahead|approved)[.!]?$/i.test(answer)) {
+        if (needs.length) {
+          terminalOutput.log("These items still need your answer.");
+          continue;
+        }
+        if (answer.toLowerCase() !== "approve") {
+          terminalOutput.log("Please type approve to confirm this plan.");
+          continue;
+        }
+        approve(goal);
+        if (goal.pair) goal.pair.accessFixed = true;
+        saveGoal(thread.id!, goal);
+        return runGoal(goal);
+      }
+      if (/^(?:sk-|ghp_|github_pat_|AIza|Bearer |-----BEGIN .*PRIVATE KEY)|^[A-Z_]*(?:KEY|TOKEN|PASSWORD|SECRET)\s*=/i.test(answer)) {
+        terminalOutput.log("Please give only a file path or setting name. Never paste the secret.");
+        continue;
+      }
+      conversation.add("You",answer,goal.reportRun);
+      revision = answer;
+    }
+  }
+
+  async function runGoal(goal: Goal, guidance = "") {
+    if (!goal.reportRun) startGoal(goal);
+    conversation.goal = goal;
+    const ordinary = Boolean(goal.pair && !goal.autonomous);
+    if (goal.pair) {
+      syncAccess(goal.pair, accessNow());
+      if (guidance) {
+        goal.pair.lastAssignment = undefined;
+        goal.pair.checksOnly = 0;
+      }
+      terminalOutput.log("Builder access:", accessNow());
+    }
+    function saveRun(id: string) {
+      if (!ordinary) saveGoal(id, goal);
+    }
+    const controller = new AbortController();
+    const pause = () => controller.abort();
+    const feed = new Activity(goal.reportRun ??= randomUUID(), () => thread.id);
+    const messages: Messages = {
+      share, activity: feed,
+      record: (who,text) => conversation.add(who === "You" ? "You" : "Relay",text,feed.run),
+      tokens: context?.total ?? (thread.id ? undefined : 0),
+      chat: goal.chat ?? [], draft: "", notice: "", pending: goal.pending ?? [],
+    };
+    share.refresh = () => messages.refresh ? messages.refresh() : draw();
+    // Older saves only recorded messages waiting for delivery.
+    if (!goal.chat) for (const text of messages.pending) addChat(messages, "You", text);
+    goal.chat = messages.chat;
+    goal.pending = messages.pending;
+    if (guidance) {
+      messages.pending.push(guidance);
+      addChat(messages, "You", guidance);
+    }
+    messages.saveChat = () => {
+      if (!thread.id) return; // The thread-start callback saves early messages.
+      try { saveRun(thread.id); }
+      catch { messages.notice = "Could not save chat. Keep this window open."; }
+    };
+    const handleKey: NonNullable<Parameters<typeof onGoalKey>[0]> = (text, key) => {
+      if (key.ctrl && key.name === "c") return pause();
+      if (key.ctrl && key.name === "k") return share.open("/copy");
+      if (key.ctrl && key.name === "y" && !messages.draft) return share.open("quick");
+      if (key.ctrl && key.name === "o" && messages.hasVisual) {
+        feed.expanded = false;
+        messages.fullChat = !messages.fullChat;
+        messages.readingPlan = false;
+        messages.detailTop = undefined;
+        return messages.refresh?.();
+      }
+      if (messages.fullChat && (key.name === "escape" || key.name === "tab" || (key.ctrl && key.name === "g"))) {
+        messages.fullChat = false;
+        if (key.name === "escape") return messages.refresh?.();
+      }
+      const direction = key.name === "wheelup" ? "up" : key.name === "wheeldown" ? "down" : key.name;
+      if (feed.key(direction,key.ctrl)) return messages.refresh?.();
+      if (messages.readingPlan && key.name && ["enter", "return", "escape"].includes(key.name)) {
+        return messages.scroll?.(key.name);
+      }
+      if (key.name && ["tab", "up", "down", "wheelup", "wheeldown", "pageup", "pagedown", "home", "end"].includes(key.name)) {
+        return messages.scroll?.(key.name);
+      }
+      if (key.name === "return" || key.name === "enter") {
+        const message = messages.draft.trim();
+        if (!message) return;
+        if (/^\/(copy|handoff|export)$/.test(message)) { messages.draft = ""; return share.open(message); }
+        messages.pending.push(message);
+        messages.draft = "";
+        messages.notice = "Message waiting for the agent.";
+        addChat(messages, "You", message);
+        messages.send?.(message);
+      } else if (key.name === "backspace") {
+        messages.draft = Array.from(messages.draft).slice(0, -1).join("");
+      } else if (key.name === "escape" || (key.ctrl && key.name === "u")) {
+        messages.draft = "";
+      } else if (text && !key.ctrl && !key.meta && !/[\x00-\x1f\x7f-\x9f]/.test(text)) {
+        messages.draft += text;
+      }
+      messages.refresh?.();
+    };
+    onGoalKey(handleKey);
+    process.on("SIGINT", pause);
+    terminalOutput.log(ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
+    try {
+      if (thread.id) saveRun(thread.id);
+      let failures = 0;
+      let stalled = 0;
+      while (!controller.signal.aborted) {
+        const pair = goal.pair;
+        const planning = Boolean(pair && !pair.assignment);
+        const role = planning ? pair?.planner : pair?.builder;
+        const isolated = Boolean(pair?.optimized && !planning);
+        const settings = { ...options, ...role };
+        if (planning) settings.sandboxMode = "read-only";
+        const guidance = messages.pending.join("\n");
+        const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
+        if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
+        if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
+        if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
+        if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", describe(role));
+        messages.notice = messages.pending.length ? "Including your message in this step." : "";
+        messages.tokens = sessionTotal() ?? messages.tokens;
+        if (pair) {
+          const base = { ...(usage?.roles ?? { Planner: 0, Builder: 0, Other: 0 }) };
+          const before = isolated ? 0 : context?.total ?? 0;
+          const key = planning ? "Planner" : "Builder";
+          messages.roles = { ...base };
+          messages.updateTokens = total => {
+            const added = Math.max(0, total - before);
+            messages.roles![key] = base[key] + added;
+            messages.tokens = base.Planner + base.Builder + base.Other + added;
+          };
+        }
+        messages.status = status(role ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,
+          planning ? "read-only" : mode);
+        if (ordinary && pair?.board && (!sessionName || sessionName === goal.objective)) {
+          messages.status.name = pair.board.title;
+        }
+        if (isolated) messages.status.remaining = "100%";
+        const progress = liveProgress(goal, messages);
+        let turn;
+        try {
+          const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? builderSchema(!!goal.autonomous)
+            : goal.autonomous ? workSchema : undefined;
+          turn = await goalTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
+            messages, id => {
+              if (isolated) linkBuilder(home, thread.id!, id);
+              else if (!thread.id) thread = openThread(options, id, folder);
+              conversation.flush();
+              saveRun(thread.id!);
+            }, progress.update, schema, isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
+          if (!thread.id || controller.signal.aborted) break;
+          if (planning) {
+            const gap = JSON.parse(turn.response).permissionGap?.trim();
+            if (gap && !pair!.accessFixed) {
+              onGoalKey();
+              let proceed;
+              try { proceed = await resolveGap(pair!, gap); }
+              finally { onGoalKey(handleKey); }
+              if (!proceed) break;
+              saveRun(thread.id);
+              await refreshUsage();
+              continue;
+            }
+            const firstAssignment = !pair!.direction;
+            plannerResult(goal, turn.response);
+            if (firstAssignment && pair!.direction && (!interactive || !ordinary)) terminalOutput.log(formatDirection(pair!.direction));
+            terminalOutput.log("Planner:", pair!.summary);
+          } else {
+            const next = checkpoint(goal, turn.response);
+            if (ordinary) {
+              stalled = next.note?.verified === goal.note?.verified && next.note?.current === goal.note?.current ? stalled + 1 : 0;
+            }
+            if (next.autonomous) {
+              const previous = goal.autonomous?.evidence?.filter(Boolean).length ?? 0;
+              checkPlan(next, turn.response);
+              const checked = next.autonomous.evidence!.filter(Boolean).length;
+              const repeating = next.note?.verified === goal.note?.verified || next.autonomous.review;
+              stalled = checked === previous && repeating && next.status === "continue" ? stalled + 1 : 0;
+              if (stalled >= 2) {
+                next.autonomous.review = true;
+                next.autonomous.recovery = "Progress stalled. Inspect what failed, try another approach and identify genuine blockers.";
+              }
+            }
+            goal = next;
+            if (pair) {
+              builderResult(goal, turn.response);
+              if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");
+            }
+          }
+          conversation.goal = goal;
+          feed.checkpoint(goal, planning);
+          failures = 0;
+        } catch (error) {
+          // A denied operation or an identical checkpoint won't improve by replaying the turn.
+          if (pair && error instanceof Error && /permission denied|access denied|operation not permitted|no change since the previous checkpoint/i.test(error.message)) throw error;
+          if ((!goal.autonomous && !pair) || controller.signal.aborted || ++failures > 2) throw error;
+          await refreshUsage();
+          terminalOutput.log("The step stopped early. Checking the work and trying again.");
+          if (goal.autonomous) goal.autonomous.recovery = "The last attempt stopped early. Inspect existing work before retrying. Return a result for each planned step.";
+          continue;
+        }
+        // Preserve corrections across fresh builder sessions without copying chat history.
+        const delivered = messages.pending.splice(0, turn.included, ...turn.unsent);
+        if (pair && delivered.length) {
+          pair.guidance = [pair.guidance, ...delivered.filter(line => !turn.unsent.includes(line))]
+            .filter(Boolean).join("\n").slice(-2000);
+        }
+        if (!messages.pending.length && messages.chat.at(-1)?.who === "You") {
+          addChat(messages, "Agent", planning ? pair!.summary! : goal.note?.current ?? "");
+        }
+        const result = planning ? pair?.summary : goal.note?.current;
+        if (result && conversation.messages.at(-1)?.text !== result) conversation.add("Relay",result,feed.run);
+        sessionName ??= ordinary ? pair?.board?.title ?? goal.objective : goal.objective;
+        await saveName();
+        if (messages.pending.length) {
+          goal.status = "continue";
+          if (pair) pair.ready = false;
+        }
+        saveRun(thread.id);
+        if (pair && !planning && (!interactive || !ordinary || goal.status === "blocked")) {
+          terminalOutput.log("Builder report:", goal.note?.current, goal.note?.verified);
+          if (pair.unavailable) terminalOutput.log("Could not do:", pair.unavailable);
+        }
+        if (!ordinary && (!pair || goal.status !== "continue")) showGoal(goal);
+        await refreshUsage();
+        if (ordinary && pair?.board && goal.status !== "continue") {
+          terminalOutput.log(accent(goal.status === "done" ? "Task complete" : "Needs attention"));
+          pair.board.steps.forEach((step, i) => terminalOutput.log(pair.board!.results[i + 1] ? "✓ Done" : "○ Not confirmed", step));
+        }
+        if (pair && usage && goal.status !== "continue") terminalOutput.log(splitLabel(usage.roles));
+        if (!ordinary && goal.status === "blocked") terminalOutput.log("Use /goal resume [guidance] when ready.");
+        if (goal.status !== "continue") return;
+        if (stalled >= 4) {
+          terminalOutput.log("Several attempts made no verifiable progress. Pausing to avoid repeating the same work.");
+          break;
+        }
+        if (context && !lowContext()) autoCompactReady = true;
+        if (autoCompactReady && lowContext() && !controller.signal.aborted) {
+          messages.notice = "New messages will go into the next step.";
+          messages.status = status(`${options.model ?? defaults.model} · ${options.modelReasoningEffort ?? defaults.effort}`);
+          const panel = liveProgress(goal, messages, true);
+          let summary = "";
+          const ok = await compactConversation(true, text => {
+            summary = text;
+            panel.update({ type: "agent_message", id: "summary", phase: "commentary", text }, true);
+          }).finally(panel.stop);
+          terminalOutput.log(summary);
+          if (!ok) break;
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) terminalOutput.error(String(error));
+    } finally {
+      process.off("SIGINT", pause);
+      share.refresh = draw;
+      onGoalKey();
+      if (feed.latest) terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
+      if (feed.warning) terminalOutput.error(feed.warning);
+      if (messages.chat.length) {
+        terminalOutput.log("Recent chat");
+        for (const line of messages.chat.slice(-6)) {
+          if (line.who === "Agent" && parseVisual(line.text)) terminalOutput.log(line.text);
+          else terminalOutput.log(line.who + ":", line.text);
+        }
+      }
+      if (messages.draft) terminalOutput.log("Unsent draft:", messages.draft);
+    }
+    if (ordinary) {
+      await refreshUsage();
+      return terminalOutput.log("Paired task stopped.");
+    }
+    if (!thread.id) {
+      terminalOutput.log("No session was saved. Start again with /goal.");
+      return;
+    }
+    await refreshUsage();
+    saveGoal(thread.id, { ...goal, status: "paused" });
+    terminalOutput.log("Goal paused. Use /goal resume to continue.");
+  }
+
+  async function goalCommand(command: string) {
+    const saved = loadGoal(thread.id);
+    if (command === "plan") {
+      if (saved?.autonomous?.plan) {
+        showPlan(saved);
+        if (saved.autonomous.approved) terminalOutput.log("Saved at", saved.autonomous.approved);
+        saved.autonomous.evidence?.forEach((value, i) => terminalOutput.log(i + 1, value || "Still to do"));
+      } else terminalOutput.log("No autonomous plan in this session.");
+      return;
+    }
+    if (command === "status") {
+      if (saved) showGoal(saved);
+      else terminalOutput.log("No goal in this session.");
+      return;
+    }
+    if (command === "clear") {
+      if (thread.id) { conversation.clearGoal(); clearGoal(thread.id); }
+      terminalOutput.log("Goal and saved goal chat cleared.");
+      if (saved?.autonomous?.approved) terminalOutput.log("The approved plan is still saved at", saved.autonomous.approved);
+      return;
+    }
+    if (/^resume(?:\s|$)/.test(command)) {
+      if (!saved || saved.status === "done") return terminalOutput.log("No unfinished goal to resume.");
+      const guidance = command.slice(6).trim();
+      return saved.autonomous ? reviewGoal(saved, guidance) : runGoal(saved, guidance);
+    }
+    if (saved && saved.status !== "done") {
+      showGoal(saved);
+      terminalOutput.log("Use /goal resume [guidance] or /goal clear before starting another goal.");
+      return;
+    }
+    let optimized = /^lean(?:\s|$)/i.test(command);
+    let paired = optimized || /^pair(?:\s|$)/i.test(command);
+    let autonomous = /^autonomous(?:\s|$)/i.test(command);
+    if (!command) {
+      const modeChoice = await ask("Goal mode › ", [
+        ["Default", "Start right away with one model."],
+        ["Autonomous", "Approve once, then let one model finish."],
+        ["Planner + Builder", "One plans and reviews. One builds and tests."],
+        ["Optimized pair", "Two models with shorter reports between them."],
+      ]);
+      if (!modeChoice || !/^(default|autonomous|optimized pair|planner \+ builder)$/i.test(modeChoice)) return;
+      optimized = modeChoice === "Optimized pair";
+      paired = optimized || modeChoice === "Planner + Builder";
+      autonomous = modeChoice.toLowerCase() === "autonomous";
+    } else if (autonomous || paired) command = command.slice(paired ? 4 : 10).trim();
+    const pair = paired ? await choosePair(optimized) : undefined;
+    if (paired && !pair) return;
+    if (!command) {
+      terminalOutput.log("Describe your goal. You can also drop files or images here, or paste with Ctrl+V.");
+      terminalOutput.log('Example: Build an HTML page using "my notes.md" and design.png');
+    }
+    const objective = command || await ask("Goal › ", "goal");
+    if (!objective) return;
+    const goal: Goal = { ...goalInput(objective), step: 0, status: "paused" };
+    startGoal(goal);
+    if (goal.references.length) terminalOutput.log("Attached:", goal.references.join(", "));
+    if (!autonomous && !pair) return runGoal(goal);
+    goal.pair = pair;
+    goal.autonomous = { revisions: [] };
+    await reviewGoal(goal);
+  }
+
+  let welcome = true;
+  if (!interactive) terminalOutput.log("Relay ·", process.cwd(), "· /permissions · /model · /compact · /new · /resume · /rename · /goal · /pair · /lean · /tokens · /exit");
+  let initial = process.argv.slice(2).join(" ").trim();
+  try {
+    while (true) {
+      if (context && !lowContext()) autoCompactReady = true;
+      if (autoCompactReady && lowContext()) {
+        await compactConversation(true);
+        continue;
+      }
+      const activeModel = options.model ?? defaults.model;
+      const activeEffort = options.modelReasoningEffort ?? defaults.effort;
+      const info = status(`${activeModel} · ${activeEffort}`);
+      const remaining = info.remaining;
+      const count = (value?: number) => value?.toLocaleString("en-US") ?? (thread.id ? "?" : "0");
+      const tokens = count(sessionTotal()) + " tokens";
+      if (conversation.warning) { terminalOutput.error(conversation.warning); conversation.warning = ""; }
+      let task = initial || await ask(prompt(info, tokens, welcome), "commands");
+      welcome = false;
+      initial = "";
+      if (task === undefined || task === "/exit") break;
+      if (!task) continue;
+      if (["/copy","/export","/handoff"].includes(task)) {
+        if (interactive) share.open(task);
+        else terminalOutput.log(task === "/handoff" ? conversation.handoff() :
+          task === "/export" ? transcript([...conversation.messages,...conversation.reports()].sort((a,b)=>a.time-b.time)) :
+          conversation.messages.findLast(m => m.who === "Relay")?.text || "Nothing to copy yet.");
+        continue;
+      }
+      let originalTask = task;
+      const visual = /^\/visual(?:\s|$)/.test(task);
+      if (visual) {
+        const topic = task.slice(7).trim() || await ask("What should I illustrate? › ");
+        if (!topic) continue;
+        originalTask = "/visual " + topic;
+        task = "Explain this using a Relay diagram and a short takeaway. Include a Visual line. " + topic;
+      }
+      if (/^\/(?:pair|lean)(?:\s|$)/.test(task)) {
+        try {
+          const pair = await choosePair(task.startsWith("/lean"));
+          if (!pair) continue;
+          const prompt = task.slice(5).trim() || await ask("Task › ", "goal");
+          if (prompt) await runGoal({ ...goalInput(prompt), pair, status: "paused", step: 0 });
+        } catch (error) {
+          terminalOutput.error(String(error));
+        }
+        continue;
+      }
+      if (task === "/reports") {
+        try {
+          const reports = readReports(thread.id).reverse();
+          if (!reports.length) terminalOutput.log("No reports yet in this conversation.");
+          else if (!interactive) for (const r of reports) terminalOutput.log(r.title, r.text);
+          else {
+            const rows = reports.map((r,i) => [new Date(r.time).toLocaleTimeString("en-GB"), r.title + " · " + r.text, String(i+1)]);
+            const choice = await ask("Reports › ", rows);
+            const report = reports[Number(choice)-1];
+            if (report) terminalOutput.log(report.title + "\n" + report.text);
+          }
+        } catch { terminalOutput.error("Could not read the reports for this conversation."); }
+        continue;
+      }
+      if (task === "/tokens") {
+        if (usage) printUsage(usage);
+        else {
+          terminalOutput.log(`Session total: ${count(context?.total)} tokens`);
+          terminalOutput.log(`Read: ${count(context?.input)} (including ${count(context?.cached)} reused from earlier requests)`);
+          terminalOutput.log(`Generated: ${count(context?.output)} (including reasoning)`);
+        }
+        terminalOutput.log(`Room left in the current conversation: ${remaining}`);
+        continue;
+      }
+      if (/^\/goal(?:\s|$)/.test(task)) {
+        try {
+          await goalCommand(task.slice(5).trim());
+        } catch (error) {
+          terminalOutput.error("Goal error.", String(error));
+        }
+        continue;
+      }
+      if (/^\/rename(?:\s|$)/.test(task)) {
+        const name = task.slice("/rename".length).trim() || await ask("Session name (Enter cancels) › ");
+        if (!name) continue;
+        pendingName = name;
+        if (thread.id) await saveName();
+        else terminalOutput.log("Will save the name after your first prompt.");
+        continue;
+      }
+      if (task === "/new") {
+        sessionName = undefined;
+        pendingName = undefined;
+        thread = openThread(options, null, folder);
+        conversation.reset(home);
+        context = undefined;
+        usage = undefined;
+        autoCompactReady = true;
+        clearHistory();
+        terminalOutput.log("New conversation started.");
+        continue;
+      }
+      if (task === "/resume") {
+        try {
+          const sessions = await listSessions(cli, thread.id);
+          if (!sessions.length) {
+            terminalOutput.log("No other saved sessions in this folder.");
+            continue;
+          }
+          const rows = sessions.map(session => {
+            const date = new Date(session.updatedAt * 1000);
+            const time = date.toLocaleString("sv-SE").slice(0, 16);
+            const title = (session.name || userPrompt(session.preview || "") || "Untitled")
+              .replace(/[\x00-\x1f\x7f-\x9f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+            return [time, title, session.id];
+          });
+          const id = await ask("Resume › ", rows);
+          const saved = sessions.find(session => session.id === id);
+          if (!saved) continue;
+          pendingName = undefined;
+          sessionName = rows[sessions.indexOf(saved)][1];
+          options.model = saved.model ?? undefined;
+          options.modelReasoningEffort = saved.reasoningEffort ?? undefined;
+          thread = openThread(options, saved.id, folder);
+          conversation.reset(home);
+          await refreshUsage();
+          autoCompactReady = true;
+          restoreHistory(conversation.messages);
+          if (!interactive) terminalOutput.log(transcript(conversation.messages,false));
+          terminalOutput.log("Resumed", sessionName);
+          if (!conversation.messages.length) terminalOutput.log("No earlier messages were available to display.");
+          try {
+            const latest = readReports(thread.id).at(-1);
+            if (latest) terminalOutput.log("Latest report ·", latest.title, "\n" + latest.text, "\n/reports · Read earlier updates");
+          } catch { terminalOutput.error("Could not read saved reports."); }
+          const savedGoal = loadGoal(thread.id);
+          if (savedGoal && savedGoal.status !== "done") {
+            showGoal(savedGoal);
+            terminalOutput.log("Use /goal resume to continue.");
+          }
+        } catch (error) {
+          terminalOutput.error("Could not resume session.", String(error));
+        }
+        continue;
+      }
+      if (task === "/compact") {
+        await compactConversation();
+        continue;
+      }
+      if (task === "/model") {
+        try {
+          const models = listModels();
+          if (!models.length) throw new Error("No models available.");
+          const choice = await chooseModel(models, "", activeModel, activeEffort);
+          if (!choice) continue;
+          const model = models.find(m => m.slug === choice.model)!;
+          if (context && model.slug !== activeModel) {
+            const limit = model.context_window * (model.effective_context_window_percent ?? 100) / 100;
+            context = limit > 0 ? { ...context, limit } : undefined;
+          }
+          options.model = model.slug;
+          options.modelReasoningEffort = choice.modelReasoningEffort;
+          thread = openThread(options, thread.id, folder);
+          terminalOutput.log("Model:", model.slug, "· Reasoning:", choice.modelReasoningEffort);
+        } catch (error) {
+          terminalOutput.error(String(error));
+        }
+        continue;
+      }
+      if (!/^\/permissions(?:\s|$)/.test(task)) {
+        try {
+          const feed = new Activity(randomUUID(), () => thread.id);
+          feed.start("Reading your request");
+          const stop = showActivity(feed);
+          conversation.add("You",originalTask);
+          try { await runTask(thread, task, feed, interactive, conversation); }
+          finally { stop(); conversation.flush(); }
+          if (feed.warning) terminalOutput.error(feed.warning);
+        } catch (error) {
+          terminalOutput.error(String(error));
+        }
+        if (thread.id) sessionName ??= originalTask;
+        await saveName();
+        await refreshUsage();
+        continue;
+      }
+
+      await changePermissions(task.slice("/permissions".length).trim());
+    }
+  } finally {
+    close();
+  }
+}
+
+async function runTask(thread: Thread, task: Input, feed: Activity, interactive: boolean, conversation: Conversation) {
+  const label = (text: string) => process.stdout.isTTY ? accent(text) : text;
+  if (!interactive) terminalOutput.log(label("Working…"));
+  const input: Input = interactive && typeof task === "string" ? [
+    {type:"text", text:task},
+    {type:"text", text:visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. Do not change the requested final format."},
+  ] : task;
+  const { events } = await thread.runStreamed(input);
+  for await (const event of events) {
+    if (event.type === "turn.failed") throw new Error(event.error.message);
+    if (event.type === "error") throw new Error(event.message);
+    if (event.type === "item.started" || event.type === "item.completed" || event.type === "item.updated") {
+      feed.update(event.item, event.type === "item.completed");
+      if (event.item.type === "todo_list") {
+        for (const [i,t] of event.item.items.entries()) if (t.completed) feed.report("Step " + (i+1), t.text, i+1);
+      }
+    }
+    if (!interactive && event.type === "item.started" && event.item.type === "command_execution") {
+      terminalOutput.log(label("$"), event.item.command);
+    }
+    if (event.type !== "item.completed") continue;
+    const { item } = event;
+    if (!interactive && item.type === "file_change") {
+      for (const change of item.changes) terminalOutput.log(change.kind, change.path);
+    }
+    if (item.type === "agent_message") {
+      if (item.phase === "commentary" && interactive) {
+        for (const line of item.text.split("\n")) if (parseVisual(line)) {
+          conversation.add("Relay",line);
+          terminalOutput.log(line);
+        }
+        continue;
+      }
+      if (item.phase !== "commentary" && feed.recent.length && !feed.latest) {
+        feed.report("Task update", feed.recent.slice(-4).map(entry => entry.text).join(" · "));
+      }
+      if (interactive && item.phase !== "commentary" && feed.latest && feed.latest.title !== "Task update") {
+        terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
+      }
+      if (item.phase !== "commentary") conversation.add("Relay",item.text);
+      if (process.stdout.isTTY) terminalOutput.log("\n" + label("Relay"));
+      terminalOutput.log(item.text);
+    }
+  }
+}
+
+main().catch(error => {
+  terminalOutput.error(error.message);
+  process.exitCode = 1;
+});

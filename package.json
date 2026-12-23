@@ -1,0 +1,17 @@
+{
+  "name": "relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "PATH=\"$PWD/.tools/bin:$PATH\" node agent.ts",
+    "test": "PATH=\"$PWD/.tools/bin:$PATH\" node --test *.test.ts"
+  },
+  "dependencies": {
+    "@openai/codex": "0.180.0",
+    "@openai/codex-sdk": "^0.180.0",
+    "string-width": "^8.3.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
