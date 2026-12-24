@@ -67,7 +67,7 @@ export function depthFor(goal: Goal, workspace: boolean): Depth {
     goal.references.length === 1 &&
     files.size === 1 &&
     /^(?:please\s+)?(?:fix|correct|adjust|change|replace|update)\b/i.test(text) &&
-    !/\b(delete|remove|publish|push|install|send|run scripts?|external|upload|download|parallel|builder|pair|service|account|api|git|sudo|execute)\b/i.test(
+    !/\b(optional|may|should|choose|decide|unless|except|delete|remove|publish|push|install|send|run scripts?|external|upload|download|parallel|builder|pair|service|account|api|git|sudo|execute)\b/i.test(
       text,
     )
   ) {

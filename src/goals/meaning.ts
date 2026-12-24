@@ -1,3 +1,4 @@
+import { states, routes, type State, type Choice } from "./authority.ts";
 import { actions, type Change } from "./registry.ts";
 import type { Readiness } from "./readiness.ts";
 import { focuses, verdicts, type Scenario } from "./counterexamples.ts";
@@ -10,6 +11,8 @@ export const kinds = [
   "prohibited",
   "constraint",
   "preference",
+  "optional",
+  "permitted",
   "definition",
   "example",
   "context",
@@ -19,6 +22,7 @@ export const links = ["requires", "limits", "defines", "excepts", "conflicts", "
 export const problems = ["missing", "invented", "changed", "unclear", "conflict"] as const;
 
 export type Meaning = {
+  state?: State;
   subject?: string;
   action?: string;
   object?: string;
@@ -29,6 +33,7 @@ export type Meaning = {
   groups?: Group[];
 };
 export type Review = {
+  choices?: Choice[];
   changes?: Change[];
   readiness?: Readiness;
   resolved?: string[];
@@ -76,6 +81,7 @@ export const reviewFields = {
       action: string,
       object: string,
       kind: { type: "string", enum: kinds },
+      state: { type: "string", enum: states },
       condition: string,
       exception: string,
       links: list(
@@ -94,6 +100,18 @@ export const reviewFields = {
     }),
   ),
   review: object({
+    choices: list(
+      object({
+        topic: string,
+        state: { type: "string", enum: states },
+        route: { type: "string", enum: routes },
+        value: string,
+        reason: string,
+        bounds: string,
+        targets: list({ type: "integer" }),
+        question: string,
+      }),
+    ),
     changes: list(
       object({
         action: { type: "string", enum: actions },

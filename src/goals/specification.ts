@@ -1,3 +1,4 @@
+import { policyLines, stateLabel, type Register } from "./authority.ts";
 import { history, type Registry } from "./registry.ts";
 import { readinessLines } from "./readiness.ts";
 import { coverageReport } from "./measurements.ts";
@@ -32,6 +33,7 @@ export type Specification = {
   references?: Reference[];
   reading?: Reading;
   registry?: Registry;
+  choices?: Register;
   requirements?: Requirement[];
   unmatched?: number;
   review?: Review;
@@ -130,6 +132,8 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   const row = goal.specification.requirements?.find((r) => r.id === id);
   return [
     record,
+    row?.meaning ? stateLabel(row.meaning) : "",
+    ...policyLines(goal.specification, true, id),
     row?.citation ? describeCitation(row.source, row.citation) : "",
     row?.meaning?.groups ? ruleReport(goal.specification, id) : "",
   ]
@@ -336,6 +340,7 @@ export function requirementList(goal: Goal, details = false) {
       ...(revisions(goal).map((_, i) => "V" + (i + 1) + " · Change " + (i + 1)) ?? []),
     );
   }
+  lines.push(...policyLines(spec, details));
   if (details && spec.registry) {
     const closed = spec.registry.entries.filter((e) => e.closed);
     if (closed.length)
@@ -351,7 +356,8 @@ export function requirementList(goal: Goal, details = false) {
         r.source +
         (r.match === "unchecked" ? " · source wording unchecked" : r.match === "visual" ? " · image" : "") +
         "]" +
-        (r.revision ? " · Revision " + r.revision : ""),
+        (r.revision ? " · Revision " + r.revision : "") +
+        (r.meaning?.state ? " · " + stateLabel(r.meaning) : ""),
     );
     if (r.meaning) lines.push(describeMeaning(r.meaning, spec.requirements));
     for (const group of r.meaning?.groups ?? []) {

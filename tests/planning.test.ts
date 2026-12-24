@@ -96,6 +96,10 @@ test("only a scoped, small local change skips the model before approval", async 
   writeFileSync(goal.references[0], "export const count=0;");
   assert.equal(depthFor(goal, true), "minimal");
   assert.equal(depthFor(goal, false), "short");
+  assert.equal(
+    depthFor({ ...goal, objective: "Fix the display. You choose the colors. Only modify count.ts." }, true),
+    "short",
+  );
   const draft = await makePlan({} as Thread, goal, "workspace", undefined, undefined, true);
   goal.autonomous!.plan = draft;
   assert.equal(draft.schedule?.strategy, "solo");

@@ -1,3 +1,4 @@
+import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
 import { register, identityGuide } from "./registry.ts";
 import { assess, validationGuide, needsRecheck } from "./readiness.ts";
 import { fidelityAudit } from "./fidelity.ts";
@@ -38,6 +39,7 @@ Test BOTH directions with concrete examples in everyday language. In forbidden d
 In findings record real problems in the draft and their corrections (empty array if none). Return the full corrected list in requirements. For each item classify kind. In subject, action and object briefly identify who or what acts, the behavior and what it affects. Use empty strings for unknown or irrelevant parts. Preserve preferences, definitions, context and examples as nonbinding. Put exact triggers including comparisons and units in condition, exemptions in exception, or empty strings. Link meaningful relationships using one-based target positions in the FINAL list, never self-links. A limits B means A restricts B, A excepts B means A is an exception to B. Only link actual connections.
 In questions list only material conflicts or missing decisions that require the user. For unresolved conflicts or undecided requirements include a specific question. Put unread sources or uncertain interpretation in limitations. Never claim perfect coverage. Use the corrected list for any plan, never the hypothetical examples. All review text must be short and plain.
 ${validationGuide}
+${policyGuide(goal.specification!)}
 ${identityGuide(goal.specification!)}
 ${counterexampleGuide}
 ${rulesGuide}
@@ -92,6 +94,7 @@ export function applyReview(
     );
     return {
       kind: r.kind,
+      ...(r.state !== undefined ? { state: r.state } : {}),
       ...(r.subject !== undefined ? { subject: r.subject, action: r.action, object: r.object } : {}),
       condition: r.condition,
       exception: r.exception,
@@ -119,13 +122,15 @@ export function applyReview(
       for (const d of excluded) if (d.outcome === "ask" && !questions.includes(d.reason)) questions.push(d.reason);
     }
   }
+  next.review = { ...review, questions };
+  checkPolicy(next.requirements!, next.review);
   if (
-    !questions.length &&
+    !next.review.questions.length &&
     meanings.some((m) => m.kind === "undecided" || m.links.some((l) => l.relation === "conflicts"))
   )
-    questions.push("Which of the conflicting or undecided requirements should apply?");
-  next.review = { ...review, questions };
+    next.review.questions.push("Which of the conflicting or undecided requirements should apply?");
   register(spec, next, revisions(goal));
+  recordChoices(next, spec.registry);
   const passages =
     review.passages !== undefined ? passageAudit({ ...goal, specification: next }, review.passages) : undefined;
   const examples =
@@ -150,6 +155,7 @@ export function localReview(goal: Goal) {
       source: "P",
       quote: text.trim(),
       kind: i ? "constraint" : "required",
+      state: "specified",
       condition: "",
       exception: "",
       links: i ? [{ relation: "limits", target: 1 }] : [],

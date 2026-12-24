@@ -21,7 +21,9 @@ For each example, independently judge the SAME behavior under the original (incl
 targets are one-based FINAL requirement positions, main rule first, then any interacting rules. Give short examples and a plain-language why grounded in the source. Use focus below/equal/above at numerical limits with a concrete decimal value and the original unit spelling in each example, exception for exemptions, alternative for OR choices, combined for interacting rules (at least two targets), behavior otherwise. Check each relevant exception and linked restriction in context. A false trigger does not prohibit the action. Never turn examples or preferences into demands. Combine compatible checks where possible. If a check cannot be made, explain in limitations. These are hypothetical tests, never implementation steps.`;
 
 type Row = NonNullable<Specification["requirements"]>[number];
-const binding = (r: Row) => ["required", "prohibited", "constraint"].includes(r.meaning?.kind ?? "");
+const binding = (r: Row) =>
+  r.meaning?.state !== "not_applicable" &&
+  ["required", "prohibited", "constraint"].includes(r.meaning?.kind ?? "");
 
 const boundaries = ["below", "equal", "above"] as const;
 function quantities(row: Row) {

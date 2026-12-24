@@ -107,6 +107,7 @@ function signature(v: Version) {
   const m = v.requirement.meaning;
   return JSON.stringify([
     v.authority,
+    m?.state,
     m?.condition,
     m?.exception,
     m?.groups ?? [],

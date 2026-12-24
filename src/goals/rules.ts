@@ -192,7 +192,15 @@ export function combinedText(rows: Row[], detail: boolean, selected?: string) {
     );
     for (const { row, relation, scope } of parts) {
       const m = row.meaning!;
-      const label = ["preference", "example", "definition", "context", "undecided"].includes(m.kind)
+      const label = [
+        "optional",
+        "permitted",
+        "preference",
+        "example",
+        "definition",
+        "context",
+        "undecided",
+      ].includes(m.kind)
         ? m.kind
         : relationLabel[relation];
       lines.push(

@@ -141,6 +141,15 @@ Use `/goal review R001` to see the source, earlier versions and relationships of
 - History starts at the first saved review available to this version. Older approved plans keep their exact text. Older drafts gain records when reviewed again.
 - History tracks reviewed requirements. Live guidance during execution is still handled through the rolling note. Implementation and test results are still tracked by plan step.
 
+### What Relay can decide
+
+During a goal review, Relay separates mandatory work and prohibitions from recommendations, permitted features and optional extras. It also records whether a detail was stated, follows from other rules, is missing, is unclear, conflicts with another rule, was left to Relay, or does not apply. Unknown results never count as proof.
+
+- Use `/goal review` for the summary and decision history. Use `/goal review R002` to see the choices linked to one requirement. Each consequential choice has a number such as `DEC-001`, a reason and the versions of the requirements it refers to.
+- “You choose the tone, friendly or formal” lets Relay choose within those limits. A delegated choice must reference a matching quotation from your prompt or a revision. A file alone cannot grant that authority. Relay can make ordinary reversible implementation choices within the task. Silence does not grant extra access.
+- Relay rechecks important gaps it can investigate and pauses for essential questions only you can resolve. The planner still interprets natural language. Check the proposed choices and limits before approving an autonomous plan.
+- Current decisions travel with the reviewed goal or approved plan, including Pair, Lean and Adaptive goals. Earlier decisions remain available for review. These records do not change computer permissions or authorize new external actions. Minimal Adaptive edits retain their limited local check. Standalone prompts do not create a goal register.
+
 ### Finding the original wording
 
 Relay builds a local outline without an extra model call. Use `/goal review` for the whole review. To focus on one item, append the ID shown in the review. For example, `R003` selects a requirement, `F1` shows the first file’s outline and `F1:P003` opens up to 80 lines of its third paragraph.
