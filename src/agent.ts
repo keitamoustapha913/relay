@@ -1,3 +1,4 @@
+import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
 import {finalReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
@@ -329,6 +330,7 @@ relay --version        Show the installed version`);
         : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
       if (pair) syncAccess(pair, access);
       if (!draft.plan || revision || draft.plannedAccess !== access || needsRecheck(goal.specification?.review)) {
+        if (goal.specification) seedRegistry(goal.specification,draft.revisions.length);
         if (revision) draft.revisions.push(revision);
         if (goal.specification) {
           // A failed re-plan must never offer the old proposal for approval.
@@ -517,6 +519,7 @@ relay --version        Show the installed version`);
       if (thread.id) saveRun(thread.id);
       const spec = goal.specification;
       if (spec && !goal.autonomous && (!spec.requirements || reviewBlocked(spec.review))) {
+        seedRegistry(spec,spec.clarifications?.length??0);
         if (reviewBlocked(spec.review) && guidance) (spec.clarifications ??= []).push(guidance);
         if (!spec.requirements || guidance || needsRecheck(spec.review)) {
           terminalOutput.log("Reading your request and listing what you need before starting work…");

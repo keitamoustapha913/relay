@@ -121,7 +121,7 @@ Saved sessions are associated with the working directory. Relay stores its goal 
 
 ## Saved requests and draft requirements
 
-New goals keep the original request and make private local copies of supported attachments before work starts. Use `/goal review` to see the numbered list, supporting quotes and saved folder. You can also enter it at the approval prompt. The draft appears in the plan. A request to change the plan regenerates the list, so numbers can change before approval.
+New goals keep the original request and make private local copies of supported attachments before work starts. Use `/goal review` to see the numbered list, supporting quotes and saved folder. You can also enter it at the approval prompt. The draft appears in the plan. During a new review, each requirement keeps its number within the saved goal even if the list changes order.
 
 - **P** refers to your prompt. **F1**, **F2** and so on refer to files in the original order. **V1** is your first planning revision.
 - Relay matches quotes against the saved prompt, revisions and text files. It pauses if the reviewed list contains unmatched text or broken links between items. Image observations and wording from PDF and Office files are labelled separately. A matching quote does not prove that the interpretation is correct or that all requirements were found.
@@ -131,6 +131,15 @@ New goals keep the original request and make private local copies of supported a
 - `/goal review` shows why the extra reading ran, both draft counts, elapsed time and token use. The session total includes the extra reading. The same model can repeat mistakes, and matching counts do not guarantee matching interpretations.
 - Copies live under `$CODEX_HOME/terminal-goals/specifications` (normally `~/.codex/terminal-goals/specifications`). The draft stays with the saved goal. Relay checks saved originals when planning or resuming. Changes to live files do not replace the originals. `/goal clear` removes the current goal’s copies. Approved plans and Codex session history can remain.
 - Common documents, images, text and code files share a 64 MiB limit per goal. Paths detected in your prompt can be treated as attachments. Relay reports path-only references for linked, unsupported, oversized and common credential files. Name-based filtering cannot identify every secret. Avoid including secrets or sensitive attachments.
+
+### Requirement history
+
+Use `/goal review R001` to see the source, earlier versions and relationships of one requirement. A change to its meaning keeps its ID and starts a new revision. For example, changing a limit from 10 words to 20 words can move R002 from revision 1 to revision 2. The current IDs and revisions accompany the plan or goal after a restart or conversation compaction. Earlier versions stay in the local goal file.
+
+- A new requirement gets a fresh ID. Splitting one requirement or merging several creates new IDs with links back to the original records. Retired IDs stay reserved.
+- The existing review compares the updated request with previous requirements. Relay checks the proposed matches locally. A removal must cite a new user revision. Unexplained omissions or uncertain matches pause work if the usual recheck cannot resolve them. Check the history when a change has several possible interpretations.
+- History starts at the first saved review available to this version. Older approved plans keep their exact text. Older drafts gain records when reviewed again.
+- History tracks reviewed requirements. Live guidance during execution is still handled through the rolling note. Implementation and test results are still tracked by plan step.
 
 ### Finding the original wording
 

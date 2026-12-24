@@ -1,3 +1,4 @@
+import { history, type Registry } from "./registry.ts";
 import { readinessLines } from "./readiness.ts";
 import { coverageReport } from "./measurements.ts";
 import { auditScenarios } from "./counterexamples.ts";
@@ -14,7 +15,8 @@ import { basename, extname, join } from "node:path";
 import { directory, type Goal } from "./goal.ts";
 
 type Source = { original: string; copy?: string; digest?: string };
-type Requirement = {
+export type Requirement = {
+  revision?: number;
   meaning?: Meaning;
   citation?: Citation;
   id: string;
@@ -29,6 +31,7 @@ export type Specification = {
   indexDigest?: string;
   references?: Reference[];
   reading?: Reading;
+  registry?: Registry;
   requirements?: Requirement[];
   unmatched?: number;
   review?: Review;
@@ -121,7 +124,18 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   if (!goal?.specification) return "No saved requirements for this goal.";
   const id = match[1]?.toUpperCase();
   if (!id) return requirementList(goal, true);
-  return id.startsWith("R") ? ruleReport(goal.specification, id) : showStructure(goal, id);
+  if (!id.startsWith("R")) return showStructure(goal, id);
+  const record = history(goal.specification, id);
+  if (!record) return ruleReport(goal.specification, id);
+  const row = goal.specification.requirements?.find((r) => r.id === id);
+  return [
+    record,
+    row?.citation ? describeCitation(row.source, row.citation) : "",
+    row?.meaning?.groups ? ruleReport(goal.specification, id) : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 }
 
 function originalText(goal: Goal, selected: string) {
@@ -322,6 +336,12 @@ export function requirementList(goal: Goal, details = false) {
       ...(revisions(goal).map((_, i) => "V" + (i + 1) + " · Change " + (i + 1)) ?? []),
     );
   }
+  if (details && spec.registry) {
+    const closed = spec.registry.entries.filter((e) => e.closed);
+    if (closed.length)
+      lines.push("Earlier requirements · " + closed.map((e) => e.id + " (" + e.closed!.action + ")").join(", "));
+    lines.push("Use /goal review R001 to see one requirement’s history.");
+  }
   for (const r of spec.requirements ?? []) {
     lines.push(
       r.id +
@@ -330,9 +350,10 @@ export function requirementList(goal: Goal, details = false) {
         " [" +
         r.source +
         (r.match === "unchecked" ? " · source wording unchecked" : r.match === "visual" ? " · image" : "") +
-        "]",
+        "]" +
+        (r.revision ? " · Revision " + r.revision : ""),
     );
-    if (r.meaning) lines.push(describeMeaning(r.meaning));
+    if (r.meaning) lines.push(describeMeaning(r.meaning, spec.requirements));
     for (const group of r.meaning?.groups ?? []) {
       lines.push("  " + describeGroup(group, r.meaning?.kind));
       if (details)
@@ -351,7 +372,7 @@ export function requirementList(goal: Goal, details = false) {
   if (spec.review?.audit) lines.push(...(details ? spec.review.audit : spec.review.audit.slice(0, 1)));
   if (details && spec.reading) lines.push(...readingSummary(spec.reading));
   if (details && spec.reading && spec.review?.decisions)
-    lines.push(...comparisonReport(spec.reading, spec.review.decisions));
+    lines.push(...comparisonReport(spec.reading, spec.review.decisions, spec.requirements));
   if (passages) lines.push(...passageReport(passages));
   else if (spec.review?.passageSummary) lines.push(spec.review.passageSummary);
   if (scenarios) lines.push(...scenarios.details);

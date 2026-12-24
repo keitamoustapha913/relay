@@ -1,3 +1,4 @@
+import { actions, type Change } from "./registry.ts";
 import type { Readiness } from "./readiness.ts";
 import { focuses, verdicts, type Scenario } from "./counterexamples.ts";
 import { classifications, type Classification } from "./passages.ts";
@@ -18,6 +19,9 @@ export const links = ["requires", "limits", "defines", "excepts", "conflicts", "
 export const problems = ["missing", "invented", "changed", "unclear", "conflict"] as const;
 
 export type Meaning = {
+  subject?: string;
+  action?: string;
+  object?: string;
   kind: (typeof kinds)[number];
   condition: string;
   exception: string;
@@ -25,6 +29,7 @@ export type Meaning = {
   groups?: Group[];
 };
 export type Review = {
+  changes?: Change[];
   readiness?: Readiness;
   resolved?: string[];
   recheck?: string[];
@@ -67,6 +72,9 @@ export const reviewFields = {
   requirements: list(
     object({
       ...requirementField.requirements.items.properties,
+      subject: string,
+      action: string,
+      object: string,
       kind: { type: "string", enum: kinds },
       condition: string,
       exception: string,
@@ -86,6 +94,16 @@ export const reviewFields = {
     }),
   ),
   review: object({
+    changes: list(
+      object({
+        action: { type: "string", enum: actions },
+        from: list(string),
+        targets: list({ type: "integer" }),
+        reason: string,
+        source: string,
+        quote: string,
+      }),
+    ),
     resolved: list(string),
     recheck: list(string),
     decisions: list(
@@ -131,7 +149,7 @@ const relationNames = {
   conflicts: "conflicts with",
   relates: "relates to",
 };
-export function describeMeaning(m: Meaning) {
+export function describeMeaning(m: Meaning, rows?: { id: string }[]) {
   return [
     "  " + m.kind,
     m.condition && "when " + m.condition,
@@ -139,8 +157,8 @@ export function describeMeaning(m: Meaning) {
     ...m.links.map(
       (l) =>
         relationNames[l.relation] +
-        " R" +
-        String(l.target).padStart(3, "0") +
+        " " +
+        (rows?.[l.target - 1]?.id ?? "R" + String(l.target).padStart(3, "0")) +
         (l.scope ? " (" + l.scope + ")" : ""),
     ),
   ]

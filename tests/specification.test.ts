@@ -310,7 +310,19 @@ test("unanswered conflicts prevent approval even if the plan says nothing is nee
   assert.throws(() => approve(g), /not ready/);
   assert.match(requirementList(g, true), /Needs your answer/);
   g.autonomous.revisions.push("Use JSON instead.");
-  applyReview(g, [{ ...rule, text: "Use JSON", quote: "Use JSON instead.", source: "V1" }], review);
+  applyReview(g, [{ ...rule, text: "Use JSON", quote: "Use JSON instead.", source: "V1" }], {
+    ...review,
+    changes: [
+      {
+        action: "merge",
+        from: ["R001", "R002"],
+        targets: [1],
+        reason: "The user replaced both CSV rules with JSON.",
+        source: "",
+        quote: "",
+      },
+    ],
+  });
   assert.doesNotThrow(() => approve(g));
 });
 
@@ -352,12 +364,19 @@ test("a default goal can resolve an open question with a sourced clarification",
   applyReview(
     g,
     [{ ...rule, text: "Use JSON", quote: "Use JSON only.", source: "V1", condition: "", exception: "" }],
-    review,
+    {
+      ...review,
+      changes: [
+        { action: "revise", from: ["R001"], targets: [1], reason: "User chose JSON.", source: "", quote: "" },
+      ],
+    },
   );
   saveGoal("resolved", g);
   const resumed = loadGoal("resolved")!;
   assert.match(requirementList(resumed, true), /Use JSON \[V1\]/);
   assert.deepEqual(resumed.specification!.review!.questions, []);
+  assert.equal(resumed.specification!.requirements![0].revision, 2);
+  assert.equal(resumed.specification!.review!.readiness?.state, "ready");
 });
 
 test("the saved outline and exact passage survive a moved original, restart and revision", async () => {

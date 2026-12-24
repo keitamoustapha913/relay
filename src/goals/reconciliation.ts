@@ -84,7 +84,7 @@ export function checkComparison(r: Drafts, review: Review, count: number) {
   return decisions.filter((d) => !d.targets.length);
 }
 
-export function comparisonReport(r: Drafts, decisions: Decision[]) {
+export function comparisonReport(r: Drafts, decisions: Decision[], rows?: { id: string }[]) {
   const items = new Map(numbered(r).map((x) => [x.id, x.text]));
   const names = {
     keep: "Kept",
@@ -100,7 +100,7 @@ export function comparisonReport(r: Drafts, decisions: Decision[]) {
       : "Comparison · A is the draft. R identifies a reviewed requirement.",
   ];
   for (const d of decisions) {
-    const ids = d.targets.map((t) => "R" + String(t).padStart(3, "0"));
+    const ids = d.targets.map((t) => rows?.[t - 1]?.id ?? "R" + String(t).padStart(3, "0"));
     const refs = [d.inputs.join(" + "), ids.join(", ")].filter(Boolean).join(" → ");
     lines.push(names[d.outcome] + " · " + refs + " · " + d.reason);
     if (d.outcome === "correct" || !ids.length)
