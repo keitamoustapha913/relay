@@ -103,6 +103,7 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | --- | --- |
 | `/agent` | Start another agent in the same folder |
 | `/agents` | See agents and their progress |
+| `/goal structure` | Browse the saved outline and open a passage by its ID |
 | `/goal requirements`, `/goal review` | Inspect requirements, source quotes, corrections and examples |
 | `/goal adaptive` | Review a plan that chooses how many builders to use |
 | `/goal` | Start or resume a longer task with progress updates |
@@ -128,6 +129,21 @@ New goals keep the original request and make private local copies of supported a
 - New goals use two read-only turns with the selected model or planner. The first extracts a draft. The second reviews it and, for goals with approval, prepares the plan. This adds one turn compared with the previous version. Saved reviews are reused on resume. Earlier approved plans and ordinary chat keep their previous behavior.
 - Copies live under `$CODEX_HOME/terminal-goals/specifications` (normally `~/.codex/terminal-goals/specifications`). The draft stays with the saved goal. Relay checks saved originals when planning or resuming. Changes to live files do not replace the originals. `/goal clear` removes the current goal’s copies. Approved plans and Codex session history can remain.
 - Common documents, images, text and code files share a 64 MiB limit per goal. Paths detected in your prompt can be treated as attachments. Relay reports path-only references for linked, unsupported, oversized and common credential files. Name-based filtering cannot identify every secret. Avoid including secrets or sensitive attachments.
+
+### Finding the original wording
+
+Relay builds a local outline for new goals without an extra model call. You can use these commands at the plan approval prompt or after a goal pauses or finishes.
+
+| Command | What it shows |
+|---|---|
+| `/goal structure` | Sources, section headings and counts of passages |
+| `/goal structure F1` | The first file’s sections, paragraphs, lists, tables and rows with their line numbers and parent IDs |
+| `/goal structure F1:P003` | Up to 80 original lines from the third paragraph in that saved file |
+| `/goal requirements` | The supporting quote, section, passage ID and location for each matched text requirement |
+
+Use the IDs shown in your own outline. For example, `F1:R002` means the second table row indexed in file F1. `P:P001` is the first paragraph of your prompt. Lines start at 1. Single-line quotes include character columns. If identical wording occurs more than once, Relay lists up to three possible matches unless a verified starting line identifies the passage.
+
+Relay saves the request and file outline in `structure.json` beside the originals. It builds revision outlines from the saved revisions. Prompts, Markdown, TXT and RST use Markdown structure rules. Other supported plain-text files and documents above 25,000 lines or 2 million UTF-16 code units get line locations only. Images, PDF, Office, RTF and path-only references have no text outline. Earlier saved goals keep their previous format. The outline records where passages are, without claiming their meaning has been reviewed.
 
 ### Reviewing the meaning of your request
 

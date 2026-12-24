@@ -1,5 +1,5 @@
 import type { Goal } from "./goal.ts";
-import { extract, extractionGuide, originalRequest } from "./specification.ts";
+import { extract, extractionGuide, originalRequest, structureGuide } from "./specification.ts";
 
 import { kinds, links, problems, revisions, type Meaning, type Review } from "./meaning.ts";
 export function readingPrompt(goal: Goal) {
@@ -10,7 +10,7 @@ export function readingPrompt(goal: Goal) {
     "\nRead only. Extract requirements without planning, implementation, network access or changes. Read the original sources, including relevant tables, definitions, examples and exceptions.\n" +
     extractionGuide +
     "\nRevisions in order: " +
-    JSON.stringify(revisions(goal))
+    JSON.stringify(revisions(goal)) + structureGuide(goal)
   );
 }
 export function reviewGuide(draft: unknown, includeGuide = true) {

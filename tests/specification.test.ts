@@ -341,3 +341,34 @@ test("a default goal can resolve an open question with a sourced clarification",
   assert.match(requirementList(resumed, true), /Use JSON \[V1\]/);
   assert.deepEqual(resumed.specification!.review!.questions, []);
 });
+
+test("the saved outline and exact passage survive a moved original, restart and revision", async () => {
+  const { showStructure } = await import("../src/goals/specification.ts");
+  const doc = join(home, "policy.md");
+  writeFileSync(doc, "# Old\n\nKeep all records.\n\n# New\n\nKeep all records.\n");
+  const g = goal([doc]);
+  g.autonomous = { revisions: ["Use the new policy."] };
+  preserve(g);
+  rmSync(doc);
+  const item = { text: "Keep all records.", quote: "Keep all records.", source: "F1" };
+  extract(g, [item]);
+  assert.match(requirementList(g, true), /Repeated wording/);
+  assert.throws(() => extract(g, [{ ...item, source: "F1@2" }]), /does not match/);
+  extract(g, [
+    { ...item, source: "F1@7" },
+    { source: "V1", quote: "new policy", text: "Use new policy." },
+  ]);
+  saveGoal("trace", g);
+  const resumed = loadGoal("trace")!;
+  assert.match(requirementList(resumed, true), /New · F1:P002 · line 7/);
+  assert.match(requirementList(resumed, true), /V1:P001 · line 1/);
+  assert.match(showStructure(resumed), /Section × 2/);
+  assert.match(showStructure(resumed, "F1"), /P002 .*line 7/);
+  assert.match(showStructure(resumed, "f1:p002"), /7  Keep all records/);
+  assert.match(showStructure(resumed, "V1:P001"), /1  Use the new policy/);
+  assert.match(showStructure(resumed, "F1:P900"), /Unknown passage/);
+  assert.match(showStructure(resumed, ".."), /Choose a source/);
+  const spec = resumed.specification!;
+  writeFileSync(join(dirname(sourcePath(spec, spec.files[0])), "structure.json"), "{}");
+  assert.throws(() => showStructure(resumed), /outline has changed/);
+});

@@ -1,6 +1,6 @@
 import {applyReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
-import { checkOriginal, forgetSpecification, preserve, requirementList } from "./goals/specification.ts";
+import { checkOriginal, forgetSpecification, preserve, requirementList, showStructure } from "./goals/specification.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { describeWork, type Work } from "./runtime/checkpoint.ts";
@@ -304,6 +304,7 @@ relay --version        Show the installed version`);
     return true;
   }
 
+  const inspection = /^(?:requirements|review|structure(?:\s+(?:P|[FV]\d+)(?::[A-Z]\d+)?)?)$/i;
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
     const overview = goal.autonomous?.plan?.overview;
@@ -374,19 +375,19 @@ relay --version        Show the installed version`);
       showPlan(goal);
       conversation.add("Relay",documentText(goal),goal.reportRun);
       const needs = draft.plan.needs;
-      if (goal.specification?.review) terminalOutput.log("/goal review · Show examples and corrections");
+      if (goal.specification?.review) terminalOutput.log("/goal review · Show examples and corrections    /goal structure · View source outline");
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
-      const answer = await ask(needs.length ? "Your answer or change (Enter saves for later) › "
-        : "Type approve to start, describe a change, or press Enter to save for later › ");
+      const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
+        : "Type approve to start, describe a change, or press Enter to save for later › ";
+      let answer = await ask(approvalPrompt);
+      while (answer?.startsWith("/goal ") && inspection.test(answer.slice(6).trim())) {
+        terminalOutput.log(goalDetails(goal, answer.slice(6).trim()));
+        answer = await ask(approvalPrompt);
+      }
       if (!answer || answer === "/exit") {
         track(goal,"paused");
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
         return;
-      }
-      if ((answer === "/goal requirements" || answer === "/goal review") && goal.specification) {
-        terminalOutput.log(requirementList(goal,true));
-        revision = "";
-        continue;
       }
       if (/^(?:i )?(approve|yes|ok|continue|go ahead|approved)[.!]?$/i.test(answer)) {
         if (needs.length) {
@@ -738,12 +739,17 @@ relay --version        Show the installed version`);
     terminalOutput.log("Goal paused. Use /goal resume to continue.");
   }
 
+  function goalDetails(saved: Goal | undefined, command: string) {
+    if (!saved?.specification) return "No saved requirements for this goal.";
+    return /^structure(?:\s|$)/i.test(command) ? showStructure(saved, command.slice(9)) : requirementList(saved, true);
+  }
+
   async function goalCommand(command: string) {
     // Planning can pause before Codex assigns a thread.
     const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
     const saved = loadGoal(thread.id) ?? pending;
-    if (command === "requirements" || command === "review") {
-      terminalOutput.log(saved?.specification ? requirementList(saved,true) : "No saved requirements for this goal.");
+    if (inspection.test(command)) {
+      terminalOutput.log(goalDetails(saved,command));
       return;
     }
     if (command === "plan") {
