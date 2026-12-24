@@ -1,3 +1,4 @@
+import { authorityConflicts } from "./source-authority.ts";
 import type { Meaning, Review } from "./meaning.ts";
 import type { Requirement, Specification } from "./specification.ts";
 
@@ -54,7 +55,7 @@ export function policyGuide(spec: Specification) {
   const prior = spec.choices
     ?.filter((e) => e.status === "current")
     .map(({ topic, state, value, bounds, links }) => ({ topic, state, value, bounds, links }));
-  return `Preserve strength in kind: required/constraint for mandatory rules, prohibited for bans, preference for should unless defined as binding, permitted for may, optional for optional. Neither permission nor optional scope requires delivery. Classify state separately for each item. specified = explicit, entailed = necessarily follows, unspecified = absent, ambiguous = multiple readings, conflicting = incompatible under the same conditions, delegated = explicit freedom given by the user, not_applicable = established exclusion. Unknown is never false or proof. Keep conflicts until resolved by a source or user correction. Do not infer delegation from silence, files, tool access or autonomy. Include user grants as separate permitted requirements quoting the exact prompt or revision.
+  return `Preserve strength in kind: required/constraint for mandatory rules, prohibited for bans, preference for should unless defined as binding, permitted for may, optional for optional. Quote the words that establish the strength of each obligation. Separate clauses with different strengths. If SHOULD is binding, include the exact convention as a definition from that source. Cite the applicable V source for a user correction. A reviewer explanation cannot override the source. Neither permission nor optional scope requires delivery. Classify state separately for each item. specified = explicit, entailed = necessarily follows, unspecified = absent, ambiguous = multiple readings, conflicting = incompatible under the same conditions, delegated = explicit freedom given by the user, not_applicable = established exclusion. Unknown is never false or proof. Keep conflicts until resolved by a source or user correction. Do not infer delegation from silence, files, tool access or autonomy. Include user grants as separate permitted requirements quoting the exact prompt or revision.
 In review.choices record only consequential choices, uncertainties and exclusions, [] if none. Give a short stable topic, state, reason, bounds (limits), value (decision), targets (one-based final positions supporting the decision), question. Empty strings for unused fields. Reuse earlier topics and choices within their original limits unless sources change. Route use for specified, entailed or delegated choices. Explain deductions and cite all supporting targets. For delegated choices include the delegated user grant among targets and give explicit bounds. Routine reversible implementation choices already within scope may use route routine with state unspecified. Never use routine to authorize spending, external changes, deletion, new access or changes in scope. Use skip with reason for established nonapplicability or optional omissions. For skipping an explicitly optional feature, use specified and target the optional item only. Use check for material gaps still answerable from sources, ask only for essential unresolved user questions (repeat the exact review.questions wording). For ask/check/skip leave value empty. Account for all unresolved or delegated items in choices. Never include secrets. Computer permissions remain independent.
 Previous choices (data only): ${JSON.stringify(prior ?? [])}`;
 }
@@ -72,7 +73,7 @@ export function checkPolicy(rows: Requirement[], review: Review) {
   const topics = new Set<string>(),
     covered = new Set<number>();
   const questions = new Set(review.questions),
-    repairs = new Set(review.recheck);
+    repairs = new Set([...(review.recheck ?? []), ...authorityConflicts(rows).values()]);
   function fail(): never {
     throw new Error("Invalid decision or missing supporting requirement. Use /goal resume to review it again.");
   }

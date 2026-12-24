@@ -1,3 +1,4 @@
+import { authorityConflicts } from "./source-authority.ts";
 import { assessment } from "./verification.ts";
 import { current, waived, disputeLines } from "./conflicts.ts";
 import { authority, policyLines } from "./authority.ts";
@@ -271,9 +272,11 @@ export function mandatoryIssues(spec: Specification, selected?: string[]) {
     (spec.requirements ?? [])
       .filter((r) => ["required", "constraint", "prohibited"].includes(r.meaning?.kind ?? ""))
       .map((r) => r.id);
-  if (!roots.length) return [];
+  const issues = [...authorityConflicts(spec.requirements ?? []).values()];
+  if (!roots.length) return issues;
   const view = collect(spec, roots, { mandatoryOnly: true });
   return [
+    ...issues,
     ...view.issues,
     ...view.conflicts,
     ...savedLogicIssues(view.entries.filter((e) => e.state !== "excluded").map((e) => e.row)),

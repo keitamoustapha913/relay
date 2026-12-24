@@ -164,7 +164,11 @@ export function locator(raw: string, index: Structure) {
     return { number, column };
   }
   const byID = new Map(index.passages.map((p) => [p.id, p]));
-  return (rawQuote: string, hint?: number): Citation | undefined => {
+  return (
+    rawQuote: string,
+    hint?: number,
+    onMatch?: (text: string, quote: string, offset: number) => void,
+  ): Citation | undefined => {
     const quote = normalize(rawQuote);
     if (!quote.trim()) return;
     const locations: Location[] = [];
@@ -181,6 +185,7 @@ export function locator(raw: string, index: Structure) {
         last = end.number;
       if (hint && first !== hint) break;
       if (locations.length === 3) return { locations, more: true };
+      if (!locations.length) onMatch?.(text, quote, at);
       const blocks = index.passages.filter((p) => p.first <= last && p.last >= first);
       const parents = new Set(blocks.map((p) => p.parent));
       const leaves = blocks.filter((p) => !parents.has(p.id));

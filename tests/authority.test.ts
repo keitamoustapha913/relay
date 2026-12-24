@@ -210,3 +210,189 @@ test("a new restriction prevents silently carrying forward a prior routine choic
   assert.doesNotMatch(requirementList(g), /One space/);
   assert.match(requirementList(g, true), /Earlier decision.*One space/);
 });
+
+const { completion, inspectSaved } = await import("../src/goals/completion.ts");
+const { assessment } = await import("../src/goals/verification.ts");
+const { finalReview } = await import("../src/goals/coverage.ts");
+const must = "Users must be able to export records.";
+const may = "Users may export records.";
+const should = "Users should export records.";
+function request(objective: string) {
+  const g: Goal = { objective, references: [], step: 0, status: "paused" };
+  preserve(g);
+  return g;
+}
+test("quoted obligation strength wins over a conflicting classification, even with agreeing drafts", () => {
+  for (const [text, kind] of [
+    [must, "optional"],
+    [must, "permitted"],
+    [must, "preference"],
+    [must, "context"],
+    [must, "prohibited"],
+    [may, "required"],
+    [may, "constraint"],
+    [should, "required"],
+    ["Export is optional.", "required"],
+    ["Users must not export records.", "required"],
+    ["Users must not export records.", "optional"],
+    ["Users MUST NOT export records.", "constraint"],
+    ["Export is mandatory.", "preference"],
+  ]) {
+    const g = request(text);
+    const r = item(text, kind);
+    plan(g);
+    applyReview(
+      g,
+      [r],
+      {
+        ...review(),
+        decisions: [
+          { inputs: ["A1", "B1"], targets: [1], outcome: "keep", source: "", quote: "", reason: "Both agree." },
+        ],
+      },
+      { first: [r], second: [r], reason: "independent", ms: 1, unmatched: 0 },
+    );
+    assert.equal(g.specification!.review!.readiness!.state, "retry", text + " " + kind);
+    assert.throws(() => approve(g), /not ready/);
+    assert.equal(completion(g).state, "hold");
+    assert.match(reviewRequest(g, "review")!, /Still to verify/);
+    if (text === may) assert.equal(assessment(g.specification!).items.length, 0);
+  }
+});
+test("zero obligations require investigation when a binding sentence disappears", () => {
+  const text = "A title is optional.";
+  const g = request(must + " " + text);
+  applyReview(g, [item(text, "optional")], review());
+  assert.equal(completion(g).state, "hold");
+  assert.match(completion(g).reason, /no mandatory/i);
+});
+
+test("valid authority categories and truly nonbinding requests remain usable", () => {
+  for (const [text, kind, required] of [
+    [must, "required", 1],
+    [must, "constraint", 1],
+    ["Users must not send data.", "prohibited", 1],
+    [may, "permitted", 0],
+    [should, "preference", 0],
+    ["A title is optional.", "optional", 0],
+    ["Export is not required.", "optional", 0],
+    ["For example, users must sign in.", "example", 0],
+    ["Users must fill in the optional field when applicable.", "required", 1],
+  ] as const) {
+    const g = request(text);
+    applyReview(g, [item(text, kind)], review());
+    assert.equal(g.specification!.review!.readiness!.state, "ready", text);
+    assert.equal(assessment(g.specification!).required.length, required);
+    assert.equal(completion(g).state, required ? "checks" : "clear");
+  }
+});
+
+test("qualified SHOULD needs a sourced convention, never a reviewer assertion", () => {
+  const definition = "In this specification, SHOULD means MUST.";
+  const g = request(definition + " " + should);
+  applyReview(g, [item(should)], { ...review(), resolved: ["SHOULD is mandatory here."] });
+  assert.equal(completion(g).state, "hold");
+  const valid = request(g.objective);
+  applyReview(valid, [item(definition, "definition"), item(should)], review());
+  assert.equal(completion(valid).state, "checks");
+  assert.equal(assessment(valid.specification!).required.length, 1);
+});
+
+test("an authorized revision can replace the last obligation with permission", () => {
+  const g = request(must);
+  applyReview(g, [item(must)], review());
+  g.specification!.clarifications = [may];
+  applyReview(g, [{ ...item(may, "permitted"), source: "V1" }], {
+    ...review(),
+    changes: [
+      {
+        action: "revise",
+        from: ["R001"],
+        targets: [1],
+        reason: "User made export discretionary.",
+        source: "",
+        quote: "",
+      },
+    ],
+  });
+  assert.equal(completion(g).state, "clear");
+  assert.equal(g.specification!.requirements![0].revision, 2);
+  assert.equal(assessment(g.specification!).required.length, 0);
+});
+
+test("the read-only retry must actually fix the classification", async () => {
+  for (const correct of [true, false]) {
+    let calls = 0;
+    const g = request(must);
+    await finalReview(
+      g,
+      undefined,
+      undefined,
+      async (extra) => {
+        calls++;
+        if (calls === 2) assert.match(extra, /source says required/);
+        return {
+          requirements: [item(must, correct && calls === 2 ? "required" : "optional")],
+          review: { ...review(), resolved: ["Rechecked export."] },
+        };
+      },
+      () => {},
+    );
+    assert.equal(calls, 2);
+    assert.equal(completion(g).state, correct ? "checks" : "hold");
+  }
+});
+
+test("a stale readiness flag cannot hide a saved downgrade", () => {
+  const g = request(must);
+  applyReview(g, [item(must)], review());
+  g.specification!.requirements![0].meaning!.kind = "optional";
+  g.status = "done";
+  saveGoal("downgrade", g);
+  const old = loadGoal("downgrade")!;
+  inspectSaved(old);
+  assert.equal(old.status, "paused");
+  assert.match(completion(old).reason, /source says required/);
+});
+
+test("a short quote cannot hide a modal when another required check survives", () => {
+  for (const [text, kind] of [
+    [must, "optional"],
+    [may, "required"],
+  ]) {
+    const g = request("Save changes. " + text);
+    applyReview(g, [item("Save changes."), item("export records.", kind)], review());
+    assert.equal(completion(g).state, "hold", text);
+  }
+});
+
+test("zero-obligation scan includes preserved text files even if all their rows disappeared", () => {
+  const path = join(home, "policy.md");
+  writeFileSync(path, must);
+  const g: Goal = { objective: "A title is optional.", references: [path], step: 0, status: "paused" };
+  preserve(g);
+  writeFileSync(path, "Changed live file.");
+  applyReview(g, [item(g.objective, "optional")], review());
+  assert.equal(completion(g).state, "hold");
+  assert.match(completion(g).reason, /F1/);
+});
+
+test("mixed strengths require distinct quotations and location hints select the right clause", () => {
+  const text = "Users must save and may export.";
+  const g = request(text);
+  applyReview(g, [item(text, "permitted")], review());
+  assert.equal(completion(g).state, "hold");
+  const valid = request(text);
+  applyReview(valid, [item("Users must save"), item("may export.", "permitted")], review());
+  assert.equal(completion(valid).state, "checks");
+  const repeated = request("Guests may sign in.\r\nAdmins must sign in.");
+  applyReview(
+    repeated,
+    [
+      { ...item("sign in.", "permitted"), source: "P@1" },
+      { ...item("sign in."), source: "P@2" },
+    ],
+    review(),
+  );
+  assert.equal(completion(repeated).state, "checks");
+});

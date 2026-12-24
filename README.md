@@ -342,6 +342,8 @@ Run `node scripts/benchmark-closure.mjs` to measure local rule collection withou
 
 Before work starts, Relay compares formal rules with the quoted source even when both readings agree. Local checks look for reversed event order, changes between “every” and “at least one”, negation, swapped conditions and outcomes, added reverse obligations, and changes to numbers, units or alternatives. For example, “shipment after payment” agrees with “payment before shipment”. A contradiction triggers one read-only recheck. If it persists, approval stays blocked. Use `/goal review` to see the issue.
 
+Relay also checks whether the review preserved how strongly you worded each instruction. “Must” requires delivery, “must not” forbids an action, “may” gives permission, and “optional” leaves the choice open. “Should” is a recommendation unless a quoted definition makes it binding. To change a requirement, give the revised wording in a clarification. Relay checks the saved source if a review finds no mandatory work, including plain text, Markdown and reStructuredText attachments. A genuinely optional request can pass without mandatory checks.
+
 These checks recognize common English phrasing. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
 
 Use `/goal review` at the approval prompt or after a goal pauses or finishes. Each numbered item shows its role, any conditions or exceptions, and connections to other items. Preferences, definitions, examples and background information are separate from obligations. For example, “limits R001” means this rule restricts what the first item allows.

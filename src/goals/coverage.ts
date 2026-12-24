@@ -1,3 +1,4 @@
+import { missingObligation } from "./source-authority.ts";
 import { reconcileChecks } from "./verification.ts";
 import { recordChanges } from "./changes.ts";
 import { investigate, conflictGuide, disputeLines } from "./conflicts.ts";
@@ -138,7 +139,7 @@ export function applyReview(
   });
   // Source filtering must never silently renumber a relationship.
   const next = { ...spec };
-  extract({ ...goal, specification: next }, requirements);
+  const texts = extract({ ...goal, specification: next }, requirements);
   if (next.unmatched)
     throw new Error("Some reviewed wording did not match its source. Use /goal resume to retry.");
   next.requirements!.forEach((row, i) => (row.meaning = meanings[i]));
@@ -166,6 +167,8 @@ export function applyReview(
   if (!next.review.questions.length && meanings.some((m) => m.kind === "undecided"))
     next.review.questions.push("Which of the conflicting or undecided requirements should apply?");
   register(spec, next, revisions(goal));
+  const missing = missingObligation(next, texts);
+  if (missing) next.review.recheck!.push(missing);
   connect(spec, next);
   checkRelationships(next);
   recordChoices(next, spec.registry);

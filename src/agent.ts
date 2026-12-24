@@ -1,3 +1,4 @@
+import {authorityConflicts} from "./goals/source-authority.ts";
 import {savedLogicIssues} from "./goals/governing.ts";
 import {guardResume,inspectSaved} from "./goals/completion.ts";
 import {inspect,capture,regressionGuide} from "./goals/regression.ts";
@@ -337,7 +338,7 @@ relay --version        Show the installed version`);
   async function reviewGoal(goal:Goal,revision=""){
     const state=goal.autonomous!;
     if(state.plan && goal.specification?.requirements){
-      const issues=savedLogicIssues(goal.specification.requirements);
+      const issues=[...savedLogicIssues(goal.specification.requirements),...authorityConflicts(goal.specification.requirements).values()];
       if(issues.length){
         terminalOutput.log("The saved interpretation needs another review before work can continue.", ...issues);
         if(state.approved){

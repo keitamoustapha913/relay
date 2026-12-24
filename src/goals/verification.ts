@@ -1,3 +1,4 @@
+import { authorityConflicts } from "./source-authority.ts";
 import { challengeCases, numericExample, type Challenge } from "./counterexamples.ts";
 import {
   discoveredScopes,
@@ -80,10 +81,13 @@ const key = (c: Check) =>
 // evidence of the combined behavior in the actual deliverable.
 function eligibleRows(spec: Specification) {
   const rows = spec.requirements!,
+    disputed = authorityConflicts(rows),
     excluded = exclusions(spec);
   return new Map(
     rows
-      .filter((r) => mandatory(r) && !excluded.has(r.id) && r.meaning?.state !== "not_applicable")
+      .filter(
+        (r) => mandatory(r) && !disputed.has(r.id) && !excluded.has(r.id) && r.meaning?.state !== "not_applicable",
+      )
       .map((r) => [r.id, r]),
   );
 }
@@ -180,6 +184,7 @@ function workflows(spec: Specification) {
 export function reconcileChecks(spec: Specification) {
   const rows = spec.requirements;
   if (!rows?.length || rows.some((r) => !r.revision || !r.meaning)) return;
+  const disputed = authorityConflicts(rows);
   const previous = spec.verification?.checks ?? [];
   const active = new Map(previous.filter((c) => !c.retired).map((c) => [key(c), c]));
   const retained = new Set<Check>(),
@@ -187,7 +192,7 @@ export function reconcileChecks(spec: Specification) {
   let last = previous.reduce((n, c) => Math.max(n, Number(c.id.slice(4))), 0);
   for (const r of rows) {
     const m = r.meaning!;
-    if (["definition", "example", "context", "undecided"].includes(m.kind)) continue;
+    if (disputed.has(r.id) || ["definition", "example", "context", "undecided"].includes(m.kind)) continue;
     const effective = spec.changes?.findLast((c) => c.effective[r.id])?.effective[r.id] ?? r.revision!;
     const parts: Part[] = m.formalization?.parts ?? [{ level: "F2", method: "scenario", quote: r.quote }];
     const seen = new Set<string>();
@@ -392,6 +397,7 @@ function probeGap(check: Check, report: Evidence) {
 
 export function assessment(spec: Specification) {
   const excluded = exclusions(spec);
+  const disputed = authorityConflicts(spec.requirements ?? []);
   const measured = new Map(results(spec).map((v) => [v.row.id, v]));
   const checks = new Map<string, Check[]>();
   for (const c of spec.verification?.checks ?? []) {
@@ -404,9 +410,9 @@ export function assessment(spec: Specification) {
     .filter((r) => r.revision && r.meaning)
     .map((row) => {
       const reason = excluded.get(row.id);
-      const required = mandatory(row) && !reason;
+      const required = mandatory(row) && !reason && !disputed.has(row.id);
       const assurance =
-        spec.review?.readiness?.state === "retry" || spec.review?.questions.length
+        disputed.has(row.id) || spec.review?.readiness?.state === "retry" || spec.review?.questions.length
           ? "needs review"
           : (entries.get(row.id)?.assurance ?? "legacy");
       const effective = spec.changes?.findLast((c) => c.effective[row.id])?.effective[row.id] ?? row.revision;
