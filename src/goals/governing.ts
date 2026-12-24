@@ -2,7 +2,7 @@ import { assessment } from "./verification.ts";
 import { current, waived, disputeLines } from "./conflicts.ts";
 import { authority, policyLines } from "./authority.ts";
 import { partLines } from "./formalization.ts";
-import { describeExpression, evaluate } from "./logic.ts";
+import { describeExpression, evaluate, parseLogic, SourceConflict } from "./logic.ts";
 import { governingLabel, governingWalk, type Link } from "./relationships.ts";
 import { describeGroup } from "./rules.ts";
 import { scopeIndex } from "./scope.ts";
@@ -242,6 +242,27 @@ export function collect(spec: Specification, roots: string[], context: Context =
     checkCount: entries.reduce((sum, e) => sum + e.checks.length, 0),
   };
 }
+// A saved approval may predate the comparison against the source wording.
+export function savedLogicIssues(rows: Requirement[]) {
+  const issues: string[] = [];
+  for (const row of rows) {
+    const m = row.meaning;
+    if (!m?.logic || m.state === "not_applicable") continue;
+    try {
+      parseLogic(JSON.stringify(m.logic), row.quote, m.groups);
+    } catch (error) {
+      issues.push(
+        row.id +
+          " · Recheck “" +
+          row.quote +
+          "”. " +
+          (error instanceof SourceConflict ? error.message : "The saved rule could not be validated."),
+      );
+    }
+  }
+  return issues;
+}
+
 // Include every mandatory root in one traversal. An unknown link remains
 // unresolved even when its destination is also reachable by a known path.
 export function mandatoryIssues(spec: Specification, selected?: string[]) {
@@ -252,7 +273,11 @@ export function mandatoryIssues(spec: Specification, selected?: string[]) {
       .map((r) => r.id);
   if (!roots.length) return [];
   const view = collect(spec, roots, { mandatoryOnly: true });
-  return [...view.issues, ...view.conflicts];
+  return [
+    ...view.issues,
+    ...view.conflicts,
+    ...savedLogicIssues(view.entries.filter((e) => e.state !== "excluded").map((e) => e.row)),
+  ];
 }
 type Collection = ReturnType<typeof collect>;
 export function counts(c: Collection) {

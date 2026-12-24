@@ -340,7 +340,9 @@ Answer in live chat or use `/goal resume` followed by your answer after a pause.
 
 Run `node scripts/benchmark-closure.mjs` to measure local rule collection without any model calls.
 
-This uses the existing model review. Local checks catch common mismatches in numbers, units, English comparisons and simple alternatives. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
+Before work starts, Relay compares formal rules with the quoted source even when both readings agree. Local checks look for reversed event order, changes between “every” and “at least one”, negation, swapped conditions and outcomes, added reverse obligations, and changes to numbers, units or alternatives. For example, “shipment after payment” agrees with “payment before shipment”. A contradiction triggers one read-only recheck. If it persists, approval stays blocked. Use `/goal review` to see the issue.
+
+These checks recognize common English phrasing. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
 
 Use `/goal review` at the approval prompt or after a goal pauses or finishes. Each numbered item shows its role, any conditions or exceptions, and connections to other items. Preferences, definitions, examples and background information are separate from obligations. For example, “limits R001” means this rule restricts what the first item allows.
 

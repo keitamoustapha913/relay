@@ -379,3 +379,163 @@ test("an empty list and an unknown trigger never supply a mandatory nested condi
   assert.equal(checkCase(g, { online: true, ...inventory({ mfa: true }) }), "unknown");
   assert.match(observationGuide(g), /whether admin applies/);
 });
+
+const payment = "Payment must occur before shipment.";
+const every = "Every administrative endpoint requires MFA.";
+const activeRule = "If the account is active, then access must be granted.";
+const trigger: Expression = ["gt", "size", "10", "MB"];
+const background: Expression = ["fact", "background"];
+const active: Expression = ["fact", "active"];
+const granted: Expression = ["fact", "granted"];
+const pairOfRules: Expression = ["all_of", ["implies", active, granted], ["implies", granted, active]];
+const reversals: [string, Expression][] = [
+  [payment, ["after", "payment", "shipment"]],
+  [payment, ["before", "shipment", "payment"]],
+  ["Before shipment, payment must occur.", ["before", "shipment", "payment"]],
+  [every, ["exists", "endpoints", ["fact", "mfa"]]],
+  ["At least one endpoint requires MFA.", ["forall", "endpoints", ["fact", "mfa"]]],
+  ["Exports exceeding 10 MB must run in the background.", ["implies", trigger, ["not", background]]],
+  ["Exports exceeding 10 MB must not run in the background.", ["implies", trigger, background]],
+  [quote, ["implies", ["not", trigger], background]],
+  [quote, ["implies", background, trigger]],
+  [activeRule, ["implies", ["not", active], granted]],
+  [activeRule, ["implies", granted, active]],
+  [activeRule, pairOfRules],
+  [activeRule, ["implies", ["fact", "inactive"], granted]],
+  ["Unless active, access must be granted.", ["implies", active, granted]],
+  [every, ["exists", "admin_endpoints", ["fact", "mfa"]]],
+  ["Exports exceeding 10 MB must run in the background.", ["implies", ["lte", "size", "10", "MB"], background]],
+  ["Use a password and a passkey.", ["any_of", ["fact", "password"], ["fact", "passkey"]]],
+  ["Use a password or a passkey.", ["all_of", ["fact", "password"], ["fact", "passkey"]]],
+];
+function proposal(text: string, expr: Expression) {
+  return { ...rule, text, quote: text, logic: JSON.stringify(expr) };
+}
+function sourceGoal(text: string) {
+  const g: Goal = { objective: text, step: 0, references: [], status: "paused" };
+  preserve(g);
+  return g;
+}
+test("source reversals require reconsideration before approval, even with agreeing readings", () => {
+  for (const [text, expr] of reversals) {
+    const g = sourceGoal(text);
+    const item = proposal(text, expr);
+    const reading = { first: [item], second: [item], reason: "independent", ms: 1, unmatched: 0 };
+    applyReview(
+      g,
+      [item],
+      {
+        ...review,
+        decisions: [
+          {
+            inputs: ["A1", "B1"],
+            targets: [1],
+            outcome: "keep",
+            source: "",
+            quote: "",
+            reason: "Both readings agree.",
+          },
+        ],
+      },
+      reading,
+    );
+    assert.equal(g.specification!.review!.readiness!.state, "retry", JSON.stringify(expr));
+    assert.equal(g.specification!.requirements![0].meaning!.logic, undefined);
+    assert.match(reviewRequest(g, "review")!, /Still to verify/);
+    g.autonomous = { revisions: [], plan: { understanding: text, steps: ["Build"], needs: [] } };
+    assert.throws(() => approve(g), /not ready/);
+    recordVerification(g, [
+      {
+        id: "VER-0001",
+        version: 1,
+        method: "Inspected the result",
+        artifact: "report",
+        observed: "The action completed successfully",
+        result: "passed",
+        implementation: "implemented",
+        limitation: "",
+      },
+    ]);
+    g.status = "done";
+    checkCompletion(g);
+    assert.equal(g.status, "blocked");
+  }
+});
+
+test("equivalent order, quantifiers, exceptions, negative results and explicit two-way rules still work", () => {
+  const valid: [string, Expression][] = [
+    [payment, ["before", "payment", "shipment"]],
+    [payment, ["after", "shipment", "payment"]],
+    ["Before shipment, payment must occur.", ["before", "payment", "shipment"]],
+    [every, ["forall", "endpoints", ["fact", "mfa"]]],
+    [every, ["not", ["exists", "endpoints", ["not", ["fact", "mfa"]]]]],
+    ["At least one endpoint requires MFA.", ["exists", "endpoints", ["fact", "mfa"]]],
+    [activeRule, ["implies", active, granted]],
+    ["When inactive, access must be granted.", ["implies", ["fact", "inactive"], granted]],
+    ["Unless active, access must be granted.", ["implies", ["not", active], granted]],
+    ["Access must be granted if the account is active.", ["implies", active, granted]],
+    ["If the account is not active, access must not be granted.", ["implies", ["not", active], ["not", granted]]],
+    ["Access is granted if and only if the account is active.", pairOfRules],
+    ["Exports exceeding 10 MB must not run in the background.", ["implies", trigger, ["not", background]]],
+    ["Use a password or a passkey.", ["any_of", ["fact", "password"], ["fact", "passkey"]]],
+  ];
+  for (const [text, expr] of valid) assert.deepEqual(parseLogic(JSON.stringify(expr), text), expr, text);
+});
+
+test("one read-only retry replaces a reversed proposal or keeps it blocked", async () => {
+  const { finalReview } = await import("../src/goals/coverage.ts");
+  for (const correct of [true, false]) {
+    const g = sourceGoal(payment);
+    let attempts = 0;
+    await finalReview(
+      g,
+      undefined,
+      undefined,
+      async (extra) => {
+        attempts++;
+        if (attempts === 2) {
+          assert.match(extra, /event order is reversed/);
+          assert.match(extra, /payment after shipment/);
+        }
+        const op = correct && attempts === 2 ? "before" : "after";
+        return {
+          requirements: [proposal(payment, [op, "payment", "shipment"])],
+          review: { ...review, resolved: ["Checked the order."] },
+        };
+      },
+      () => {},
+    );
+    assert.equal(attempts, 2);
+    assert.equal(g.specification!.review!.readiness!.state, correct ? "ready" : "retry");
+    if (correct) {
+      assert.equal(checkCase(g, { shipment: 1000, payment: 2000 }), "failed");
+      assert.equal(checkCase(g, { shipment: 2000, payment: 1000 }), "passed");
+    }
+  }
+});
+
+test("the three reported violations fail under the corrected interpretations", () => {
+  for (const [text, expr, facts] of [
+    [payment, ["before", "payment", "shipment"], { payment: 2000, shipment: 1000 }],
+    [every, ["forall", "endpoints", ["fact", "mfa"]], inventory({ mfa: true }, { mfa: false })],
+    [quote, ["implies", trigger, background], { size: { value: "11", unit: "MB" }, background: false }],
+  ] as [string, Expression, unknown][]) {
+    const g = sourceGoal(text);
+    applyReview(g, [proposal(text, expr)], review);
+    assert.equal(checkCase(g, facts), "failed");
+    assert.notEqual(g.status, "done");
+  }
+});
+
+test("older reversed rules cannot keep a saved goal complete", () => {
+  const g = sourceGoal(payment);
+  applyReview(g, [proposal(payment, ["before", "payment", "shipment"])], review);
+  g.specification!.requirements![0].meaning!.logic = ["after", "payment", "shipment"];
+  observe(g, [{ ...sample, facts: '{"shipment":1000,"payment":2000}' }]);
+  g.status = "done";
+  saveGoal("reversed", g);
+  const old = loadGoal("reversed")!;
+  inspectSaved(old);
+  assert.equal(old.status, "paused");
+  assert.match(reviewRequest(old, "review")!, /event order is reversed/);
+});

@@ -1,4 +1,5 @@
-import { checkedGroups, type Group } from "./rules.ts";
+import { sourceMismatch } from "./source-logic.ts";
+import { GroupConflict, checkedGroups, type Group } from "./rules.ts";
 
 export type Truth = true | false | "unknown";
 const unknown = "unknown";
@@ -32,7 +33,7 @@ export type Expression =
 
 export const logicGuide = `For each precisely expressible part, even in an optional feature, put its satisfaction rule in logic as a JSON array encoded in a string. Use "" when there is no precise part. Omit subjective aspects and unclear rules from logic. Preserve original text and conditions. No guessed facts. Use short descriptive field names. Syntax:
 ["fact","active"] is a boolean observation. Nest expressions using ["all_of",expr,expr,...], any_of, exactly_one_of, ["not",expr], ["implies",trigger,outcome] (one way only). Include exceptions in the trigger. Prohibitions require negation of the forbidden case. For decimal comparisons use ["gt","size","10","MB"] or gte,lt,lte,eq with exact digits and unit ("" for unitless). Example: ["implies",["gt","size","10","MB"],["fact","background"]].
-For collections use ["forall","endpoints",["fact","authenticated"]] or exists. For strict event order use ["before","paid","shipped"] or after. ["within","created","expired","15","minutes"] is inclusive elapsed time. ["until","locked","verified"] requires continuous truth from the start up to but excluding the event. Preserve nested alternatives and the original direction. Never convert optional scope into obligations. Use only what the item's exact quotation supports.`;
+For collections use ["forall","endpoints",["fact","authenticated"]] or exists. For strict event order use ["before","paid","shipped"] or after. ["within","created","expired","15","minutes"] is inclusive elapsed time. ["until","locked","verified"] requires continuous truth from the start up to but excluding the event. Read each expression back in plain language against the original quote. Preserve event order, every versus at least one, negation, nested alternatives and the original direction. Never add the converse of a one-way rule. Never convert optional scope into obligations. Use only what the item's exact quotation supports.`;
 
 const decimal = (x: unknown): x is string =>
   typeof x === "string" && x.length <= 100 && /^-?\d+(?:\.\d+)?$/.test(x);
@@ -40,6 +41,8 @@ const text = (x: unknown): x is string =>
   typeof x === "string" && !!x.trim() && x.length <= 160 && !/[\x00-\x1f]/.test(x);
 const record = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const time = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+
+export class SourceConflict extends Error {}
 
 // Expressions are data, never code. Bound both nesting and total work.
 export function parseLogic(raw: string, quote: string, groups: Group[] = []): Expression {
@@ -63,7 +66,7 @@ export function parseLogic(raw: string, quote: string, groups: Group[] = []): Ex
             g.terms.every((t) => t.operator === "is" && words.includes(t.value.toLowerCase())) &&
             g.join !== join
           )
-            return false;
+            throw new SourceConflict("The rule changes how the listed choices combine.");
         checkedGroups(
           [
             {
@@ -119,7 +122,16 @@ export function parseLogic(raw: string, quote: string, groups: Group[] = []): Ex
         return false;
     }
   }
-  if (!visit(root, 0)) throw new Error("Unsupported or inconsistent rule.");
+  let valid: boolean;
+  try {
+    valid = visit(root, 0);
+  } catch (error) {
+    if (!(error instanceof GroupConflict)) throw error;
+    throw new SourceConflict(error.reason);
+  }
+  if (!valid) throw new Error("Unsupported or inconsistent rule.");
+  const issue = sourceMismatch(quote, root);
+  if (issue) throw new SourceConflict(issue + " Relay read this as “" + describeExpression(root) + "”.");
   return root;
 }
 

@@ -4,7 +4,7 @@ import { investigate, conflictGuide, disputeLines } from "./conflicts.ts";
 import { scopeGuide, readScope, assignScopes } from "./scope.ts";
 import { checkRelationships, relationshipGuide, prepare, connect, names } from "./relationships.ts";
 import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
-import { parseLogic, logicGuide, type Expression } from "./logic.ts";
+import { SourceConflict, parseLogic, logicGuide, type Expression } from "./logic.ts";
 import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
 import { register, identityGuide } from "./registry.ts";
 import { assess, validationGuide, needsRecheck } from "./readiness.ts";
@@ -83,6 +83,7 @@ export function applyReview(
   )
     throw new Error("The meaning review is incomplete. Use /goal resume to retry.");
   const limitations = [...review.limitations];
+  const mismatches: string[] = [];
   const meanings: Meaning[] = requirements.map((r, i) => {
     if (
       !kinds.includes(r?.kind) ||
@@ -116,7 +117,8 @@ export function applyReview(
     ) {
       try {
         logic = parseLogic(r.logic, r.quote, groups);
-      } catch {
+      } catch (error) {
+        if (error instanceof SourceConflict) mismatches.push("Recheck “" + r.quote + "”. " + error.message);
         limitations.push("Kept the original wording because the local rule could not be validated for " + r.text);
       }
     }
@@ -156,7 +158,7 @@ export function applyReview(
       for (const d of excluded) if (d.outcome === "ask" && !questions.includes(d.reason)) questions.push(d.reason);
     }
   }
-  next.review = { ...review, questions, limitations, recheck: [...(review.recheck ?? [])] };
+  next.review = { ...review, questions, limitations, recheck: [...(review.recheck ?? []), ...mismatches] };
   next.requirements!.forEach((row, i) => classify(row, requirements[i].parts, next.review!));
   if (scoped) assignScopes(next.requirements!, next.review);
   if (drafts) checkPreservation(next.requirements!, next.review, drafts);
