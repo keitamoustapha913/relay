@@ -372,7 +372,19 @@ If every administrative endpoint needs a second sign-in check, a new settings en
 
 Relay marks these connections as “Found during work” and follows the same definitions, exceptions and prerequisites as the original rules. For example, an administrative export brings the sign-in rule and its definition into the reporting service’s instructions, even after resuming. Changing that definition flags the service for another check. Discoveries stay separate from the approved requirements.
 
-Use `/goal review` for the list and `/goal review R001` for the supporting details. This relies on what the builder reports. Relay does not independently scan the entire project or authorize new work.
+Use `/goal review` for the list and `/goal review R001` for the supporting details. The approved plan and permissions stay the same.
+
+### Independent checks with Luna
+
+During a reviewed goal, Relay records the starting state of the project and compares it with later changes. It also collects short text results from completed commands and tools. These can provide evidence for work such as research, document editing and system configuration. In Adaptive mode, Relay inspects the combined project after the workers publish their changes.
+
+Relay batches small changes until the final review. Three changed files, a change of 2,000 characters, a file missing from the builder’s feature reports when category rules apply, or changed requirements can trigger an earlier check. Unchanged evidence needs no new request, including after a restart.
+
+Luna receives the reviewed rules and selected excerpts in a fresh read-only session with web search and network access disabled. Relay uses low reasoning effort. The initial request leaves out the builder’s report. Relay compares the results locally and asks Luna at most once more per batch to resolve disagreements. A finding must quote the evidence and point to an existing requirement. A new match gets the same checks as a builder report. Confirmed violations reopen verification. Unresolved significant differences prevent completion. If a request fails, Relay records the problem and waits for a resume before trying again. There is no automatic switch to another model.
+
+Use `/goal review` to see Luna’s usage, findings and limits. Relay scans the project folder only, skips hidden, linked, binary and commonly sensitive files, and respects Git ignore rules for untracked files. It checks up to 1,500 text files and 16 MiB per scan, with a 256 KiB limit per file. Each batch sends up to 18,000 characters of evidence across 40 excerpts. Filtering cannot guarantee removal of every secret. Keep private data outside the working folder and command output.
+
+The goal saves file fingerprints, review results and short supporting quotes. Unsent command output is temporary. Work outside the project, results visible only in an external service and files beyond the limits can be missed. A lack of independent evidence is shown as a limitation, never as proof that a requirement passed.
 
 ### Checking that features still work together
 

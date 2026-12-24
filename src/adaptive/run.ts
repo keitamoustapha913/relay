@@ -68,6 +68,7 @@ type Context = {
   messages: Messages;
   save: () => void;
   previousTokens: number;
+  inspectChanges?:(observations:import("../goals/evidence.ts").Evidence[], final:boolean)=>Promise<void>;
   beforeWork?:()=>Promise<boolean>;
 };
 
@@ -93,14 +94,15 @@ export async function execute(goal: Goal, ctx: Context) {
     );
   state.actions ??= evidence.map(() => "");
   goal.status = "continue";
-  function finish() {
+  async function finish() {
+    await ctx.inspectChanges?.([],true);
     goal.status="done";
     checkCompletion(goal);
     save();
   }
   while (!signal.aborted) {
     if(evidence.every(Boolean)&&!state.execution?.finding&&!messages.pending.length){
-      finish();
+      await finish();
       if(goal.status!=="continue"||evidence.every(Boolean))return;
     }
     const priorPlannerTokens=stats.plannerTokens;
@@ -152,9 +154,9 @@ export async function execute(goal: Goal, ctx: Context) {
             messages.roles = {
               Planner: stats.plannerTokens + (solo ? delta : 0),
               Builder: stats.builderTokens + (solo ? 0 : delta),
-              Other: 0,
+              Other: goal.specification?.inspection?.tokens ?? 0,
             };
-            messages.tokens = messages.roles.Planner + messages.roles.Builder;
+            messages.tokens = messages.roles.Planner + messages.roles.Builder + messages.roles.Other;
           },
         };
         workers.push(child);
@@ -221,7 +223,7 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, assigned, discoveries:response.discoveries, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, assigned, observed:turn.observations, discoveries:response.discoveries, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -264,6 +266,7 @@ export async function execute(goal: Goal, ctx: Context) {
         return (output.observations??[]).filter((o:{id:string})=>!allowed||allowed.has(o.id));
       }));
       for(const output of outputs)recordDiscoveries(goal,output.discoveries,isolated?output.assigned:undefined);
+      await ctx.inspectChanges?.(outputs.flatMap(output=>output.observed),false);
       capture(goal,outputs.flatMap(output=>output.trackedFiles??[]));
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {

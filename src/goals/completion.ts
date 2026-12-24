@@ -15,6 +15,13 @@ export function completion(goal: Goal) {
     run = state?.execution;
   const checks = assessment(spec);
   const reasons = new Set<string>();
+  if (spec.inspection?.pending) reasons.add(spec.inspection.pending);
+  for (const issue of spec.inspection?.issues ?? []) {
+    // Let the usual focused recovery run once. A repeated assertion of
+    // success alone cannot clear contradictory independent evidence.
+    if (issue.violation && checks.gaps.some((i) => i.check.requirement === issue.violation)) continue;
+    reasons.add("Independent review · " + issue.artifact + " · " + issue.reason);
+  }
   if (run?.change) reasons.add(run.change);
   if (run?.finding) reasons.add(run.finding.problem);
   if (run?.hold) reasons.add(run.hold.question);

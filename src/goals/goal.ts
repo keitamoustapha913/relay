@@ -1,3 +1,4 @@
+import {inspectionLines} from "./inspection.ts";
 import {completionLine} from "./completion.ts";
 import {regressionLines} from "./regression.ts";
 import {assessment,counts,saveStates} from "./verification.ts";
@@ -57,6 +58,7 @@ export function showGoal(goal: Goal) {
   terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
   if(goal.specification?.verification)terminalOutput.log(counts(assessment(goal.specification)));
   if(goal.specification?.verification && goal.status!=="continue")terminalOutput.log(completionLine(goal));
+  if(goal.status!=="continue")for(const line of inspectionLines(goal.specification))terminalOutput.log(line);
   if(goal.specification?.regression)for(const line of regressionLines(goal.specification).slice(0,2))terminalOutput.log(line);
   for(const line of report)terminalOutput.log(line);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
@@ -72,7 +74,7 @@ export function showGoal(goal: Goal) {
     const partial=goal.autonomous.partial;
     if(partial)terminalOutput.log("Limited approval · Original steps "+partial.numbers.join(", ")+" only. "+(partial.original.steps.length-partial.numbers.length)+" on hold. Use /goal review for details.");
   }
-  if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule));
+  if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule,goal.specification?.inspection?.tokens));
   if (!goal.note) return;
   const labels = { current: "Progress", verified: "What worked", decisions: "What we learned", remaining: "Still left", next: "Next" };
   for (const key of fields) if (goal.note[key]) terminalOutput.log(labels[key] + ":", goal.note[key]);

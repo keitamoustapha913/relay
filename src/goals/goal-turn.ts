@@ -1,3 +1,4 @@
+import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
 import { checkpointSchema, type ChatLine } from "./goal.ts";
@@ -38,6 +39,7 @@ export async function goalTurn(
   outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(),
 ) {
   let response = "";
+  const observations: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
   let request = 10;
@@ -106,6 +108,10 @@ export async function goalTurn(
           const item = params.item;
           const complete = method === "item/completed";
           if (complete && item.type === "agentMessage") response = item.text;
+          if (complete && observations.length < 8) {
+            const observed = toolEvidence(item);
+            if (observed) observations.push(observed);
+          }
           const types: Record<string, string> = {
             agentMessage: "agent_message", commandExecution: "command_execution",
             fileChange: "file_change", webSearch: "web_search", mcpToolCall: "mcp_tool_call", dynamicToolCall: "tool_call",
@@ -118,7 +124,7 @@ export async function goalTurn(
         } else if (method === "turn/completed") {
           if (params.turn.status !== "completed") throw new Error(params.turn.error?.message ?? "Step interrupted.");
           messages.send = undefined;
-          return { response, included, unsent: [...waiting.values()] };
+          return { response, included, observations, unsent: [...waiting.values()] };
         }
       }
     }

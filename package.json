@@ -15,7 +15,7 @@
   "engines": {
     "node": ">=24"
   },
-  "version": "0.4.0-dev.36",
+  "version": "0.4.0-dev.37",
   "devDependencies": {
     "@types/markdown-it": "14.2.0"
   }

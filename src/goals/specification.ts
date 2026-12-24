@@ -1,5 +1,6 @@
 import { surroundingStrength, type Strength } from "./source-authority.ts";
 import type { Discovery } from "./discovery.ts";
+import {inspectionLines,type Inspection} from "./inspection.ts";
 import {inspectSaved,completionLine} from "./completion.ts";
 import {regressionLines,type Regression} from "./regression.ts";
 import { verificationLines,type Verification } from "./verification.ts";
@@ -49,6 +50,7 @@ export type Specification = {
   regression?:Regression;
   verification?:Verification;
   discoveries?: Discovery[];
+  inspection?: Inspection;
   changes?: ChangeRecord[];
   earlierChecks?: Observation[];
   registry?: Registry;
@@ -395,7 +397,7 @@ export function requirementList(goal: Goal, details = false) {
     );
   lines.push(...policyLines(spec, details), ...disputeLines(spec));
   if(details && spec.verification)lines.push(completionLine(goal));
-  if (details) lines.push(...verificationLines(spec),...regressionLines(spec),...changeLines(goal), ...runtimeLines(goal));
+  if (details) lines.push(...inspectionLines(spec),...verificationLines(spec),...regressionLines(spec),...changeLines(goal), ...runtimeLines(goal));
   if (details && goal.autonomous?.partial) {
     const { original, numbers } = goal.autonomous.partial;
     lines.push("Limited approval · Original plan");

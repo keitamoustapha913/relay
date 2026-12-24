@@ -14,6 +14,8 @@ import { independentReading, type Reader } from "./goals/independent.ts";
 import {finalReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
+import { independentInspection, lunaReader } from "./goals/inspection.ts";
+import type { Evidence } from "./goals/evidence.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { describeWork, type Work } from "./runtime/checkpoint.ts";
@@ -668,15 +670,37 @@ relay --version        Show the installed version`);
           return;
         }
       }
+      const inspection=independentInspection();
+      inspection.start(goal);
+      if(thread.id && goal.specification?.inspection)saveRun(thread.id);
+      let luna:string|undefined;
+      const inspectChanges=async(observations:Evidence[],final:boolean)=>{
+        if(!thread.id||!goal.specification?.inspection)return;
+        const read=lunaReader(opts=>openThread(opts),home,thread.id,()=>{
+          messages.notice="Luna is checking what changed against your requirements.";
+          messages.refresh?.();
+          luna??=listModels().find(m=>m.slug.includes("luna"))?.slug;
+          if(!luna)throw Error("Luna unavailable");
+          return luna;
+        });
+        const state=goal.specification.inspection, before=state.calls, tokens=state.tokens;
+        await inspection.review(goal,observations,final,read,controller.signal);
+        if(state.calls!==before){
+          if(messages.roles)messages.roles.Other+=state.tokens-tokens;
+          messages.tokens=(messages.tokens??0)+state.tokens-tokens;
+          messages.notice=state.pending??"Luna checked the changes. See /goal review for details.";
+          messages.refresh?.();
+        }
+      };
       if (goal.adaptive) {
         const stats=goal.adaptive;
         const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
         messages.status=status(describe(choice));
-        messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:0};
-        messages.tokens=stats.plannerTokens+stats.builderTokens;
+        messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:goal.specification?.inspection?.tokens??0};
+        messages.tokens=stats.plannerTokens+stats.builderTokens+messages.roles.Other;
         const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
-          await execute(goal,{beforeWork,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
+          await execute(goal,{beforeWork,inspectChanges,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
             started(id) {
               thread=openThread(options,id,folder);
               remember();
@@ -823,6 +847,7 @@ relay --version        Show the installed version`);
               if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");
             }
           }
+          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done");
           checkCompletion(goal);
           conversation.goal = goal;
           feed.checkpoint(goal, planning);
