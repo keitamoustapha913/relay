@@ -372,3 +372,155 @@ test("the saved outline and exact passage survive a moved original, restart and 
   writeFileSync(join(dirname(sourcePath(spec, spec.files[0])), "structure.json"), "{}");
   assert.throws(() => showStructure(resumed), /outline has changed/);
 });
+
+const { ruleReport, checkedGroups, boundary } = await import("../src/goals/rules.ts");
+const sizeTerm = { field: "file size", operator: ">", value: "10", unit: "MB" } as const;
+const trigger = { role: "when" as const, join: "all" as const, quote: "exceeding 10 MB", terms: [sizeTerm] };
+const category = (field: string, value: string) => ({ field, value, operator: "is" as const, unit: "" });
+
+test("strict and inclusive boundaries, units and exceptions survive a restart and handoff", () => {
+  const g = goal();
+  g.objective = rule.quote;
+  preserve(g);
+  applyReview(
+    g,
+    [
+      {
+        ...rule,
+        groups: [
+          trigger,
+          { role: "unless", join: "all", quote: "previews", terms: [category("mode", "preview")] },
+        ],
+      },
+    ],
+    review,
+  );
+  saveGoal("structured", g);
+  const restored = loadGoal("structured")!;
+  const report = ruleReport(restored.specification!, "r001");
+  assert.match(report, /below no · exactly no · above yes/);
+  assert.match(report, /Except when · mode is preview/);
+  assert.match(JSON.stringify(handoff(restored)), /file size above 10 MB/);
+  assert.doesNotMatch(JSON.stringify(handoff(restored)), /below no/);
+  for (const [operator, outcome] of [
+    ["<", "yes no no"],
+    ["<=", "yes yes no"],
+    ["=", "no yes no"],
+    ["!=", "yes no yes"],
+    [">=", "no yes yes"],
+  ] as const) {
+    const term = { ...sizeTerm, operator, value: "10.5" };
+    const quote = operator + " 10.5 MB";
+    checkedGroups([{ ...trigger, quote, terms: [term] }], quote, "R001");
+    assert.equal(
+      boundary(term)
+        ?.match(/yes|no/g)
+        ?.join(" "),
+      outcome,
+    );
+  }
+});
+
+test("changed comparisons, quantities, units and ungrounded excerpts cannot replace the last review", () => {
+  const g = goal();
+  g.objective = rule.quote;
+  preserve(g);
+  applyReview(g, [{ ...rule, groups: [trigger] }], review);
+  const before = JSON.stringify(g.specification);
+  for (const patch of [{ operator: ">=" }, { value: "11" }, { unit: "Mb" }, { unit: "" }, { unit: "M" }]) {
+    assert.throws(
+      () => applyReview(g, [{ ...rule, groups: [{ ...trigger, terms: [{ ...sizeTerm, ...patch }] }] }], review),
+      /quantity/,
+    );
+  }
+  assert.throws(
+    () =>
+      checkedGroups(
+        [{ ...trigger, quote: "1", terms: [{ ...sizeTerm, value: "1", unit: "" }] }],
+        rule.quote,
+        "R001",
+      ),
+    /quantity/,
+  );
+  assert.throws(() => checkedGroups([{ ...trigger, quote: "invented" }], rule.quote, "R001"), /excerpt/);
+  assert.throws(() => applyReview(g, [{ ...rule, groups: null }], review), /structured rules/);
+  assert.equal(JSON.stringify(g.specification), before);
+});
+
+test("simple alternatives preserve inclusive, exclusive and joint choices", () => {
+  const choices = {
+    role: "outcome" as const,
+    join: "any" as const,
+    quote: "CSV or JSON",
+    terms: ["CSV", "JSON"].map((v) => category("format", v)),
+  };
+  const quote = "Users must authenticate using a password or a passkey.";
+  assert.throws(
+    () =>
+      checkedGroups(
+        [{ ...choices, quote, join: "all", terms: ["password", "passkey"].map((v) => category("method", v)) }],
+        quote,
+        "R001",
+      ),
+    /alternatives/,
+  );
+  assert.throws(() => checkedGroups([choices], "CSV or JSON but not both", "R001"), /exactly one/);
+  checkedGroups([choices], choices.quote, "R001");
+  assert.throws(() => checkedGroups([{ ...choices, join: "all" }], choices.quote, "R001"), /alternatives/);
+  assert.throws(() => checkedGroups([{ ...choices, join: "exactly one" }], choices.quote, "R001"), /explicitly/);
+  checkedGroups([{ ...choices, join: "exactly one" }], "CSV or JSON but not both", "R001");
+  assert.throws(
+    () => checkedGroups([{ ...choices, quote: "CSV and JSON" }], "CSV and JSON", "R001"),
+    /requires both/,
+  );
+});
+
+test("combined rules keep direct restrictions, scope, source IDs and preferences across sources", () => {
+  const file = join(home, "admin.md");
+  const access = "Administrative endpoints require extra verification.";
+  writeFileSync(file, access);
+  const g = goal([file]);
+  const feature = "Administrators can export user records.";
+  const privacy = "Exports must hide personal information.";
+  const preference = "Prefer CSV.";
+  g.objective = [feature, privacy, preference].join("\n");
+  preserve(g);
+  const row = (text: string) => ({
+    text,
+    quote: text,
+    source: "P",
+    kind: "required",
+    groups: [],
+    links: [],
+    condition: "",
+    exception: "",
+  });
+  const link = { target: 2, relation: "requires", scope: "only for administrative endpoints" };
+  const items = [
+    { ...row(feature), links: [link, link] },
+    { ...row(access), source: "F1" },
+    { ...row(privacy), links: [{ target: 1, relation: "limits" }] },
+    {
+      ...row(preference),
+      kind: "preference",
+      links: [
+        { target: 1, relation: "limits" },
+        { target: 2, relation: "relates" },
+      ],
+    },
+  ];
+  applyReview(g, items, review);
+  const result = ruleReport(g.specification!, "R003");
+  assert.match(result, /Together for R001/);
+  assert.match(result, /R002 · Prerequisite \(only for administrative endpoints\).*\[F1\]/);
+  assert.equal(result.match(/Prerequisite/g)?.length, 1);
+  assert.match(result, /R003 · Restriction · Exports/);
+  assert.match(result, /R004 · preference/);
+  assert.doesNotMatch(result, /Together for R002/);
+  assert.match(JSON.stringify(handoff(g)), /Together for R001/);
+  assert.throws(
+    () => applyReview(g, [{ ...items[0], links: [{ ...link, scope: 3 }] }, items[1]], review),
+    /relationship/,
+  );
+  assert.match(ruleReport(g.specification!, "R999"), /Unknown/);
+});

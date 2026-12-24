@@ -1,3 +1,4 @@
+import { boundary, combinedText, describeGroup } from "./rules.ts";
 import { structure, locator, describeCitation, outline, type Citation, type Structure } from "./structure.ts";
 import { describeMeaning, describeReview, revisions, type Review, type Meaning } from "./meaning.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -274,11 +275,20 @@ export function requirementList(goal: Goal, details = false) {
         "]",
     );
     if (r.meaning) lines.push(describeMeaning(r.meaning));
+    for (const group of r.meaning?.groups ?? []) {
+      lines.push("  " + describeGroup(group, r.meaning?.kind));
+      if (details)
+        for (const term of group.terms) {
+          const note = boundary(term);
+          if (note) lines.push("    " + note);
+        }
+    }
     if (details && r.match === "exact") {
       if (r.citation) lines.push("  " + describeCitation(r.source, r.citation));
       lines.push("  “" + r.quote + "”");
     }
   }
+  if (spec.requirements?.some((r) => r.meaning?.groups)) lines.push(...combinedText(spec.requirements, details));
   if (spec.review) lines.push(describeReview(spec.review, details));
   if (spec.unmatched)
     lines.push(

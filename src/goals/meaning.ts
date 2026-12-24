@@ -1,3 +1,4 @@
+import { joins, operators, roles, type Group } from "./rules.ts";
 import type { Goal } from "./goal.ts";
 export const kinds = [
   "required",
@@ -16,7 +17,8 @@ export type Meaning = {
   kind: (typeof kinds)[number];
   condition: string;
   exception: string;
-  links: { relation: (typeof links)[number]; target: number }[];
+  links: { relation: (typeof links)[number]; target: number; scope?: string }[];
+  groups?: Group[];
 };
 export type Review = {
   allowed: string;
@@ -55,7 +57,19 @@ export const reviewFields = {
       kind: { type: "string", enum: kinds },
       condition: string,
       exception: string,
-      links: list(object({ relation: { type: "string", enum: links }, target: { type: "integer" } })),
+      links: list(
+        object({ relation: { type: "string", enum: links }, target: { type: "integer" }, scope: string }),
+      ),
+      groups: list(
+        object({
+          role: { type: "string", enum: roles },
+          join: { type: "string", enum: joins },
+          quote: string,
+          terms: list(
+            object({ field: string, operator: { type: "string", enum: operators }, value: string, unit: string }),
+          ),
+        }),
+      ),
     }),
   ),
   review: object({
@@ -85,7 +99,13 @@ export function describeMeaning(m: Meaning) {
     "  " + m.kind,
     m.condition && "when " + m.condition,
     m.exception && "except " + m.exception,
-    ...m.links.map((l) => relationNames[l.relation] + " R" + String(l.target).padStart(3, "0")),
+    ...m.links.map(
+      (l) =>
+        relationNames[l.relation] +
+        " R" +
+        String(l.target).padStart(3, "0") +
+        (l.scope ? " (" + l.scope + ")" : ""),
+    ),
   ]
     .filter(Boolean)
     .join(" · ");

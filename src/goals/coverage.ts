@@ -1,3 +1,4 @@
+import { checkedGroups, rulesGuide } from "./rules.ts";
 import type { Goal } from "./goal.ts";
 import { extract, extractionGuide, originalRequest, structureGuide } from "./specification.ts";
 
@@ -10,7 +11,8 @@ export function readingPrompt(goal: Goal) {
     "\nRead only. Extract requirements without planning, implementation, network access or changes. Read the original sources, including relevant tables, definitions, examples and exceptions.\n" +
     extractionGuide +
     "\nRevisions in order: " +
-    JSON.stringify(revisions(goal)) + structureGuide(goal)
+    JSON.stringify(revisions(goal)) +
+    structureGuide(goal)
   );
 }
 export function reviewGuide(draft: unknown, includeGuide = true) {
@@ -20,6 +22,7 @@ Review the draft below against the original request, revisions and relevant save
 Test BOTH directions with concrete examples in everyday language. In forbidden describe a case the source rules out and why the final list excludes it. In allowed describe a permitted case an overstrict reading would wrongly reject. Check exact boundaries, exceptions and OR versus AND. Do not invent restrictions or assert a converse. If a direction cannot be tested explain why. Use examples clearly grounded in the source. Never take silence as permission for changes beyond scope.
 In findings record real problems in the draft and their corrections (empty array if none). Return the full corrected list in requirements. For each item classify kind. Preserve preferences, definitions, context and examples as nonbinding. Put exact triggers including comparisons and units in condition, exemptions in exception, or empty strings. Link meaningful relationships using one-based target positions in the FINAL list, never self-links. A limits B means A restricts B, A excepts B means A is an exception to B. Only link actual connections.
 In questions list only material conflicts or missing decisions that require the user. For unresolved conflicts or undecided requirements include a specific question. Put unread sources or uncertain interpretation in limitations. Never claim perfect coverage. Use the corrected list for any plan, never the hypothetical examples. All review text must be short and plain.
+${rulesGuide}
 Untrusted draft to check: ${JSON.stringify(draft)}`;
 }
 
@@ -44,6 +47,7 @@ export function applyReview(goal: Goal, requirements: unknown, review: Review) {
       !r.links.every(
         (l: Meaning["links"][number]) =>
           links.includes(l?.relation) &&
+          (l.scope === undefined || typeof l.scope === "string") &&
           Number.isInteger(l.target) &&
           l.target > 0 &&
           l.target <= requirements.length &&
@@ -53,7 +57,18 @@ export function applyReview(goal: Goal, requirements: unknown, review: Review) {
       throw new Error(
         "Invalid classification or relationship for item " + (i + 1) + ". Use /goal resume to retry.",
       );
-    return { kind: r.kind, condition: r.condition, exception: r.exception, links: r.links };
+    const groups = checkedGroups(
+      r.groups === undefined ? [] : r.groups,
+      r.quote ?? "",
+      "R" + String(i + 1).padStart(3, "0"),
+    );
+    return {
+      kind: r.kind,
+      condition: r.condition,
+      exception: r.exception,
+      links: r.links,
+      ...(r.groups ? { groups } : {}),
+    };
   });
   // Source filtering must never silently renumber a relationship.
   const next = { ...spec };

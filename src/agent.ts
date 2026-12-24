@@ -1,3 +1,4 @@
+import { ruleReport } from "./goals/rules.ts";
 import {applyReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, showStructure } from "./goals/specification.ts";
@@ -304,7 +305,7 @@ relay --version        Show the installed version`);
     return true;
   }
 
-  const inspection = /^(?:requirements|review|structure(?:\s+(?:P|[FV]\d+)(?::[A-Z]\d+)?)?)$/i;
+  const inspection = /^(?:requirements|review|rules(?:\s+R\d+)?|structure(?:\s+(?:P|[FV]\d+)(?::[A-Z]\d+)?)?)$/i;
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
     const overview = goal.autonomous?.plan?.overview;
@@ -375,7 +376,7 @@ relay --version        Show the installed version`);
       showPlan(goal);
       conversation.add("Relay",documentText(goal),goal.reportRun);
       const needs = draft.plan.needs;
-      if (goal.specification?.review) terminalOutput.log("/goal review · Show examples and corrections    /goal structure · View source outline");
+      if (goal.specification?.review) terminalOutput.log("/goal review · Examples and corrections    /goal rules · Combined rules    /goal structure · Outline");
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
       const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ";
@@ -741,6 +742,7 @@ relay --version        Show the installed version`);
 
   function goalDetails(saved: Goal | undefined, command: string) {
     if (!saved?.specification) return "No saved requirements for this goal.";
+    if (/^rules(?:\s|$)/i.test(command)) return ruleReport(saved.specification, command.slice(5));
     return /^structure(?:\s|$)/i.test(command) ? showStructure(saved, command.slice(9)) : requirementList(saved, true);
   }
 

@@ -103,6 +103,7 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | --- | --- |
 | `/agent` | Start another agent in the same folder |
 | `/agents` | See agents and their progress |
+| `/goal rules` | See comparisons, exceptions and rules that apply together |
 | `/goal structure` | Browse the saved outline and open a passage by its ID |
 | `/goal requirements`, `/goal review` | Inspect requirements, source quotes, corrections and examples |
 | `/goal adaptive` | Review a plan that chooses how many builders to use |
@@ -146,6 +147,12 @@ Use the IDs shown in your own outline. For example, `F1:R002` means the second t
 Relay saves the request and file outline in `structure.json` beside the originals. It builds revision outlines from the saved revisions. Prompts, Markdown, TXT and RST use Markdown structure rules. Other supported plain-text files and documents above 25,000 lines or 2 million UTF-16 code units get line locations only. Images, PDF, Office, RTF and path-only references have no text outline. Earlier saved goals keep their previous format. The outline records where passages are, without claiming their meaning has been reviewed.
 
 ### Reviewing the meaning of your request
+
+Use `/goal rules` to see conditions and related requirements together, or `/goal rules R003` to focus on one item. Both work during plan approval and after a goal pauses or finishes. For example, “over 10 MB except previews” excludes exactly 10 MB from the trigger. It says nothing about whether smaller files may also run in the background. Each comparison shows what happens below, at and above the limit. Within a group, AND requires every choice, OR allows one or more, and “exactly one” excludes multiple choices.
+
+Relay keeps the original wording and source IDs. If all exports must hide personal details but only administrative endpoints require extra verification, the combined view can show both rules with that condition attached. It combines direct links only. It keeps preferences separate and makes no assumptions about indirect connections.
+
+This uses the existing model review. Local checks catch common mismatches in numbers, units, English comparisons and simple alternatives. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
 
 Use `/goal review` at the approval prompt or after a goal pauses or finishes. Each numbered item shows its role, any conditions or exceptions, and connections to other items. Preferences, definitions, examples and background information are separate from obligations. For example, “limits R001” means this rule restricts what the first item allows.
 
