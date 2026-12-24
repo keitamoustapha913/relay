@@ -1,3 +1,4 @@
+import { levels, methods, type Formalization } from "./formalization.ts";
 import type { Expression } from "./logic.ts";
 import { states, routes, type State, type Choice } from "./authority.ts";
 import { actions, type Change } from "./registry.ts";
@@ -24,6 +25,7 @@ export const problems = ["missing", "invented", "changed", "unclear", "conflict"
 
 export type Meaning = {
   logic?: Expression;
+  formalization?: Formalization;
   state?: State;
   subject?: string;
   action?: string;
@@ -80,6 +82,13 @@ export const reviewFields = {
     object({
       ...requirementField.requirements.items.properties,
       logic: string,
+      parts: list(
+        object({
+          level: { type: "string", enum: levels },
+          quote: string,
+          method: { type: "string", enum: methods },
+        }),
+      ),
       subject: string,
       action: string,
       object: string,

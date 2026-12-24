@@ -1,3 +1,4 @@
+import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
 import { parseLogic, logicGuide, type Expression } from "./logic.ts";
 import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
 import { register, identityGuide } from "./registry.ts";
@@ -45,6 +46,7 @@ ${identityGuide(goal.specification!)}
 ${counterexampleGuide}
 ${rulesGuide}
 ${logicGuide}
+${formalizationGuide}
 ${passageGuide(indexes(goal))}
 ${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
 }
@@ -98,7 +100,7 @@ export function applyReview(
     let logic: Expression | undefined;
     if (
       r.logic &&
-      ["required", "prohibited", "constraint"].includes(r.kind) &&
+      ["required", "prohibited", "constraint", "preference", "optional", "permitted"].includes(r.kind) &&
       ["specified", "entailed"].includes(r.state)
     ) {
       try {
@@ -138,7 +140,9 @@ export function applyReview(
       for (const d of excluded) if (d.outcome === "ask" && !questions.includes(d.reason)) questions.push(d.reason);
     }
   }
-  next.review = { ...review, questions, limitations };
+  next.review = { ...review, questions, limitations, recheck: [...(review.recheck ?? [])] };
+  next.requirements!.forEach((row, i) => classify(row, requirements[i].parts, next.review!));
+  if (drafts) checkPreservation(next.requirements!, next.review, drafts);
   checkPolicy(next.requirements!, next.review);
   if (
     !next.review.questions.length &&

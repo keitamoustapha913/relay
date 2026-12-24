@@ -1,3 +1,4 @@
+import { executable, mixedChecks } from "./formalization.ts";
 import { combine, describeExpression, evaluate, type Result, type Truth } from "./logic.ts";
 import type { Specification, Requirement } from "./specification.ts";
 import type { Goal } from "./goal.ts";
@@ -13,7 +14,7 @@ const observationField = {
     properties: { id: string, revision: { type: "integer" }, sample: string, facts: string, evidence: string },
   },
 };
-const rules = (spec?: Specification) => spec?.requirements?.filter((r) => r.revision && r.meaning?.logic) ?? [];
+const rules = (spec?: Specification) => spec?.requirements?.filter((r) => r.revision && executable(r)) ?? [];
 const label = (t: Truth) => (t === "unknown" ? "Unknown" : t ? "Confirmed" : "Failed");
 const clean = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
 
@@ -128,6 +129,7 @@ export function checks(spec: Specification, id?: string, details = false) {
     (t) => all.filter((r) => r.value === t).length + " " + label(t).toLowerCase(),
   );
   const lines = ["Reported rule checks · " + label(status) + (id ? "" : " (" + counts.join(", ") + ")")];
+  lines.push(...mixedChecks(all.map((r) => r.row)));
   if (all.some((r) => r.gap)) lines.push("Some observations could not be recorded.");
   if (!details) {
     const unresolved = all.filter((r) => r.value === "unknown");

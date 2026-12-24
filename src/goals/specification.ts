@@ -1,3 +1,4 @@
+import { summary, partLines } from "./formalization.ts";
 import { checks, ruleText, type Observation } from "./observations.ts";
 import { policyLines, stateLabel, type Register } from "./authority.ts";
 import { history, type Registry } from "./registry.ts";
@@ -344,7 +345,11 @@ export function requirementList(goal: Goal, details = false) {
       ...(revisions(goal).map((_, i) => "V" + (i + 1) + " · Change " + (i + 1)) ?? []),
     );
   }
-  if (details) lines.push(...checks(spec, undefined, true));
+  if (details) lines.push(...summary(spec.requirements ?? []), ...checks(spec, undefined, true));
+  if (spec.requirements?.some((r) => r.meaning?.formalization))
+    lines.push(
+      "Suggested checks · F1 requires judgment, F2 checks behavior or structure, F3 evaluates rules. Check each applicable part separately. Respect scope and access.",
+    );
   lines.push(...policyLines(spec, details));
   if (details && spec.registry) {
     const closed = spec.registry.entries.filter((e) => e.closed);
@@ -365,6 +370,7 @@ export function requirementList(goal: Goal, details = false) {
         (r.meaning?.state ? " · " + stateLabel(r.meaning) : ""),
     );
     if (r.meaning) lines.push(describeMeaning(r.meaning, spec.requirements));
+    if (r.meaning) lines.push(...partLines(r.meaning, details));
     if (r.meaning?.logic) lines.push("  " + ruleText(r));
     for (const group of r.meaning?.groups ?? []) {
       lines.push("  " + describeGroup(group, r.meaning?.kind));

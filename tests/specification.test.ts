@@ -299,18 +299,19 @@ test("unanswered conflicts prevent approval even if the plan says nothing is nee
   g.objective = "Use CSV. Never use CSV.";
   g.autonomous = { revisions: [], plan: { understanding: "Export", steps: ["Export"], needs: [] } };
   preserve(g);
+  const format = { ...rule, condition: "", exception: "" };
   applyReview(
     g,
     [
-      { ...rule, text: "Use CSV", quote: "Use CSV.", links: [{ relation: "conflicts", target: 2 }] },
-      { ...rule, kind: "prohibited", text: "Never use CSV", quote: "Never use CSV." },
+      { ...format, text: "Use CSV", quote: "Use CSV.", links: [{ relation: "conflicts", target: 2 }] },
+      { ...format, kind: "prohibited", text: "Never use CSV", quote: "Never use CSV." },
     ],
     review,
   );
   assert.throws(() => approve(g), /not ready/);
   assert.match(requirementList(g, true), /Needs your answer/);
   g.autonomous.revisions.push("Use JSON instead.");
-  applyReview(g, [{ ...rule, text: "Use JSON", quote: "Use JSON instead.", source: "V1" }], {
+  applyReview(g, [{ ...format, text: "Use JSON", quote: "Use JSON instead.", source: "V1" }], {
     ...review,
     changes: [
       {

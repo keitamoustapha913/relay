@@ -213,6 +213,22 @@ During the existing final review, Relay compares hypothetical behavior against t
 
 These checks use the model’s judgment about each example. They can miss mistakes and do not run the finished application. Earlier saved reviews and minimal Adaptive edits retain their previous behavior.
 
+### How Relay chooses a check
+
+During the existing review, Relay keeps the wording for each part of a requirement and suggests how to check it. Use `/goal review` for counts and `/goal review R001` for individual suggestions and history.
+
+| Level | Example from one dashboard requirement | Suggested check |
+| --- | --- | --- |
+| F1 · Judgment | Beautiful and intuitive | Inspect appearance and ease of use. |
+| F2 · Structured behavior | A collapsible sidebar | Try expanding and collapsing it. |
+| F3 · Local rule | Exactly 240 px wide when expanded | Compare the measured width with 240 px in the expanded state. |
+
+A requirement can appear at several levels. Each level counts the requirement once. The summary excludes examples and background. The counts describe how the request is represented, not progress or quality. Passing a width check leaves the appearance and behavior to review separately. Optional features remain optional even when their limits are precise.
+
+Relay checks excerpts against the source, looks for common lost quality expectations, and flags unsupported measurements for its existing recheck. For example, “fast” alone does not establish a 100 ms limit. Local checks recognize common English phrasing and units. The model still interprets the meaning, so inspect the suggestions if a distinction matters. Methods guide the work within existing permissions. They do not automatically run extra tests, ask for approval or require a browser.
+
+Current suggestions accompany the goal after compaction and restart. Older approved plans keep their saved format. Changing only a suggested check leaves the requirement revision unchanged.
+
 ### Evaluating reported observations
 
 During the existing review, Relay can turn a binding requirement into a rule it evaluates locally. For example, “If size > 10 MB, then background processing” allows either processing method at exactly 10 MB. Relay preserves the original words. Subjective or unsupported requirements stay in the text review.

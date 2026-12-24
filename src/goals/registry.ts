@@ -1,3 +1,4 @@
+import { partLines, executable } from "./formalization.ts";
 import { describeExpression } from "./logic.ts";
 import { randomUUID } from "node:crypto";
 import type { Requirement, Specification } from "./specification.ts";
@@ -261,11 +262,19 @@ export function register(previous: Specification, next: Specification, changes: 
       (d?.action === "same" && !decisions.includes(d) && key(row) !== key(before.requirement));
     row.revision = v.revision = before.revision + Number(changed);
     if (changed) entries.set(row.id, { ...prior, versions: [...prior.versions, v] });
-    else if (before.assurance !== v.assurance)
+    else if (
+      before.assurance !== v.assurance ||
+      JSON.stringify(before.requirement.meaning?.formalization) !==
+        JSON.stringify(v.requirement.meaning?.formalization)
+    ) {
+      // Updated check suggestions do not change the requirement's identity.
+      const requirement = structuredClone(before.requirement);
+      if (requirement.meaning) requirement.meaning.formalization = v.requirement.meaning?.formalization;
       entries.set(row.id, {
         ...prior,
-        versions: [...prior.versions.slice(0, -1), { ...before, assurance: v.assurance }],
+        versions: [...prior.versions.slice(0, -1), { ...before, requirement, assurance: v.assurance }],
       });
+    }
   });
   next.registry = { entries: [...entries.values()], reviewedChanges: changes.length };
 }
@@ -288,6 +297,8 @@ export function history(spec: Specification, id: string) {
     ...e.versions.flatMap((item) => [
       "Revision " + item.revision + " · " + item.requirement.text + " [" + item.requirement.source + "]",
       "  “" + item.requirement.quote + "” · " + item.reason,
+      ...(item.requirement.meaning ? partLines(item.requirement.meaning, true) : []),
+      ...(item.requirement.meaning?.formalization?.notes ?? []).map((n) => "  Note · " + n),
       ...(item.requirement.meaning?.logic
         ? ["  Rule · " + describeExpression(item.requirement.meaning.logic)]
         : []),
@@ -304,7 +315,7 @@ export function history(spec: Specification, id: string) {
         ]
       : [
           "Authority · " + v.authority + " · Interpretation · " + v.assurance,
-          meaning?.logic
+          executable(v.requirement)
             ? "Verification · See reported rule checks below"
             : "Implementation · Not tracked per requirement yet · Verification · No evidence recorded",
         ]),
