@@ -5,7 +5,7 @@ import { current } from "./conflicts.ts";
 import { mandatoryIssues } from "./governing.ts";
 import { reviewBlocked } from "./readiness.ts";
 import { consistency, inspect } from "./regression.ts";
-import { assessment } from "./verification.ts";
+import { assessment, ensureChecks } from "./verification.ts";
 
 // A single read-only verdict for execution, saved sessions and the review screen.
 // Only the execution path may consume a recovery attempt or mark a revision verified.
@@ -36,7 +36,8 @@ export function completion(goal: Goal) {
   }
   for (const d of current(spec)) if (d.status === "open" || d.status === "check") reasons.add(d.reason);
   for (const r of checks.required) {
-    if (!r.items.some((i) => !i.check.workflow)) reasons.add(r.row.id + " needs an individual check.");
+    if (!r.items.some((i) => !i.check.workflow && !i.check.challenge))
+      reasons.add(r.row.id + " needs an individual check.");
     if (r.assurance === "needs review") reasons.add(r.row.id + " still needs review.");
   }
   if (reasons.size) return { state: "hold", reason: [...reasons].join(" ").slice(0, 800), checks } as const;
@@ -125,6 +126,7 @@ export function inspectSaved(goal: Goal) {
     goal.status = "blocked";
     return issue;
   }
+  if (goal.specification?.verification) ensureChecks(goal.specification);
   inspect(goal);
   if (goal.status === "done" && goal.specification?.verification && completion(goal).state !== "clear")
     goal.status = "paused";

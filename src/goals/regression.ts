@@ -240,7 +240,7 @@ export function consistency(spec: Specification) {
   }
   const integrity = relationshipIssue(spec);
   if (integrity) return integrity;
-  if (spec.review?.workflows || spec.discoveries?.length) {
+  if (spec.review?.workflows || spec.discoveries?.length || spec.review?.scenarios?.length) {
     const rebuilt = { ...spec, verification: undefined } as Specification;
     reconcileChecks(rebuilt);
     const signature = (s: Specification) =>
@@ -254,6 +254,7 @@ export function consistency(spec: Specification) {
               c.method,
               c.expected,
               c.workflow,
+              c.challenge,
               c.discovery,
               c.uncertainScope,
             ]),

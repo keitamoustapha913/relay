@@ -354,6 +354,14 @@ Relay checks the rules behind mandatory work before approval and again before co
 
 Use `/goal review` or `/goal status` to see why completion is pending or on hold. During an approved goal, Relay keeps working on steps it can establish are independent. Clarify a held rule in live chat or with `/goal resume` followed by your answer. Relay checks the clarification against the original approval. Material changes still need review.
 
+### Testing edge cases
+
+During a full review, Relay looks for examples that could expose a mistake in the requirements. It uses confirmed examples of prohibited behavior, boundaries, exceptions, alternatives and interactions to check the finished work. For example, an export can contain all requested names and still leak email addresses. The builder can export a fictional contact and inspect the resulting file to check for that leak.
+
+Use `/goal review` to see **Edge cases** and `/goal review R001` to see what the builder tried, what happened and why it matters. An example alone cannot pass a check. A reported violation keeps the goal open even if the builder also marked it passed. A check blocked by permissions stays blocked. Existing approvals stay valid, but older goals with reviewed examples may need additional evidence when resumed.
+
+These checks depend on the examples identified during review and the builder's observations. They cannot establish that every possible failure has been tested. Optional choices remain optional.
+
 ### Features found during work
 
 If every administrative endpoint needs a second sign-in check, a new settings endpoint needs one too. During a goal, the builder reports new features, where it found them and the evidence for how they fit the existing rules. Relay adds checks for applicable mandatory rules without changing the approved plan. A missing label leaves the question open. A confirmed exclusion needs evidence, and changes to tracked files reopen affected exclusions.

@@ -309,3 +309,223 @@ test("a change to expectations cannot add an unsupported numeric target", () => 
   ]);
   assert.equal(g.specification!.review!.readiness!.state, "retry");
 });
+
+const privateRule = row("Omit email addresses from the export.");
+const leak = {
+  targets: [1],
+  focus: "behavior" as const,
+  example: "The downloaded file contains the customer's email.",
+  original: "forbidden" as const,
+  draft: "allowed" as const,
+  final: "forbidden" as const,
+  why: "An export must not expose the address.",
+};
+function privacyGoal() {
+  const g = start([privateRule]);
+  applyReview(g, [privateRule], { ...review, scenarios: [leak] });
+  return g;
+}
+test("a reviewed counterexample and ordinary pass cannot certify the actual negative case", () => {
+  const g = privacyGoal();
+  recordVerification(g, [proof("VER-0001", "The export showed two customer names")]);
+  assert.equal(assessment(g.specification!).gaps.length, 1);
+  assert.notEqual(finish(g), "done");
+});
+
+const exportProof = (includeEmail = false) => {
+  const customer = { name: "Sam", email: "sample@example.invalid" };
+  const output = JSON.stringify(includeEmail ? customer : { name: customer.name });
+  const exposed = output.includes(customer.email);
+  return {
+    ...proof("VER-0002", "Exported JSON was " + output),
+    artifact: "Export preview",
+    method: "Read all keys in the exported JSON",
+    probe: {
+      attempt: "Exported a synthetic account with a populated email",
+      finding: exposed ? "violation" : "rule held",
+      reason: exposed ? "The private address was present" : "Only the name field was serialized",
+    },
+  };
+};
+test("an observed violation overrides a claimed pass, survives restart and can be fixed", () => {
+  const g = privacyGoal();
+  recordVerification(g, [proof("VER-0001", "The export showed two customer names"), exportProof(true)]);
+  assert.equal(assessment(g.specification!).failed, 1);
+  assert.notEqual(finish(g), "done");
+  saveGoal("leak", g);
+  const restored = loadGoal("leak")!;
+  assert.match(reviewRequest(restored, "review")!, /Edge cases · 0\/1/);
+  assert.match(reviewRequest(restored, "review R001")!, /The private address was present/);
+  recordVerification(restored, [exportProof()]);
+  assert.equal(finish(restored), "done");
+  assert.match(reviewRequest(restored, "review")!, /Edge cases · 1\/1/);
+  assert.match(reviewRequest(restored, "review R001")!, /Only the name field was serialized/);
+});
+test("hypothetical, inconclusive, missing and repeated evidence leave the edge case open", () => {
+  const good = exportProof();
+  for (const probe of [
+    null,
+    { ...good.probe, finding: "inconclusive" },
+    { ...good.probe, reason: "passed" },
+    { ...good.probe, attempt: leak.example },
+    { ...good.probe, reason: good.observed },
+  ]) {
+    const g = privacyGoal();
+    recordVerification(g, [{ ...good, probe }]);
+    const edge = assessment(g.specification!).items.find((i) => i.check.challenge)!;
+    assert.equal(edge.status, "unknown");
+    assert.ok(edge.needed);
+  }
+  const g = privacyGoal();
+  recordVerification(g, [{ ...good, observed: leak.example }]);
+  assert.equal(assessment(g.specification!).passed, 0);
+});
+test("blocked edge checks respect permissions and skip automatic retries", () => {
+  const g = privacyGoal();
+  g.note = { current: "Export", verified: "", next: "", decisions: "", remaining: "" };
+  recordVerification(g, [
+    proof("VER-0001", "The export included both accounts"),
+    { ...proof("VER-0002", "File unavailable"), result: "blocked", limitation: "Permission denied" },
+  ]);
+  assert.equal(finish(g), "blocked");
+  assert.match(verificationGuide(g), /Permission denied/);
+  assert.equal(assessment(g.specification!).gaps[0].check.retried, undefined);
+});
+test("only applicable, confirmed risks create checks and repeats are deduplicated", () => {
+  const preference = { ...row("Prefer blue."), kind: "preference" };
+  const g = start([privateRule, preference]);
+  const allowed = {
+    ...leak,
+    original: "allowed" as const,
+    final: "allowed" as const,
+    example: "An export of names only",
+  };
+  applyReview(g, [privateRule, preference], {
+    ...review,
+    scenarios: [
+      leak,
+      { ...leak, example: "  " + leak.example + "  " },
+      allowed,
+      { ...leak, targets: [2], example: "The theme is green" },
+      { ...leak, original: "unclear", final: "unclear", example: "An unidentified contact field" },
+      { ...allowed, focus: "exception", example: "An authorized redacted preview" },
+      { ...allowed, focus: "alternative", example: "A permitted alternative format" },
+    ],
+  });
+  const cases = assessment(g.specification!).items.filter((i) => i.check.challenge);
+  assert.equal(cases.length, 3);
+  assert.match(verificationGuide(g), /without requiring optional behavior/);
+  assert.match(JSON.stringify(withVerification(g, checkpointSchema)), /"probe"/);
+  assert.doesNotMatch(JSON.stringify(withVerification(start([privateRule]), checkpointSchema)), /"probe"/);
+});
+test("combined risks also require joint evidence and cannot pass in isolation", () => {
+  const items = [privateRule, row("Support CSV exports.")];
+  const g = start(items);
+  applyReview(g, items, { ...review, scenarios: [{ ...leak, focus: "combined", targets: [1, 2] }] });
+  const report = {
+    ...exportProof(),
+    id: "VER-0003",
+    observed: "The exported CSV preserved Sam but did not include the synthetic address",
+    method: "Inspected the CSV header and row",
+    workflow: {
+      start: "A customer with a private email",
+      actions: ["Selected CSV and exported the customer"],
+      outcomes: [
+        { requirement: "R001", observed: "No email column in the header" },
+        { requirement: "R002", observed: "The CSV reader returned one customer" },
+      ],
+    },
+  };
+  recordVerification(g, [report], [1]);
+  assert.equal(assessment(g.specification!).passed, 0);
+  recordVerification(g, [{ ...report, workflow: null }]);
+  assert.equal(assessment(g.specification!).passed, 0);
+  recordVerification(g, [report]);
+  assert.equal(assessment(g.specification!).passed, 1);
+  assert.match(reviewRequest(g, "review R002")!, /Exported a synthetic account/);
+});
+test("an earlier approval gains edge checks on resume and retains valid original evidence", async () => {
+  const g = privacyGoal();
+  g.autonomous = { revisions: [], plan: { understanding: "Private exports", steps: ["Export"], needs: [] } };
+  approve(g);
+  const original = approvedDocument(g);
+  recordVerification(g, [proof("VER-0001", "Opened the export containing Sam")]);
+  const ledger = g.specification!.verification!;
+  ledger.checks = ledger.checks.filter((c) => !c.challenge);
+  delete ledger.challengesReviewed;
+  g.status = "done";
+  saveGoal("old-checks", g);
+  const restored = loadGoal("old-checks")!;
+  const { inspectSaved } = await import("../src/goals/completion.ts");
+  inspectSaved(restored);
+  assert.equal(restored.status, "paused");
+  assert.equal(approvedDocument(restored), original);
+  assert.equal(assessment(restored.specification!).passed, 1);
+  assert.equal(assessment(restored.specification!).gaps.length, 1);
+  assert.match(verificationGuide(restored), /downloaded file contains/);
+});
+test("an above-limit challenge needs a real input on the right side with matching units", () => {
+  const text = "Files exceeding 10 MB must run in the background.";
+  const rule = {
+    ...row(text),
+    groups: [
+      {
+        role: "when",
+        join: "all",
+        quote: "exceeding 10 MB",
+        terms: [{ field: "size", operator: ">", value: "10", unit: "MB" }],
+      },
+    ],
+  };
+  const g = start([rule]);
+  applyReview(g, [rule], {
+    ...review,
+    scenarios: [
+      { ...leak, focus: "above", example: "An 11 MB file runs immediately." },
+      { ...leak, focus: "below", example: "An 11 MB file runs immediately." },
+    ],
+  });
+  const checks = assessment(g.specification!).items.filter((i) => i.check.challenge);
+  assert.equal(checks.length, 1);
+  const check = checks[0].check;
+  const report = (attempt: string) => ({
+    ...proof(check.id, "The worker queued the upload for background processing"),
+    probe: {
+      attempt,
+      finding: "rule held",
+      reason: "The upload exceeded the threshold and did not run immediately",
+    },
+  });
+  for (const input of ["Sent 10 MB", "Sent 9 MB", "Sent 11 Mb", "Sent a large file"]) {
+    recordVerification(g, [report(input)]);
+    assert.equal(assessment(g.specification!).passed, 0);
+  }
+  recordVerification(g, [report("Sent 10.001 MB")]);
+  assert.equal(assessment(g.specification!).passed, 1);
+});
+test("one inspection may rule out multiple violations with distinct explanations", () => {
+  const length = row("Use three words.");
+  const g = start([length]);
+  applyReview(g, [length], {
+    ...review,
+    scenarios: [
+      { ...leak, focus: "below", example: "Use two words.", why: "Too short." },
+      { ...leak, focus: "above", example: "Use four words.", why: "Too long." },
+    ],
+  });
+  const count = (id: string, reason: string) => ({
+    ...proof(id, "The greeting contains three words"),
+    artifact: "greeting.txt",
+    method: "Read and split on spaces",
+    probe: { attempt: "Counted words in the saved greeting", finding: "rule held", reason },
+  });
+  const below = count("VER-0002", "Three words exceed the two-word example");
+  recordVerification(g, [
+    proof("VER-0001", "Read Good morning Sam in the file"),
+    below,
+    { ...below, id: "VER-0003" },
+  ]);
+  assert.equal(assessment(g.specification!).passed, 1);
+  recordVerification(g, [count("VER-0003", "Three words are fewer than the four-word example")]);
+  assert.equal(finish(g), "done");
+});
