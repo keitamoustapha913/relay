@@ -1,3 +1,4 @@
+import {changeGuide} from "./changes.ts";
 import {readySteps,runtimeLines,type Execution} from "./execution.ts";
 import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
@@ -12,7 +13,7 @@ import { policy, scheduleField, summary, validate, type Schedule } from "../adap
 import { output as terminalOutput } from "../terminal/output.ts";
 import { designInstructions, directionField, formatDirection, requireDirection, type Direction } from "../pair/direction.ts";
 import { accessCheck, gapField } from "../codex/access.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Thread } from "@openai/codex-sdk";
@@ -35,9 +36,11 @@ export type Plan = {
 
 type PartialPlan = {original:Plan; numbers:number[]};
 export type Autonomous = {
+  amendment?:{original:string;current:string};
+  files?:Record<number,string[]>;
   execution?:Execution;
   partial?:PartialPlan;
-  previous?:(PartialPlan & {execution?:Execution;approved:string;evidence:string[];actions:string[]})[];
+  previous?:(PartialPlan & Pick<Autonomous,"files"|"amendment"> & {execution?:Execution;approved:string;evidence:string[];actions:string[]})[];
   revisions: string[];
   plannedAccess?: string;
   plan?: Plan;
@@ -237,17 +240,23 @@ export function approve(goal: Goal) {
   terminalOutput.log("Approved plan saved at", path);
 }
 
+const digest=(text:string)=>createHash("sha256").update(text).digest("hex");
+export function sealRevision(goal:Goal, original:string){
+  const state=goal.autonomous!;
+  state.amendment={original:state.amendment?.original??digest(original),current:digest(documentText(goal))};
+}
 export function approvedDocument(goal: Goal) {
   const state = goal.autonomous!;
   if (!state.approved || !state.evidence) throw new Error("The plan still needs approval.");
   const document = readFileSync(state.approved, "utf8");
-  if (document !== documentText(goal)) throw new Error("The saved plan has changed. Restore the approved copy before resuming.");
-  return document;
+  const current=documentText(goal);
+  if (state.amendment ? digest(document)!==state.amendment.original || digest(current)!==state.amendment.current : document !== current) throw new Error("The saved plan has changed. Restore the approved copy before resuming.");
+  return current;
 }
 
 export function stepDocument(goal:Goal, steps:number[], singleAssignment=true){
   const approved=approvedDocument(goal);
-  const runtime=runtimeLines(goal);
+  const runtime=[...runtimeLines(goal),changeGuide(goal)].filter(Boolean);
   if(runtime.length)return approved+"\nDecisions after approval. Keep the approved scope and access. Never work on held steps or claim full completion with an open question.\n"+runtime.join("\n");
   if(goal.autonomous?.partial)return approved;
   const info=briefing(goal,steps);

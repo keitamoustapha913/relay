@@ -1,3 +1,4 @@
+import { recordChanges } from "./changes.ts";
 import { investigate, conflictGuide, disputeLines } from "./conflicts.ts";
 import { scopeGuide, readScope, assignScopes } from "./scope.ts";
 import { relationshipGuide, prepare, connect, names } from "./relationships.ts";
@@ -163,6 +164,7 @@ export function applyReview(
   connect(spec, next);
   recordChoices(next, spec.registry);
   investigate(next);
+  recordChanges(spec,next,revisions(goal));
   const passages =
     review.passages !== undefined ? passageAudit({ ...goal, specification: next }, review.passages) : undefined;
   const examples =

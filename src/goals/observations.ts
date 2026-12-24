@@ -7,6 +7,7 @@ import type { Goal } from "./goal.ts";
 
 export type Observation = {
   stale?: boolean;
+  reusedFrom?: number;
   id: string;
   revision: number;
   sample: string;
@@ -115,8 +116,12 @@ export function observe(goal: Goal, observations: unknown) {
     seen.add(caseKey);
     const index = saved.findIndex((x) => x.id === id && x.revision === revision && x.sample === sample);
     const value = { id, revision, sample, facts, evidence };
-    if (index >= 0) saved[index] = value;
-    else if (saved.length < 256) saved.push(value);
+    if (index >= 0) {
+      const prior = saved[index];
+      if (prior.stale || prior.reusedFrom || prior.facts !== facts || prior.evidence !== evidence)
+        (spec.earlierChecks ??= []).push(prior);
+      saved[index] = value;
+    } else if (saved.filter((o) => !o.stale).length < 256) saved.push(value);
     else gaps.add(key);
   }
   spec.observations = saved;
@@ -201,7 +206,13 @@ export function checks(spec: Specification, id?: string, details = false) {
       lines.push("Earlier evidence needs review because a linked rule changed.");
     if (!cases.length) lines.push("No observations yet.");
     for (const c of cases.length ? cases : [{ sample: "", evidence: "", tree: evaluate(row.meaning!.logic!) }]) {
-      if (c.sample) lines.push(c.sample + " · " + c.evidence);
+      if (c.sample)
+        lines.push(
+          c.sample +
+            " · " +
+            c.evidence +
+            ("reusedFrom" in c && c.reusedFrom ? " · Reused from revision " + c.reusedFrom : ""),
+        );
       if ("exemption" in c && c.exemption !== false) {
         lines.push(c.exemption === true ? "  Exempt for this case only." : "  Exception conditions unknown.");
         continue;
@@ -251,7 +262,18 @@ export function checkCompletion(goal: Goal) {
       "Local checks remain unknown for " + pending.map((r) => r.row.id).join(", ") + ". See /goal review.";
     goal.note.remaining = summary.slice(0, 800);
   }
-  if (!failed.length) {
+  // A prior measurement cannot certify a revised executable rule. Do not
+  // force an observation for a case already established as out of scope.
+  const missing = pending.filter(
+    (r) =>
+      goal.specification!.changes?.some((c) => !c.verified && c.effective[r.row.id]) &&
+      (r.gap || !r.cases.length || r.cases.some((c) => c.applies !== false)),
+  );
+  if (!failed.length && goal.autonomous?.evidence?.some((v) => !v)) {
+    goal.status = "continue";
+    return;
+  }
+  if (!failed.length && !missing.length) {
     if (
       goal.autonomous?.partial ||
       current(goal.specification).some((d) => d.status === "open" || d.status === "check")
@@ -262,14 +284,36 @@ export function checkCompletion(goal: Goal) {
           goal.specification.review?.questions.join(" ").slice(0, 800) || "A decision is still needed.";
         goal.note.next = "Use /goal review and /goal resume followed by your answer.";
       }
+    } else {
+      for (const change of goal.specification.changes ?? []) {
+        if (!change.verified) change.verified = true;
+      }
     }
     return;
   }
-  const reason = "Reported checks failed for " + failed.map((r) => r.row.id).join(", ") + ". See /goal review.";
-  goal.status = "blocked";
+  const reason = !failed.length
+    ? "New checks needed for " + missing.map((r) => r.row.id).join(", ") + ". See /goal review."
+    : "Reported checks failed for " + failed.map((r) => r.row.id).join(", ") + ". See /goal review.";
+  // One targeted recovery per revision, even across a restart. Further
+  // attempts without new information would just repeat the same check.
+  const unresolved = [...missing, ...failed];
+  const retry = goal.autonomous?.approved
+    ? (goal.specification.changes?.filter(
+        (c) => !c.verified && !c.retried && unresolved.some((r) => c.effective[r.row.id]),
+      ) ?? [])
+    : [];
+  for (const c of retry) c.retried = true;
+  goal.status = retry.length ? "continue" : "blocked";
+  if (retry.length && goal.autonomous) {
+    goal.autonomous.review = true;
+    goal.autonomous.recovery =
+      reason + " Check only these gaps and record measured observations. Preserve valid results.";
+  }
   if (goal.note) {
     goal.note.remaining = reason;
-    goal.note.next = "Correct the failed cases and check them again.";
+    goal.note.next = failed.length
+      ? "Correct the failed cases and check them again."
+      : "Check the revised rules and record what you observed.";
   }
   if (goal.pair) {
     goal.pair.ready = false;

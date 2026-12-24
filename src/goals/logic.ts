@@ -137,6 +137,13 @@ function fraction(s: string) {
   const scale = BigInt(s.split(".")[1]?.length ?? 0);
   return { n: BigInt(s.replace(".", "")), d: 10n ** scale };
 }
+// Compare exact elapsed times without rounding decimal durations.
+export function sameDuration(a?: Expression, b?: Expression) {
+  if (a?.[0] !== "within" || b?.[0] !== "within" || a[1] !== b[1] || a[2] !== b[2]) return false;
+  const x = fraction(a[3]),
+    y = fraction(b[3]);
+  return x.n * BigInt(durations[a[4]]) * y.d === y.n * BigInt(durations[b[4]]) * x.d;
+}
 export function compare(op: Compare, a: string, b: string) {
   const x = fraction(a),
     y = fraction(b);

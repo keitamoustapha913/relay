@@ -58,6 +58,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   const held=(n:number)=>state?.execution?.hold&&!state.execution.hold.allowed.includes(n)&&!checked.has(n);
   let active = summarizing ? 0 : pair?.step ?? (state?.review ? 0 : steps.findIndex((_, i) => !checked.has(i + 1)&&!held(i+1)) + 1);
   if (messages.running) active=messages.running[0];
+  const rechecking = new Set(goal.specification?.changes?.flatMap(c=>!c.verified&&c.plan===state?.approved?c.steps.filter(s=>s.evidence).map(s=>s.step):[]));
   const reports = new Map<number, { action: string; check: string }>();
   if (ordinary && !summarizing) active = reviewing ? steps.length : board?.active ?? 1;
   if (board) for (const [step, result] of Object.entries(board.results)) {
@@ -142,7 +143,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       for (const [i, step] of steps.entries()) {
         const n = i + 1;
         const current = messages.running?.includes(n) ?? n === active;
-        const label = held(n)?"! Wait":current ? (state?.review ? "› Check" : "› Now") : checked.has(n) ? "✓ Done" : board?.built[n] ? "· Built" : "○ Left";
+        const label = held(n)?"! Wait":current ? (state?.review ? "› Check" : "› Now") : checked.has(n) ? "✓ Done" : rechecking.has(n) ? "↻ Check" : board?.built[n] ? "· Built" : "○ Left";
         const focus = messages.readingPlan && selected === i;
         const prefix = (messages.readingPlan ? (focus ? "▶ " : "  ") : "") + label.padEnd(8) + n + ". ";
         const text = step.replace(/^\d+[.)]\s+/, "");

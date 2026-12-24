@@ -1,3 +1,5 @@
+import {linkFiles,changeSummary} from "./goals/changes.ts";
+import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
 import { resumeReview } from "./goals/partial.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
@@ -25,7 +27,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { workspace } from "./codex/workspace.ts";
 import { compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
-import { checkpointSchema, clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
+import { defaultGoalSchema, checkpointSchema, clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
 import { approve, approvedDocument, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
@@ -513,25 +515,36 @@ relay --version        Show the installed version`);
         const approved=approvedDocument(goal);
         const queued=messages.pending.slice();
         messages.notice="Checking the plan and your instructions…";
-        const panel=liveProgress(goal,messages);
-        let reviewTokens=0;
-        const baseline=readContext(thread.id)?.total??0;
-        const result=await goalTurn(cli,thread.id,{...options,...(goal.adaptive??goal.pair)?.planner,sandboxMode:"read-only"},undefined,[
-          {type:"text",text:decisionPrompt(goal,approved,queued)},...referenceInputs(goal)
-        ],controller.signal,{...messages,pending:[],send:undefined,updateTokens(total){
-          reviewTokens=Math.max(0,total-baseline);
-          messages.tokens=total;
-        }},id=>{
-          if(!thread.id){thread=openThread(options,id,folder);remember();}
-        },panel.update,decisionSchema).finally(panel.stop);
+        const read=async(text:string,schema:object)=>{
+          const panel=liveProgress(goal,messages);
+          let reviewTokens=0;
+          const baseline=readContext(thread.id)?.total??0;
+          const result=await goalTurn(cli,thread.id,{...options,...(goal.adaptive??goal.pair)?.planner,sandboxMode:"read-only"},undefined,[
+            {type:"text",text},...referenceInputs(goal)
+          ],controller.signal,{...messages,pending:[],send:undefined,updateTokens(total){
+            reviewTokens=Math.max(0,total-baseline);
+            messages.tokens=total;
+          }},id=>{
+            if(!thread.id){thread=openThread(options,id,folder);remember();}
+          },panel.update,schema).finally(panel.stop);
+          controller.signal.throwIfAborted();
+          if(goal.adaptive){
+            goal.adaptive.plannerTokens+=reviewTokens;
+            goal.adaptive.calls++;
+          }
+          await refreshUsage();
+          return JSON.parse(result.response);
+        };
+        const decision=await read(decisionPrompt(goal,approved,queued),decisionSchema);
         if(controller.signal.aborted)return false;
-        if(goal.adaptive){
-          goal.adaptive.plannerTokens+=reviewTokens;
-          goal.adaptive.calls++;
+        const change=decision.revise && decision.outcome==="apply" && queued.length && goal.specification?.requirements?.length
+          ? await reviseApproved(goal,queued,decision,read,controller.signal)
+          : decide(goal,approved,queued,decision);
+        if(change){
+          const report=changeSummary(change);
+          addChat(messages,"Agent",report);
+          terminalOutput.log(report);
         }
-        await refreshUsage();
-        const decision=JSON.parse(result.response);
-        decide(goal,approved,queued,decision);
         messages.pending.splice(0,queued.length);
         addChat(messages,"Agent",decision.explanation);
         terminalOutput.log(decision.explanation);
@@ -705,7 +718,7 @@ relay --version        Show the installed version`);
         let turn;
         try {
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
-            : withObservations(goal,goal.autonomous ? workSchema : checkpointSchema);
+            : withObservations(goal,goal.autonomous ? workSchema : goal.specification ? defaultGoalSchema : checkpointSchema);
           turn = await goalTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
             messages, id => {
               if (isolated) linkBuilder(home, thread.id!, id);
@@ -762,7 +775,24 @@ relay --version        Show the installed version`);
               }
             }
             goal = next;
-            observe(goal,JSON.parse(turn.response).observations);
+            const report=JSON.parse(turn.response);
+            linkFiles(goal,report.artifacts);
+            observe(goal,report.observations);
+            if(!goal.autonomous&&goal.specification&&report.revise){
+              const sent=messages.pending.slice(0,turn.included).filter(m=>!turn.unsent.includes(m));
+              if(sent.length){
+                const change=await reviseDefault(goal,sent,async(text,schema)=>{
+                  const checked=await goalTurn(cli,thread.id,{...options,sandboxMode:"read-only"},undefined,[
+                    {type:"text",text},...referenceInputs(goal)
+                  ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},()=>{},()=>{},schema);
+                  return JSON.parse(checked.response);
+                },controller.signal);
+                if(change){
+                  addChat(messages,"Agent",changeSummary(change));
+                  terminalOutput.log(changeSummary(change));
+                }
+              }
+            }
             if (pair) {
               builderResult(goal, turn.response);
               if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");

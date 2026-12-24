@@ -271,7 +271,11 @@ export function connect(previous: Specification, next: Specification) {
           type,
           versions: [...(old?.versions ?? []), v],
         };
-        if (previous.graph) changed.add(direction(type) === -1 ? b.id : a.id);
+        if (
+          previous.graph &&
+          (!before?.active || before.scope !== scope || before.applies !== applies || before.basis !== v.basis)
+        )
+          changed.add(direction(type) === -1 ? b.id : a.id);
       }
       if (applies === "excluded") continue;
       if (type === "exception_to" && applies !== "unknown" && l.basis === "inferred")
@@ -306,18 +310,41 @@ export function connect(previous: Specification, next: Specification) {
   const oldVersions = new Map(previous.registry?.entries.map((e) => [e.id, e.versions.at(-1)!.revision]));
   for (const r of rows) if (oldVersions.has(r.id) && oldVersions.get(r.id) !== r.revision) changed.add(r.id);
   // Include removed links as well as added links when propagating changes.
+  const impact = propagate([previous.graph, { edges, affected: [] }], changed);
+  const affected = rows.filter((r) => impact.has(r.id)).map((r) => r.id);
+  if (affected.length && next.observations)
+    next.observations = next.observations.map((o) => (impact.has(o.id) ? { ...o, stale: true } : o));
+  next.graph = { edges, affected };
+}
+
+export function propagate(graphs: (Graph | undefined)[], roots: Iterable<string>, certainOnly = false) {
+  const changed = new Set(roots);
   const inverse = new Map<string, Set<string>>();
-  for (const [id, list] of arcs([...prior, ...edges], true))
+  for (const [id, list] of arcs(
+    graphs.flatMap((g) => g?.edges ?? []),
+    true,
+  ))
     for (const { target, edge } of list) {
-      if (latest(edge).applies === "excluded") continue;
+      const v = latest(edge);
+      if (v.applies === "excluded" || (certainOnly && (v.applies !== "always" || edge.type === "conflicts_with")))
+        continue;
       if (!inverse.has(target)) inverse.set(target, new Set());
       inverse.get(target)!.add(id);
     }
+  // A test needs reassessment when its subject changes. Provenance can
+  // suggest an impact without making the source an executable prerequisite.
+  for (const graph of graphs)
+    for (const edge of graph?.edges ?? []) {
+      if (!active(edge) || latest(edge).applies === "excluded") continue;
+      if (certainOnly && latest(edge).applies !== "always") continue;
+      if (edge.type === "verified_by" || (!certainOnly && edge.type === "derived_from")) {
+        const [source, target] = edge.type === "verified_by" ? [edge.from, edge.to] : [edge.to, edge.from];
+        if (!inverse.has(source)) inverse.set(source, new Set());
+        inverse.get(source)!.add(target);
+      }
+    }
   for (const id of changed) for (const dependent of inverse.get(id) ?? []) changed.add(dependent);
-  const affected = rows.filter((r) => changed.has(r.id)).map((r) => r.id);
-  if (affected.length && next.observations)
-    next.observations = next.observations.map((o) => (changed.has(o.id) ? { ...o, stale: true } : o));
-  next.graph = { edges, affected };
+  return changed;
 }
 
 // Walk each governing edge once, retaining its parent and guard. A shared

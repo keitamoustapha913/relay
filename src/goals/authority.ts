@@ -195,13 +195,11 @@ export function recordChoices(spec: Specification, previousRegistry: Specificati
   const topics = new Set((review.choices ?? []).map((c) => norm(c.topic)));
   const oldRows = previousRegistry?.entries.filter((e) => !e.closed) ?? [];
   const unchanged =
-    previousRegistry?.reviewedChanges === spec.registry?.reviewedChanges &&
-    oldRows.length === rows.length &&
-    oldRows.every((e) => byId.get(e.id) === e.versions.at(-1)?.revision);
+    oldRows.length === rows.length && oldRows.every(e=>byId.has(e.id));
   for (const e of entries) {
     if (next.has(e.id) || e.status === "earlier") continue;
     if (
-      unchanged &&
+      unchanged && e.links.length>0 &&
       !topics.has(norm(e.topic)) &&
       ["routine", "use", "skip"].includes(e.route) &&
       e.links.every((l) => byId.get(l.id) === l.revision && !spec.graph?.affected.includes(l.id))

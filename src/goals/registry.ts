@@ -1,6 +1,6 @@
 import { scopeText } from "./scope.ts";
 import { partLines, executable } from "./formalization.ts";
-import { describeExpression } from "./logic.ts";
+import { describeExpression, sameDuration } from "./logic.ts";
 import { randomUUID } from "node:crypto";
 import type { Requirement, Specification } from "./specification.ts";
 import type { Review } from "./meaning.ts";
@@ -115,12 +115,12 @@ ${JSON.stringify(previous)}`;
 }
 
 const numbers = (s: string) => JSON.stringify(s.match(/\d+(?:\.\d+)?/g) ?? []);
-function signature(v: Version) {
+function signature(v: Version, equivalentTime = false) {
   const m = v.requirement.meaning;
   return JSON.stringify([
     v.authority,
     m?.state,
-    m?.logic,
+    equivalentTime ? undefined : m?.logic,
     m?.scope,
     m?.categories ?? [],
     m?.governs ?? [],
@@ -268,10 +268,15 @@ export function register(previous: Specification, next: Specification, changes: 
     }
     const before = current(prior);
 
+    const equivalentTime =
+      d?.action === "same" &&
+      decisions.includes(d) &&
+      sameDuration(before.requirement.meaning?.logic, row.meaning?.logic) &&
+      [row.text, before.requirement.text].every((t) => t.match(/\d+(?:\.\d+)?/g)?.length === 1);
     const changed =
       d?.action === "revise" ||
-      signature(v) !== signature(before) ||
-      numbers(row.text) !== numbers(before.requirement.text) ||
+      signature(v, equivalentTime) !== signature(before, equivalentTime) ||
+      (!equivalentTime && numbers(row.text) !== numbers(before.requirement.text)) ||
       (d?.action === "same" && !decisions.includes(d) && key(row) !== key(before.requirement));
     row.revision = v.revision = before.revision + Number(changed);
     if (changed) entries.set(row.id, { ...prior, versions: [...prior.versions, v] });

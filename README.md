@@ -139,7 +139,15 @@ Use `/goal review R001` to see the source, earlier versions and relationships of
 - A new requirement gets a fresh ID. Splitting one requirement or merging several creates new IDs with links back to the original records. Retired IDs stay reserved.
 - The existing review compares the updated request with previous requirements. Relay checks the proposed matches locally. A removal must cite a new user revision. Unexplained omissions or uncertain matches pause work if the usual recheck cannot resolve them. Check the history when a change has several possible interpretations.
 - History starts at the first saved review available to this version. Older approved plans keep their exact text. Older drafts gain records when reviewed again.
-- History tracks reviewed requirements. Live guidance during execution is still handled through the rolling note. Implementation and test results are still tracked by plan step.
+### When you change a goal
+
+Tell Relay in chat, or use `/goal resume` followed by your correction. A change to an existing limit can continue under the original approval. New deliverables, access changes or changes Relay cannot match safely go back through plan review. Relay keeps the original approval file intact.
+
+- `/goal review` shows numbered changes such as `CHG-0001`, earlier checks and affected steps. Use `/goal review R001` to see why a requirement changed and which files and results were linked to it.
+- A related rule can change what a requirement means even if its wording stays the same. Relay calls this its **effective revision**. For example, expanding the definition of private information affects exports that hide private information.
+- Relay follows saved links, including removed links, and checks for shared files and step dependencies. A completed step marked **↻ Check** needs another look. Relay asks the agent to inspect it before rewriting anything. File links come from agent reports and planned jobs and can be incomplete.
+- A change identified during work triggers a read-only review of the revised requirements. Ordinary unchanged steps need no additional review call. Relay relies on the model to interpret the message and confirm test conditions. It calculates simple numeric results locally. For example, a measured 180 ms can satisfy a revised 300 ms limit if the same implementation, test method and environment are confirmed. A past “passed” alone cannot.
+- The journal, earlier observations and results stay in the local goal record. After a restart or compaction, Relay uses the latest reviewed rules and carries outstanding checks into the next assignment.
 
 ### What Relay can decide
 
@@ -236,8 +244,8 @@ During the existing review, Relay can turn a binding requirement into a rule it 
 Use `/goal review` for the overall results. Use `/goal review R002` to see the individual cases, the observations still needed and the checks that would make no difference to that result.
 
 - **Confirmed** means the reported observations satisfy the expression in those cases. A model reports the observations, so this alone cannot establish that the implementation is correct in every situation.
-- **Failed** means a reported case violates the rule. Relay blocks completion until the failure is addressed. A new observation for the same case and revision replaces the old one.
-- **Unknown** means evidence is missing, incomplete or incompatible. Work can finish with checks explicitly marked unknown. Relay keeps different cases separate and ignores observations from earlier requirement revisions.
+- **Failed** means a reported case violates the rule. Relay blocks completion until the failure is addressed. A new observation for the same case and revision replaces the active result and preserves the earlier evidence.
+- **Unknown** means evidence is missing, incomplete or incompatible. Unchanged checks can remain explicitly unknown. A revised applicable rule that Relay can evaluate locally needs current evidence. Autonomous goals get one targeted retry per revision if final checks still have gaps. Relay keeps different cases separate.
 
 The evaluator supports nested all, any, exactly one, negation and one-way conditions. It compares exact decimal quantities with matching units. For “every” and “at least one,” a partial list can establish a violation or a qualifying example respectively. A known complete empty list satisfies “every” and fails “at least one.”
 

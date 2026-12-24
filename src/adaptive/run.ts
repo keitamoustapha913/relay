@@ -1,3 +1,4 @@
+import {linkFiles} from "../goals/changes.ts";
 import {executionGuide as conflictGuide,reportConflict,withConflict} from "../goals/execution.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
@@ -90,11 +91,23 @@ export async function execute(goal: Goal, ctx: Context) {
     );
   state.actions ??= evidence.map(() => "");
   goal.status = "continue";
-  while (!signal.aborted && (evidence.some((v) => !v)||state.execution?.finding||messages.pending.length)) {
+  function finish() {
+    goal.status="done";
+    checkCompletion(goal);
+    save();
+  }
+  while (!signal.aborted) {
+    if(evidence.every(Boolean)&&!state.execution?.finding&&!messages.pending.length){
+      finish();
+      if(goal.status!=="continue"||evidence.every(Boolean))return;
+    }
     const priorPlannerTokens=stats.plannerTokens;
     if(ctx.beforeWork&&!await ctx.beforeWork())return;
     if(solo)ctx.previousTokens+=stats.plannerTokens-priorPlannerTokens;
-    if(evidence.every(Boolean))break;
+    if(evidence.every(Boolean)){
+      if(!ctx.beforeWork)return;
+      continue;
+    }
     const hold=state.execution?.hold;
     const batches = assignments(plan, hold?evidence.map((v,i)=>hold.allowed.includes(i+1)?v:"on hold"):evidence);
     const documents = batches.map(assigned => stepDocument(goal, assigned));
@@ -200,7 +213,7 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, observations:JSON.parse(turn.response).observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, artifacts:JSON.parse(turn.response).artifacts, observations:JSON.parse(turn.response).observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -226,6 +239,7 @@ export async function execute(goal: Goal, ctx: Context) {
         continue;
       }
       if (parallel) publish(outputs.map((result) => result.changes!));
+      linkFiles(goal,outputs.flatMap(output=>output.artifacts??[]));
       observe(goal,outputs.flatMap(output=>output.observations??[]));
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {
@@ -268,10 +282,5 @@ export async function execute(goal: Goal, ctx: Context) {
       progress.stop();
       save();
     }
-  }
-  if (!signal.aborted && evidence.every(Boolean)) {
-    goal.status = "done";
-    checkCompletion(goal);
-    save();
   }
 }

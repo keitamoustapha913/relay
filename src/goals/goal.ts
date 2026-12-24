@@ -1,3 +1,4 @@
+import {changeGuide} from "./changes.ts";
 import {collect,explain} from "./governing.ts";
 import {checks} from "./observations.ts";
 import { requirementList, sourcePath, sourceGuide, type Specification } from "./specification.ts";
@@ -85,6 +86,12 @@ export const checkpointSchema = {
   },
 };
 
+export const defaultGoalSchema={
+  ...checkpointSchema,
+  required:[...checkpointSchema.required,"revise"],
+  properties:{...checkpointSchema.properties,revise:{type:"boolean"}},
+};
+
 // Include the full handoff on every turn, even if Codex compacted the previous one.
 export function handoff(goal: Goal, guidance = ""): UserInput[] {
   const spec = goal.specification;
@@ -102,6 +109,8 @@ Work autonomously on one substantial milestone toward the goal. Check the actual
 Use the referenced files as source material and read them as needed. Respect the user's scope.
 Reference paths: ${JSON.stringify(goal.references)}
 ${goal.autonomous ? "" : requirementList(goal)}${summary ? "\n"+summary : ""}
+${goal.autonomous?"":changeGuide(goal)}
+${spec&&!goal.autonomous?"Set revise=true only when a new message changes a requirement. Stop at a safe checkpoint before implementing the correction so Relay can update the saved rules. Otherwise return revise=false.":""}
 Latest checkpoint: ${JSON.stringify(goal.note ?? null)}
 User guidance for this step: ${guidance || "none"}
 

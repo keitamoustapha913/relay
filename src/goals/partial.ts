@@ -96,6 +96,8 @@ export function resumeReview(goal: Goal) {
     {
       ...previous,
       execution: draft.execution,
+      files: draft.files,
+      amendment: draft.amendment,
       approved: draft.approved!,
       evidence: draft.evidence ?? [],
       actions: draft.actions ?? [],
@@ -103,6 +105,8 @@ export function resumeReview(goal: Goal) {
   ];
   delete draft.partial;
   delete draft.execution;
+  delete draft.amendment;
+  delete draft.files;
   delete draft.plannedAccess;
   delete draft.approved;
   delete draft.plan;
