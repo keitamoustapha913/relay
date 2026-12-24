@@ -286,7 +286,7 @@ Use `/goal review R001` to see which rules affect R001 and why. For example, an 
 - Changes travel back through affected connections. Relay flags earlier observations for those requirements and keeps unrelated checks. Old approved plans keep their saved format.
 - An unresolved conflict needs a decision. A replacement link alone cannot retire a requirement. Unknown conditions remain open and are never permission to bypass a restriction.
 
-These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.
+These checks use the saved goal and the existing review request. They require no extra agent or database.
 
 ### Where a rule applies
 
@@ -337,6 +337,15 @@ Use `/goal review` at the approval prompt or after a goal pauses or finishes. Ea
 Relay compares the draft with the original wording and revisions. It looks for missing, invented or altered rules and shows examples of what should be allowed and ruled out. For “over 10 MB”, an example at exactly 10 MB can expose a mistaken “at least” interpretation. The corrected list goes to execution. The examples stay in the review. It does not certify completeness or test the finished software.
 
 If incompatible requirements need your decision, answer at the plan prompt. In Default mode use `/goal resume` followed by your clarification. Relay checks the revised request before starting. Minimal Adaptive edits keep the local shortcut. Their limited review covers only the file restriction.
+
+### Checking that features still work together
+
+A full goal review can add combined checks. For example, Relay can ask the builder to create a task, rename it, refresh the page and find the new title. Passing separate checks for editing and searching leaves that whole sequence unverified. A worker in a separate project copy cannot certify a change another worker has yet to publish.
+
+- Use `/goal review` for individual and combined results, earlier passes kept, and failures found and fixed. Use `/goal review R001` to see related checks and changes.
+- A **baseline** is a saved record of the last successful evidence for each check. A **regression** means a previously passing check failed under the same requirement. A changed file alone means the result needs checking again.
+- Relay looks at linked files at work checkpoints, on review or resume, and before completion. It uses reported dependencies and plan assignments to identify affected work. Relay can try one focused recovery for a gap, within the selected permissions. Blocked checks and checks requiring a person wait for input. A restart preserves outstanding work and the retry limit.
+- Relay tracks up to 512 project files. It skips symbolic links and common sensitive paths, compares content fingerprints when file details change, and uses file details alone above 4 MiB. It does not scan the whole project or continuously monitor it. Unreported dependencies, external services and changes outside the project can escape detection. A passing result covers the recorded checks and depends on the accuracy of reported observations.
 
 ## Adaptive goals
 

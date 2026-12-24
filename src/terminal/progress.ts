@@ -256,6 +256,11 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     put(accent(stageLabel));
     if(checks?.items.length&&height>=18&&!messages.fullChat)put(accent(width>=68?verificationCounts(checks):
       "Built "+checks.built+"/"+checks.required.length+" · Checks "+checks.passed+"/"+checks.items.length+" · Failed "+checks.failed));
+    if(checks&&height>=21&&!messages.fullChat){
+      const stale=checks.gaps.filter(i=>i.status==="outdated").length;
+      const joint=checks.items.filter(i=>i.check.workflow);
+      if(stale||joint.length)put(accent([stale?stale+" checks need updating":"",joint.length?"Combined checks "+joint.filter(i=>i.status==="passed").length+"/"+joint.length:""].filter(Boolean).join(" · ")));
+    }
     const detail = messages.detailTop !== undefined;
     const compact = height < 20;
     const quiet = Math.floor((Date.now() - changed) / 1000);

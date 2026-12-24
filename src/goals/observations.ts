@@ -1,3 +1,4 @@
+import { inspect, consistency, capture } from "./regression.ts";
 import { assessment, ensureChecks, saveStates, verificationScope } from "./verification.ts";
 import { reviewBlocked } from "./readiness.ts";
 import { rules, parseFacts, results } from "./evaluation.ts";
@@ -206,10 +207,14 @@ export function checkCompletion(goal: Goal) {
   if (!goal.specification) return;
   const spec = goal.specification;
   ensureChecks(spec);
+  inspect(goal);
+  capture(goal);
+  const issue = consistency(spec);
   const a = assessment(spec);
   saveStates(spec, a);
   const incomplete = goal.autonomous?.evidence?.some((v) => !v);
   if (
+    issue ||
     goal.autonomous?.partial ||
     reviewBlocked(spec.review) ||
     !spec.requirements?.length ||
@@ -220,7 +225,7 @@ export function checkCompletion(goal: Goal) {
     goal.status = "blocked";
     if (goal.note) {
       goal.note.remaining =
-        spec.review?.questions.join(" ").slice(0, 800) || "The requirements still need review.";
+        issue || spec.review?.questions.join(" ").slice(0, 800) || "The requirements still need review.";
       goal.note.next = "Use /goal review and /goal resume followed by your answer.";
     }
     return;
@@ -272,6 +277,7 @@ export function checkCompletion(goal: Goal) {
     // owning each gap before running the final integration check.
     if (plan?.schedule?.strategy === "parallel")
       for (const i of retry) {
+        if (i.check.workflow) continue;
         const owner = plan.stepRoots?.findIndex((ids) => ids.includes(i.check.requirement)) ?? -1;
         if (owner >= 0) evidence[owner] = "";
       }

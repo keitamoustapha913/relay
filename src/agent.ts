@@ -1,3 +1,4 @@
+import {inspect,inspectSaved,capture,regressionGuide} from "./goals/regression.ts";
 import {ensureChecks,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
@@ -509,6 +510,7 @@ relay --version        Show the installed version`);
     // Check messages and newly discovered conflicts in read-only mode. No
     // extra turn for the usual case of uninterrupted approved work.
     async function beforeWork(){
+      inspect(goal);
       const state=goal.autonomous;
       if(!state)return true;
       while(state.execution?.finding||messages.pending.length){
@@ -693,7 +695,7 @@ relay --version        Show the installed version`);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
-        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning)].filter(Boolean).join("\n");
+        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", describe(role));
@@ -779,8 +781,10 @@ relay --version        Show the installed version`);
             goal = next;
             const report=JSON.parse(turn.response);
             linkFiles(goal,report.artifacts);
+            inspect(goal);
             observe(goal,report.observations);
             recordVerification(goal,report.verification);
+            capture(goal,report.trackedFiles);
             if(!goal.autonomous&&goal.specification&&report.revise){
               const sent=messages.pending.slice(0,turn.included).filter(m=>!turn.unsent.includes(m));
               if(sent.length){
@@ -899,6 +903,7 @@ relay --version        Show the installed version`);
     // Planning can pause before Codex assigns a thread.
     const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
     const saved = loadGoal(thread.id) ?? pending;
+    if(saved&&(command==="status"||/^resume(?:\s|$)/.test(command)))inspectSaved(saved);
     const report = reviewRequest(saved, command);
     if (report !== undefined) {
       terminalOutput.log(report);

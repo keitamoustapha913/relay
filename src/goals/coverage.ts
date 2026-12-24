@@ -49,6 +49,7 @@ ${validationGuide}
 ${policyGuide(goal.specification!)}
 ${identityGuide(goal.specification!)}
 ${counterexampleGuide}
+In review.workflows select a small set of important combined checks for the actual deliverable. Use two or more distinct one-based final targets per workflow, only mandatory requirements that interact. In action describe a short realistic sequence or joint inspection that can show whether they hold together. Cover important shared state, boundary, exception, permission and failure paths where relevant. Include separate stages of a user journey even without direct links. Combine redundant cases. Avoid exhaustive combinations. Use [] for independent work. These are check suggestions, never authorization or new requirements. Do not prescribe an outcome beyond the sources or treat hypothetical examples as test evidence.
 ${rulesGuide}
 ${relationshipGuide}
 ${conflictGuide}
@@ -198,6 +199,7 @@ export function localReview(goal: Goal) {
     })),
     {
       local: true,
+      workflows: [],
       findings: [],
       questions: [],
       limitations: ["Only the file restriction was checked locally."],

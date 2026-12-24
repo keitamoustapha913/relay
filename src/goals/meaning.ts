@@ -47,6 +47,7 @@ export type Review = {
   readiness?: Readiness;
   resolved?: string[];
   recheck?: string[];
+  workflows?: { targets: number[]; action: string }[];
   scenarios?: Scenario[];
   scenarioSummary?: string;
   passages?: Classification[];
@@ -173,6 +174,7 @@ export const reviewFields = {
         quote: string,
       }),
     ),
+    workflows: list(object({ targets: list({ type: "integer" }), action: string })),
     scenarios: list(
       object({
         targets: list({ type: "integer" }),

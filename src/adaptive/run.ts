@@ -1,3 +1,4 @@
+import {inspect,capture,regressionGuide} from "../goals/regression.ts";
 import {verificationGuide,withVerification,recordVerification,verificationScope} from "../goals/verification.ts";
 import {linkFiles} from "../goals/changes.ts";
 import {executionGuide as conflictGuide,reportConflict,withConflict} from "../goals/execution.ts";
@@ -113,6 +114,9 @@ export async function execute(goal: Goal, ctx: Context) {
     const batches = assignments(plan, hold?evidence.map((v,i)=>hold.allowed.includes(i+1)?v:"on hold"):evidence);
     const documents = batches.map(assigned => stepDocument(goal, assigned));
     const steps = batches.flat();
+    // A numbered last step can run alongside siblings. Only a sole worker
+    // with all other results already published can check the whole project.
+    const isolated=parallel&&(batches.length!==1||!evidence.every((v,i)=>v||steps.includes(i+1)));
     if (!steps.length) throw new Error("No step is ready. Check the dependencies.");
     const start = Date.now();
     let copies: ReturnType<typeof projectCopies> = [];
@@ -160,7 +164,8 @@ export async function execute(goal: Goal, ctx: Context) {
             : "Adaptive builder executing an approved assignment.",
           documents[i],
           observationGuide(goal),
-          verificationGuide(goal,false,parallel?assigned:undefined),
+          verificationGuide(goal,false,isolated?assigned:undefined),
+          regressionGuide(goal),
           "Work ONLY on steps " + assigned.join(", ") + " in dependency order. Do not spawn other agents.",
           parallel
             ? "You are in a private project copy. Work relative to the current directory only. Only create or edit these files: " +
@@ -216,7 +221,7 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, assigned, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, assigned, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -242,19 +247,23 @@ export async function execute(goal: Goal, ctx: Context) {
         continue;
       }
       if (parallel) publish(outputs.map((result) => result.changes!));
+      inspect(goal);
       linkFiles(goal,outputs.flatMap(output=>output.artifacts??[]));
       // Merge the reports before evaluating them so the last worker cannot
       // overwrite a failed check reported by a sibling in the same batch.
       recordVerification(goal,outputs.flatMap(output=>{
-        const allowed=verificationScope(goal,parallel?output.assigned:undefined);
-        if(!allowed)return output.verification??[];
-        const ids=new Set(goal.specification?.verification?.checks.filter(c=>!c.retired&&allowed.has(c.requirement)).map(c=>c.id));
+        if(!isolated)return output.verification??[];
+        const allowed=verificationScope(goal,output.assigned);
+        const ids=new Set(goal.specification?.verification?.checks.filter(c=>
+          !c.retired&&!c.workflow&&(!allowed||allowed.has(c.requirement))
+        ).map(c=>c.id));
         return (output.verification??[]).filter((v:{id:string})=>ids.has(v.id));
       }));
       observe(goal,outputs.flatMap(output=>{
-        const allowed=verificationScope(goal,parallel?output.assigned:undefined);
+        const allowed=verificationScope(goal,isolated?output.assigned:undefined);
         return (output.observations??[]).filter((o:{id:string})=>!allowed||allowed.has(o.id));
       }));
+      capture(goal,outputs.flatMap(output=>output.trackedFiles??[]));
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {
         evidence[r.step - 1] = r.evidence.slice(0, 800);
