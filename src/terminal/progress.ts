@@ -1,3 +1,4 @@
+import {stepContext,explain} from "../goals/governing.ts";
 import { parseVisual, renderVisual } from "./visual.ts";
 import { enterScreen } from "./screen.ts";
 import { planningStep, reviewStep, readBuiltSteps, recordResult } from "../pair/pair-board.ts";
@@ -62,6 +63,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     checked.add(Number(step));
     reports.set(Number(step), result);
   }
+  const summaries = new Map<number,string[]>();
   let planBottom = 0;
   let planPage = 1;
 
@@ -111,6 +113,13 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const selected = messages.selectedStep ?? Math.max(0, active - 1);
     const details = messages.detailTop !== undefined;
     let hint = ordinary ? `Checklist · ${checked.size}/${steps.length} done` : `Approved plan · ${checked.size}/${steps.length} checked`;
+    if(state?.plan?.stepRoots?.[selected]?.length && !summaries.has(selected)){
+      const c=stepContext(goal,[selected+1]);
+      if(c)summaries.set(selected,explain(c,false));
+    }
+    const summary=summaries.get(selected);
+    const linked = state?.plan?.stepRules?.[selected]?.length;
+    if (summary && linked && !messages.readingPlan) hint += " · " + linked + (linked === 1 ? " rule" : " rules");
     if (details) {
       const n = selected + 1;
       const report = reports.get(n);
@@ -126,6 +135,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       const saved = feed?.byStep.get(n);
       if (saved && checked.has(n) && !action) section("Progress report", saved.text);
       section(ordinary ? "Task step" : "Approved step", steps[selected]);
+      if(summary)section("Rules for this step",summary.join("\n"));
     } else {
       if (messages.readingPlan) hint = "↑↓ Select a step · Enter Details";
       for (const [i, step] of steps.entries()) {

@@ -1,3 +1,4 @@
+import { collect, explain, stepContext } from "./governing.ts";
 import { scopeLines } from "./scope.ts";
 import { relationshipLines, handoffLinks, type Graph } from "./relationships.ts";
 import { summary, partLines } from "./formalization.ts";
@@ -139,6 +140,7 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   const row = goal.specification.requirements?.find((r) => r.id === id);
   return [
     record,
+    ...(row?.meaning && goal.specification.graph ? explain(collect(goal.specification, [id])) : []),
     ...scopeLines(goal.specification.requirements ?? [], true, id),
     ...relationshipLines(goal.specification, id),
     row?.meaning ? stateLabel(row.meaning) : "",
@@ -413,6 +415,11 @@ export function requirementList(goal: Goal, details = false) {
     lines.push(
       "Could not match " + spec.unmatched + " proposed item(s) to the source. Check the original request.",
     );
+  if (details && spec.graph && goal.autonomous?.plan?.stepRoots)
+    goal.autonomous.plan.stepRoots.forEach((roots, i) => {
+      const summary = stepContext(goal, [i + 1]);
+      if (summary) lines.push("Step " + (i + 1) + " · " + explain(summary, false).join(" · "));
+    });
   if (details) lines.push("Saved originals · " + folder(spec.id));
   return lines.join("\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 }

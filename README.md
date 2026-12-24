@@ -284,6 +284,21 @@ When a precise rule starts with an if-condition, Relay uses the reported facts t
 
 New reviews of the same goal check added features against the current scope. Changes can invalidate earlier checks on affected work. Relay includes rule references in mapped plan steps and preserves them after resuming or compacting. A separate new goal starts with its own specification.
 
+### Which rules govern this step?
+
+Use `/goal review R001` to see the starting requirement, the rules that govern it and the reasons for including or excluding each one. For example, an export can lead to a privacy rule and then to a definition of personal data. A condition on the first link carries through the second. If a separate rule also requires the same check, Relay lists both routes and collects the check once.
+
+- **Complete** means Relay collected the known governing information in the reviewed specification. It says nothing about whether the implementation passed its checks.
+- **Complete with notes** includes review limitations. **Incomplete** identifies gaps to investigate, such as a missing appendix or an uncertain link.
+- **Blocked** indicates a pending decision. **Conflicting** identifies incompatible rules. Existing review and approval safeguards still apply.
+- **Suggested checks** include visual judgment, behavior and precise rules. Prior step evidence can prompt a reuse recommendation. Builders must check that the earlier work is still suitable.
+
+New plans save the starting requirement IDs for each mapped step. Use `/goal review` for step summaries or select a live step and press Enter. Relay rebuilds the relevant rules from saved records after a restart or compaction. A case with reported facts evaluates its own trigger independently. Conditions expressed only in words still need judgment.
+
+Relay validates the full approved document before each handoff. A single assignment can use a shorter review section when all omitted features are independent, mapped elsewhere and outside the current work. The original request, revisions, plan, access and decision boundaries stay available. Uncertain assignments and final reviews retain the full document. Earlier approved plans keep their saved format.
+
+Run `node scripts/benchmark-closure.mjs` to measure local rule collection without any model calls.
+
 This uses the existing model review. Local checks catch common mismatches in numbers, units, English comparisons and simple alternatives. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
 
 Use `/goal review` at the approval prompt or after a goal pauses or finishes. Each numbered item shows its role, any conditions or exceptions, and connections to other items. Preferences, definitions, examples and background information are separate from obligations. For example, “limits R001” means this rule restricts what the first item allows.

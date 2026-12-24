@@ -401,3 +401,29 @@ export function scopeLines(rows: Requirement[], details: boolean, id?: string) {
   }
   return lines;
 }
+
+// Absent membership is not represented by an edge. Surface these unresolved
+// pairs for the selected features without materializing a project-wide matrix.
+export function scopeIndex(rows: Requirement[]) {
+  const links = direct(rows);
+  const positions = new Map(rows.map((r, i) => [r.id, i]));
+  const rules = rows.flatMap((r, i) => (r.meaning && scoped(r.meaning) ? [i] : []));
+  return (selected: Set<string>) => {
+    const features: number[] = [];
+    for (const id of selected) {
+      const i = positions.get(id);
+      if (i !== undefined && rows[i].meaning?.scope?.feature) features.push(i);
+    }
+    const gaps = new Map<string, string[]>();
+    if (!features.length) return gaps;
+    for (const j of rules) {
+      const missing = features.filter((i) => i !== j && !links.get(j)?.has(i));
+      if (missing.length)
+        gaps.set(
+          rows[j].id,
+          missing.map((i) => rows[i].id),
+        );
+    }
+    return gaps;
+  };
+}

@@ -1,3 +1,4 @@
+import {collect,explain} from "./governing.ts";
 import {checks} from "./observations.ts";
 import { requirementList, sourcePath, sourceGuide, type Specification } from "./specification.ts";
 import { metrics } from "../adaptive/schedule.ts";
@@ -84,6 +85,10 @@ export const checkpointSchema = {
 
 // Include the full handoff on every turn, even if Codex compacted the previous one.
 export function handoff(goal: Goal, guidance = ""): UserInput[] {
+  const spec = goal.specification;
+  const roots = !goal.autonomous && spec?.graph
+    ? spec.requirements?.filter(r => r.meaning?.scope?.feature).map(r => r.id) : undefined;
+  const summary = roots?.length ? explain(collect(spec!,roots),false).join("\n") : "";
   const input: UserInput[] = [{
     type: "text",
     text: `Goal: ${goal.objective}
@@ -94,7 +99,7 @@ work before declaring completion. Carry any lasting changes forward in the decis
 Work autonomously on one substantial milestone toward the goal. Check the actual state first.
 Use the referenced files as source material and read them as needed. Respect the user's scope.
 Reference paths: ${JSON.stringify(goal.references)}
-${goal.autonomous ? "" : requirementList(goal)}
+${goal.autonomous ? "" : requirementList(goal)}${summary ? "\n"+summary : ""}
 Latest checkpoint: ${JSON.stringify(goal.note ?? null)}
 User guidance for this step: ${guidance || "none"}
 

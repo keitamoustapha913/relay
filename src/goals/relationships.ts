@@ -174,7 +174,7 @@ export type Graph = { edges: Edge[]; affected: string[] };
 const latest = (e: Edge) => e.versions.at(-1)!;
 const active = (e: Edge) => latest(e).active;
 const key = (from: string, type: string, to: string) => [from, type, to].join("|");
-function arcs(edges: Edge[]) {
+function arcs(edges: Edge[], review = false) {
   const out = new Map<string, { edge: Edge; target: string }[]>();
   function add(id: string, edge: Edge, target: string) {
     if (!out.has(id)) out.set(id, []);
@@ -183,7 +183,13 @@ function arcs(edges: Edge[]) {
   for (const e of edges) {
     if (!active(e)) continue;
     const d = direction(e.type);
-    if (d === 1 || e.type === "equivalent_to" || e.type === "conflicts_with") add(e.from, e, e.to);
+    if (
+      (review && e.type === "implements") ||
+      d === 1 ||
+      e.type === "equivalent_to" ||
+      e.type === "conflicts_with"
+    )
+      add(e.from, e, e.to);
     if (d === -1 || e.type === "equivalent_to" || e.type === "conflicts_with") add(e.to, e, e.from);
   }
   return out;
@@ -303,7 +309,7 @@ export function connect(previous: Specification, next: Specification) {
   for (const r of rows) if (oldVersions.has(r.id) && oldVersions.get(r.id) !== r.revision) changed.add(r.id);
   // Include removed links as well as added links when propagating changes.
   const inverse = new Map<string, Set<string>>();
-  for (const [id, list] of arcs([...prior, ...edges]))
+  for (const [id, list] of arcs([...prior, ...edges], true))
     for (const { target, edge } of list) {
       if (latest(edge).applies === "excluded") continue;
       if (!inverse.has(target)) inverse.set(target, new Set());
@@ -321,18 +327,25 @@ export function connect(previous: Specification, next: Specification) {
 export function closure(graph: Graph, id: string) {
   return walk(arcs(graph.edges), [id]);
 }
-function walk(adjacency: ReturnType<typeof arcs>, roots: string[]) {
+// Include unresolved branches in the review, never in the executable step list.
+export function governingWalk(graph: Graph) {
+  const index = arcs(graph.edges, true);
+  return (roots: string[]) => walk(index, roots, true);
+}
+function walk(adjacency: ReturnType<typeof arcs>, roots: string[], review = false) {
   const reached = new Set(roots);
   const included: { parent: string; target: string; edge: Edge }[] = [],
     skipped: typeof included = [];
   const visited = new Set<string>();
   for (const parent of reached)
     for (const { edge, target } of adjacency.get(parent) ?? []) {
-      if (visited.has(edge.id)) continue;
-      visited.add(edge.id);
+      const key = review && edge.type === "equivalent_to" ? edge.id + "@" + parent : edge.id;
+      if (visited.has(key)) continue;
+      visited.add(key);
       const item = { parent, target, edge };
       if (["excluded", "unknown"].includes(latest(edge).applies) || edge.type === "conflicts_with") {
         skipped.push(item);
+        if (review && latest(edge).applies === "unknown" && edge.type !== "conflicts_with") reached.add(target);
         continue;
       }
       included.push(item);
@@ -441,7 +454,7 @@ export function mapSteps(spec: Specification, targets: number[][], count: number
     targets.some((t) => !Array.isArray(t) || t.some((n) => !Number.isInteger(n) || !rows[n - 1]))
   )
     throw new Error("The plan did not match steps to requirements. Use /goal resume to review it again.");
-  const adjacency = arcs(graph.edges);
+  const adjacency = arcs(graph.edges, true);
   const first = new Map<string, number>();
   const rules = targets.map((positions, i) => {
     const roots = positions.map((n) => rows[n - 1].id);

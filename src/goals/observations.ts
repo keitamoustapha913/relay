@@ -1,3 +1,4 @@
+import { collect, counts as governingCounts } from "./governing.ts";
 import { executable, mixedChecks } from "./formalization.ts";
 import { combine, describeExpression, evaluate, type Result, type Truth } from "./logic.ts";
 import type { Specification, Requirement } from "./specification.ts";
@@ -175,6 +176,11 @@ export function checks(spec: Specification, id?: string, details = false) {
             " · " +
             describeExpression(row.meaning.logic[1]),
         );
+        if (c.sample && spec.graph && "facts" in c && typeof c.facts === "string") {
+          const scenario = collect(spec, [row.id], { facts: new Map([[row.id, parseFacts(c.facts)]]) });
+          if (scenario.entries.length > 1)
+            lines.push("  Linked rules in this case · " + governingCounts(scenario));
+        }
         if (trigger?.value !== true) {
           if (trigger?.missing.length) lines.push("  Needed to decide · " + trigger.missing.join(", "));
           continue;

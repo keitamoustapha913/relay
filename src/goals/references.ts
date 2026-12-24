@@ -61,6 +61,8 @@ export function mentions(lines: string[], passages: Passage[]) {
       for (const n of m[0].matchAll(/\d+(?:\.\d+)*/g))
         found.push({ line, section, text: m[0].length > 80 ? "Section " + n[0] : m[0], key: n[0] });
     }
+    for (const m of plain.matchAll(/\bappendix\s+([A-Z]|\d+)\b/gi))
+      found.push({ line, section, text: m[0], key: "=" + m[0].toLowerCase().replace(/\s+/g, " ") });
     for (const m of plain.matchAll(/\bsection\s+["“]([^"”]+)["”]/gi))
       found.push({ line, section, text: m[0], key: "=" + m[1].trim().toLowerCase() });
   }
@@ -75,6 +77,8 @@ export function resolveReferences(index: Record<string, Structure>, files: Speci
       if (!p.title) continue;
       const match = number.exec(p.title);
       const names = ["#" + slug(p.title), "=" + p.title.toLowerCase()];
+      const appendix = /^appendix\s+([A-Z]|\d+)\b/i.exec(p.title);
+      if (appendix) names.push("=appendix " + appendix[1].toLowerCase());
       if (match)
         names.push(
           match[1],

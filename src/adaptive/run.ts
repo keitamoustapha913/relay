@@ -2,7 +2,7 @@ import {observationGuide,withObservations,observe,checkCompletion} from "../goal
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { describeAccess } from "../codex/access.ts";
 import { linkBuilder } from "../codex/usage.ts";
-import { approvedDocument } from "../goals/autonomous.ts";
+import { stepDocument } from "../goals/autonomous.ts";
 import { referenceInputs, type Goal } from "../goals/goal.ts";
 import { goalTurn, type Messages } from "../goals/goal-turn.ts";
 import { addChat, liveProgress } from "../terminal/progress.ts";
@@ -89,8 +89,8 @@ export async function execute(goal: Goal, ctx: Context) {
   state.actions ??= evidence.map(() => "");
   goal.status = "continue";
   while (!signal.aborted && evidence.some((v) => !v)) {
-    const document = approvedDocument(goal);
     const batches = assignments(plan, evidence);
+    const documents = batches.map(assigned => stepDocument(goal, assigned));
     const steps = batches.flat();
     if (!steps.length) throw new Error("No step is ready. Check the dependencies.");
     const start = Date.now();
@@ -137,7 +137,7 @@ export async function execute(goal: Goal, ctx: Context) {
           solo
             ? "Adaptive manager executing the approved plan."
             : "Adaptive builder executing an approved assignment.",
-          document,
+          documents[i],
           observationGuide(goal),
           "Work ONLY on steps " + assigned.join(", ") + " in dependency order. Do not spawn other agents.",
           parallel

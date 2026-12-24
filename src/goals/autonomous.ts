@@ -2,6 +2,7 @@ import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
 import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,reviewFields,type Review} from "./meaning.ts";
+import { briefing } from "./governing.ts";
 import { mapSteps } from "./relationships.ts";
 import { originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
@@ -19,6 +20,7 @@ import { checkpointSchema, directory, referenceInputs, type Goal } from "./goal.
 type Plan = {
   stepTargets?: number[][];
   stepRules?: string[][];
+  stepRoots?: string[][];
   estimates?: Estimates;
   schedule?: Schedule;
   direction?: Direction;
@@ -167,6 +169,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     plan.needs = staged.review.questions;
     if (plan.stepTargets && !reviewBlocked(staged.review)) {
       plan.stepRules = mapSteps(staged,plan.stepTargets,plan.steps.length,plan.schedule);
+      plan.stepRoots = plan.stepTargets.map(group=>group.map(n=>staged.requirements![n-1].id));
       delete plan.stepTargets;
     }
   }
@@ -185,7 +188,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   return plan;
 }
 
-export function documentText(goal: Goal) {
+export function documentText(goal: Goal, focused?:string) {
   const { revisions, plan } = goal.autonomous!;
   if (!plan) throw new Error("No plan is ready yet.");
   return [
@@ -195,10 +198,12 @@ export function documentText(goal: Goal) {
     "## What I understood", plan.understanding,
     ...(goal.autonomous!.plannedAccess ? ["## Access during work", goal.autonomous!.plannedAccess] : []),
     ...(plan.direction ? [formatDirection(plan.direction)] : []),
-    ...(goal.specification ? ["## "+requirementList(goal)] : []),
+    ...(goal.specification ? ["## "+(focused??requirementList(goal))] : []),
     "## How I will do it", ...plan.steps.map((s,i)=>{
       const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
-      const label=plan.stepRules?.[i]?.length ? title+"\nCheck applicable rules · "+plan.stepRules[i].join(", ") : title;
+      const roots=plan.stepRoots?.[i];
+      const heading=roots?.length?title+"\nStarting requirements · "+roots.join(", "):title;
+      const label=plan.stepRules?.[i]?.length ? heading+"\nCheck applicable rules · "+plan.stepRules[i].join(", ") : heading;
       const job=plan.schedule?.depth==="short" && plan.schedule.jobs[i];
       if (!job) return label;
       return label+"\n"+(job.after.length ? "After step "+job.after.join(", ")+" · " : "")+(job.files.join(", ") || "No file changes");
@@ -233,11 +238,23 @@ export function approvedDocument(goal: Goal) {
   return document;
 }
 
+export function stepDocument(goal:Goal, steps:number[], singleAssignment=true){
+  const approved=approvedDocument(goal);
+  const info=briefing(goal,steps);
+  if(!info)return approved;
+  if(singleAssignment && info.text){
+    const focused=documentText(goal,info.text);
+    if(focused.length<approved.length)return focused;
+  }
+  return approved+"\nCurrent step guidance (outside the approved document)\n"+info.fallback;
+}
+
 export function instructions(goal: Goal) {
-  const document = approvedDocument(goal);
   const state = goal.autonomous!;
-  const first = state.evidence!.findIndex(v => !v);
-  return `The planning stage is over. The user approved the following document.
+  const first = state.evidence?.findIndex(v => !v)??-1;
+  const n=state.review?0:goal.pair?.step??first+1;
+  const document = stepDocument(goal,n?[n]:[],!!goal.pair);
+  return `The planning stage is over. Follow the approved plan. Step guidance summarizes its rules and cannot change the approved scope.
 ${document}
 The revised scope takes precedence over the original request. Stay within it. Do not change the plan file.
 Make routine choices and move between phases without asking. Respect existing permissions.
