@@ -1,3 +1,4 @@
+import { independent, resumeReview } from "./goals/partial.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
@@ -323,6 +324,10 @@ relay --version        Show the installed version`);
   async function reviewGoal(goal: Goal, revision = "") {
     const draft = goal.autonomous!;
     const pair = goal.adaptive ?? goal.pair;
+    if (draft.partial && (revision || draft.evidence?.every(Boolean))) {
+      if (!revision) return terminalOutput.log("Independent steps finished. Use /goal review then /goal resume followed by your answer.");
+      resumeReview(goal);
+    }
     if (draft.approved) return runGoal(goal, revision);
     checkOriginal(goal);
     while (true) {
@@ -393,6 +398,8 @@ relay --version        Show the installed version`);
       const needs = draft.plan.needs;
       if (goal.specification?.review) terminalOutput.log("/goal review · View requirements, rules and sources");
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
+      const available=independent(goal);
+      if(available.length) terminalOutput.log("Type approve independent to run only steps "+available.join(", ")+". Everything else, including final verification, will wait for your answer.");
       const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ";
       let answer = await ask(approvalPrompt);
@@ -406,6 +413,13 @@ relay --version        Show the installed version`);
         track(goal,"paused");
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
         return;
+      }
+      if(answer.toLowerCase()==="approve independent"){
+        if(!available.length){ terminalOutput.log("No independent steps are ready for approval."); continue; }
+        approve(goal,true);
+        if(pair) pair.accessFixed=true;
+        if(thread.id) saveGoal(thread.id,goal);
+        return runGoal(goal);
       }
       if (/^(?:i )?(approve|yes|ok|continue|go ahead|approved)[.!]?$/i.test(answer)) {
         if (needs.length) {
@@ -432,7 +446,7 @@ relay --version        Show the installed version`);
 
   async function runGoal(goal: Goal, guidance = "") {
     checkOriginal(goal);
-    if(goal.autonomous && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
+    if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
     if (!goal.reportRun) startGoal(goal);
     conversation.goal = goal;
     const ordinary = Boolean(goal.pair && !goal.autonomous);

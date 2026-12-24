@@ -1,3 +1,4 @@
+import {independent,restrict} from "./partial.ts";
 import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
 import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
@@ -17,7 +18,8 @@ import { resolve } from "node:path";
 import type { Thread } from "@openai/codex-sdk";
 import { checkpointSchema, directory, referenceInputs, type Goal } from "./goal.ts";
 
-type Plan = {
+export type Plan = {
+  independentSteps?:number[];
   stepTargets?: number[][];
   stepRules?: string[][];
   stepRoots?: string[][];
@@ -32,7 +34,10 @@ type Plan = {
   needs: string[];
 };
 
+type PartialPlan = {original:Plan; numbers:number[]};
 export type Autonomous = {
+  partial?:PartialPlan;
+  previous?:(PartialPlan & {approved:string;evidence:string[];actions:string[]})[];
   revisions: string[];
   plannedAccess?: string;
   plan?: Plan;
@@ -71,7 +76,7 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   const forced=goal.adaptive ? preference(goal) : undefined;
   const short=depth==="short";
   const fields={
-    ...(goal.specification ? {...reviewFields, stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
+    ...(goal.specification ? {...reviewFields, independentSteps:{type:"array",items:{type:"integer"}}, stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
     ...(short ? {understanding:planSchema.properties.understanding,needs:strings} : planSchema.properties),
     ...(pair ? gapField : {}),
     ...(pair && !short ? directionField : {}),
@@ -151,11 +156,12 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const draftItems = goal.specification ? (await read(readingPrompt(goal),draftSchema)).requirements : undefined;
   const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
-  const prompt = goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work." : text;
+  const prompt = goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. In independentSteps return [] normally. If a conflict needs user input, list only self-contained step numbers safe to complete without that answer. Exclude affected files, dependent work, external actions, destructive changes, shared setup and final verification." : text;
+  const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence}));
   const staged = goal.specification ? {...goal.specification} : undefined;
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
-        const result = await read(prompt+extra,schema);
+        const result = await read(prompt+extra+(previous?.length?"\nPrior limited work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),schema);
         return {...result, needs: result.needs ?? result.review?.questions};
       },
         ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal)
@@ -167,8 +173,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   }
   if (staged?.review && Array.isArray(requirements) && requirements.length) {
     plan.needs = staged.review.questions;
-    if (plan.stepTargets && !reviewBlocked(staged.review)) {
-      plan.stepRules = mapSteps(staged,plan.stepTargets,plan.steps.length,plan.schedule);
+    if (plan.stepTargets && (!reviewBlocked(staged.review) || plan.independentSteps?.length && staged.disputes?.some(d=>d.versions.at(-1)?.status==="open"))) {
+      const held=reviewBlocked(staged.review)?new Set<number>():undefined;
+      plan.stepRules = mapSteps(staged,plan.stepTargets,plan.steps.length,plan.schedule,held);
+      if(held)plan.independentSteps=plan.independentSteps?.filter(n=>!held.has(n));
       plan.stepRoots = plan.stepTargets.map(group=>group.map(n=>staged.requirements![n-1].id));
       delete plan.stepTargets;
     }
@@ -199,6 +207,7 @@ export function documentText(goal: Goal, focused?:string) {
     ...(goal.autonomous!.plannedAccess ? ["## Access during work", goal.autonomous!.plannedAccess] : []),
     ...(plan.direction ? [formatDirection(plan.direction)] : []),
     ...(goal.specification ? ["## "+(focused??requirementList(goal))] : []),
+    ...(goal.autonomous!.partial ? ["## Limited approval · ONLY the steps below may run. Leave all disputed work and final integration untouched. Report completion of this subset only. Original step numbers · "+goal.autonomous!.partial.numbers.join(", ")] : []),
     "## How I will do it", ...plan.steps.map((s,i)=>{
       const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
       const roots=plan.stepRoots?.[i];
@@ -213,12 +222,18 @@ export function documentText(goal: Goal, focused?:string) {
   ].join("\n\n") + "\n";
 }
 
-export function approve(goal: Goal) {
+export function approve(goal: Goal, limited=false) {
   const draft = goal.autonomous!;
-  if (reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
+  const numbers=limited?independent(goal):[];
+  if ((limited ? !numbers.length : reviewBlocked(goal.specification?.review)) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || (!limited && draft.plan.needs.length) || draft.approved) throw new Error("This plan is not ready for approval.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = resolve(directory, randomUUID() + ".md");
-  writeFileSync(path, documentText(goal), { flag: "wx", mode: 0o600 });
+  const partial=limited?{original:draft.plan,numbers}:undefined;
+  const plan=partial?restrict(goal.specification!,draft.plan,numbers):draft.plan;
+  if(plan.schedule && limited)validate(plan.schedule,numbers.length,canCopy());
+  writeFileSync(path, documentText({...goal,autonomous:{...draft,partial,plan}}), { flag: "wx", mode: 0o600 });
+  draft.plan=plan;
+  draft.partial=partial;
   draft.approved = path;
   draft.evidence = draft.plan.steps.map(() => "");
   // Reuse the planner's first assignment instead of paying for a second planning turn.
@@ -240,6 +255,7 @@ export function approvedDocument(goal: Goal) {
 
 export function stepDocument(goal:Goal, steps:number[], singleAssignment=true){
   const approved=approvedDocument(goal);
+  if(goal.autonomous?.partial)return approved;
   const info=briefing(goal,steps);
   if(!info)return approved;
   if(singleAssignment && info.text){
@@ -275,7 +291,7 @@ Previous evidence by step: ${JSON.stringify(state.evidence)}
 ${state.recovery || ""}
 ${state.review || first < 0 ? `FINAL REVIEW. Independently inspect actual results for EVERY step against the request.
 Run relevant checks. Do not rely on earlier claims. Leave gaps empty so work automatically resumes.
-If a previous blocker was only a decision, choose a solution and return continue.`
+Choose routine solutions only within the approved scope. Never settle a disputed requirement without authority.`
     : goal.pair ? "Work only on the assigned step and verify its results." : `Work on the first unfinished step (${first + 1}) and as many following steps as practical. Fix gaps before moving on.`}
 Return actions and evidence as two lists, each with exactly one string per approved step in order.
 In actions describe what you actually did, including partial work, or "" if not started.

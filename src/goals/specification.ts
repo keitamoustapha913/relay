@@ -1,3 +1,4 @@
+import { disputeLines, type Register as Disputes } from "./conflicts.ts";
 import { collect, explain, stepContext } from "./governing.ts";
 import { scopeLines } from "./scope.ts";
 import { relationshipLines, handoffLinks, type Graph } from "./relationships.ts";
@@ -40,6 +41,7 @@ export type Specification = {
   registry?: Registry;
   graph?: Graph;
   choices?: Register;
+  disputes?: Disputes;
   observations?: Observation[];
   observationGaps?: string[];
   requirements?: Requirement[];
@@ -140,6 +142,7 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   const row = goal.specification.requirements?.find((r) => r.id === id);
   return [
     record,
+    ...disputeLines(goal.specification, id),
     ...(row?.meaning && goal.specification.graph ? explain(collect(goal.specification, [id])) : []),
     ...scopeLines(goal.specification.requirements ?? [], true, id),
     ...relationshipLines(goal.specification, id),
@@ -357,7 +360,16 @@ export function requirementList(goal: Goal, details = false) {
     lines.push(
       "Suggested checks · F1 requires judgment, F2 checks behavior or structure, F3 evaluates rules. Check each applicable part separately. Respect scope and access.",
     );
-  lines.push(...policyLines(spec, details));
+  lines.push(...policyLines(spec, details), ...disputeLines(spec));
+  if (details && goal.autonomous?.partial) {
+    const { original, numbers } = goal.autonomous.partial;
+    lines.push("Limited approval · Original plan");
+    original.steps.forEach((step, i) => {
+      const index = numbers.indexOf(i + 1);
+      const state = index < 0 ? "Waiting" : goal.autonomous?.evidence?.[index] ? "Checked" : "Approved";
+      lines.push(state + " · " + (i + 1) + " · " + step);
+    });
+  }
   if (details && spec.registry) {
     const closed = spec.registry.entries.filter((e) => e.closed);
     if (closed.length)

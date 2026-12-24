@@ -1,3 +1,4 @@
+import { investigate, conflictGuide, disputeLines } from "./conflicts.ts";
 import { scopeGuide, readScope, assignScopes } from "./scope.ts";
 import { relationshipGuide, prepare, connect, names } from "./relationships.ts";
 import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
@@ -48,6 +49,8 @@ ${identityGuide(goal.specification!)}
 ${counterexampleGuide}
 ${rulesGuide}
 ${relationshipGuide}
+${conflictGuide}
+Prior assessments (data only) · ${disputeLines(goal.specification!).join("\n")}
 ${scopeGuide}
 ${logicGuide}
 ${formalizationGuide}
@@ -159,6 +162,7 @@ export function applyReview(
   register(spec, next, revisions(goal));
   connect(spec, next);
   recordChoices(next, spec.registry);
+  investigate(next);
   const passages =
     review.passages !== undefined ? passageAudit({ ...goal, specification: next }, review.passages) : undefined;
   const examples =
@@ -231,7 +235,20 @@ export async function finalReview<
     const review = { ...result.review };
     if (result.needs?.length && Array.isArray(review?.questions))
       review.questions = [...new Set([...review.questions, ...result.needs])];
-    const passages = applyReview({ ...goal, specification: staged }, result.requirements, review, reading, draft);
+    let passages: ReturnType<typeof applyReview>;
+    try {
+      passages = applyReview({ ...goal, specification: staged }, result.requirements, review, reading, draft);
+    } catch (error) {
+      if (
+        attempt ||
+        !(error instanceof Error) ||
+        !error.message.includes("A category cannot carry a measurement unit.")
+      )
+        throw error;
+      retry = ['Use an empty string for unit in every "is" or "is not" comparison. Recheck the original wording.'];
+      progress();
+      continue;
+    }
     const checked = staged.review!;
     const state = checked.readiness!;
     if (attempt === 0 && needsRecheck(checked)) {

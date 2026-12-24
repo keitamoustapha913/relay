@@ -201,6 +201,8 @@ export function assignScopes(rows: Requirement[], review: Review) {
       const waived = exemptionsHere.find(
         (n) =>
           !rows[n].meaning!.condition &&
+          !exemptions.has(n) &&
+          !rows[n].meaning!.logic &&
           rows[n].meaning!.links.some(
             (l) =>
               l.target === j + 1 &&

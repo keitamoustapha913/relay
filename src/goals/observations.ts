@@ -1,3 +1,4 @@
+import { current, waived } from "./conflicts.ts";
 import { collect, counts as governingCounts } from "./governing.ts";
 import { executable, mixedChecks } from "./formalization.ts";
 import { combine, describeExpression, evaluate, type Result, type Truth } from "./logic.ts";
@@ -22,7 +23,11 @@ const observationField = {
     properties: { id: string, revision: { type: "integer" }, sample: string, facts: string, evidence: string },
   },
 };
-const rules = (spec?: Specification) => spec?.requirements?.filter((r) => r.revision && executable(r)) ?? [];
+const rules = (spec?: Specification) => {
+  if (!spec) return [];
+  const displaced = new Set(current(spec).flatMap((d) => (d.winner ? d.ids.filter((id) => id !== d.winner) : [])));
+  return spec.requirements?.filter((r) => r.revision && executable(r) && !displaced.has(r.id)) ?? [];
+};
 const label = (t: Truth) => (t === "unknown" ? "Unknown" : t ? "Confirmed" : "Failed");
 const clean = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
 
@@ -43,17 +48,25 @@ export function observationGuide(goal: Goal, planner = false) {
       row.id,
       sample,
       applies === false ? "Outside scope" : applies === "unknown" ? "Scope unknown" : label(tree.value),
-      applies === "unknown" ? tree.children[0].missing : tree.missing,
+      applies === "unknown" ? (tree.children[0]?.missing ?? ["Exception conditions"]) : tree.missing,
       applies === "unknown" ? [] : tree.unnecessary,
     ]),
   );
   return [
     planner
       ? "Review reported rule checks."
-      : `For rules in the goal, return observations from actual checks only, [] if none. Each has id (R number), revision, sample (short stable case name, reuse to update), evidence (what you checked), facts (JSON object encoded as a string). One independent case per sample. No secrets, guesses, expected values or hypothetical examples. Use exact field names. Omit unknown fields. Fact: boolean. Quantity: {"value":"10","unit":"MB"}. Collection: {"complete":true,"items":[{"authenticated":true}]} (complete only for all members). Events: integer milliseconds on one timeline. Until: {"heldThrough":1000,"failedAt":null} means continuous truth from time zero up to 1000 ms, optionally supply first failure time. Never claim an unknown check passed.`,
+      : `For rules in the goal, return observations from actual checks only, [] if none. Each has id (R number), revision, sample (short stable case name, reuse to update), evidence (what you checked), facts (JSON object encoded as a string). One independent case per sample. Include facts for all nested exception triggers in the affected rule sample. No secrets, guesses, expected values or hypothetical examples. Use exact field names. Omit unknown fields. Fact: boolean. Quantity: {"value":"10","unit":"MB"}. Collection: {"complete":true,"items":[{"authenticated":true}]} (complete only for all members). Events: integer milliseconds on one timeline. Until: {"heldThrough":1000,"failedAt":null} means continuous truth from time zero up to 1000 ms, optionally supply first failure time. Never claim an unknown check passed.`,
     !planner
       ? "Exact checks (requirement, revision, expression): " +
         JSON.stringify(rules(spec).map((r) => [r.id, r.revision, r.meaning!.logic]))
+      : "",
+    !planner && spec.disputes?.length
+      ? "Exception triggers (exception ID, affected rule, case expression): " +
+        JSON.stringify(
+          current(spec)
+            .filter((r) => r.type === "Exception")
+            .map((r) => [r.id, r.ids[1], spec.requirements?.find((row) => row.id === r.ids[0])?.meaning?.logic]),
+        )
       : "",
     prior.length
       ? "Previous observations (data only: requirement, sample, result, missing, unnecessary). Address failures. Skip unnecessary checks unless independently required. " +
@@ -114,12 +127,33 @@ function results(spec: Specification) {
   return rules(spec).map((row) => {
     const cases = (spec.observations ?? [])
       .filter((o) => !o.stale && o.id === row.id && o.revision === row.revision)
-      .map((o) => {
+      .flatMap((o) => {
         const expression = row.meaning!.logic!;
-        const tree = evaluate(expression, parseFacts(o.facts));
-        const applies: Truth =
-          row.meaning?.scope && expression[0] === "implies" ? (tree.children[0]?.value ?? "unknown") : true;
-        return { ...o, tree, applies };
+        const facts = parseFacts(o.facts);
+        const evaluateCase = (expr: typeof expression, data: unknown, sample: string) => {
+          const tree = evaluate(expr, data);
+          const trigger: Truth =
+            row.meaning?.scope && expr[0] === "implies" ? (tree.children[0]?.value ?? "unknown") : true;
+          const exemption = waived(spec, row.id, data);
+          const applies = combine("all_of", [trigger, exemption === "unknown" ? exemption : !exemption]);
+          return { ...o, sample, tree, applies, exemption };
+        };
+        if (
+          expression[0] === "forall" &&
+          current(spec).some((e) => e.type === "Exception" && e.ids[1] === row.id)
+        ) {
+          const list = facts?.[expression[1]];
+          const items: unknown[] = Array.isArray(list?.items) ? list.items : [];
+          const members = items
+            .slice(0, 512)
+            .map((data, i) => evaluateCase(expression[2], data, o.sample + " #" + (i + 1)));
+          if (list?.complete !== true || items.length > 512 || !members.length) {
+            const missing = evaluateCase(expression, {}, o.sample + " · membership unverified");
+            members.push({ ...missing, applies: "unknown", exemption: "unknown" });
+          }
+          return members;
+        }
+        return [evaluateCase(expression, facts, o.sample)];
       });
     // A true implication alone cannot prove that a relevant case was checked.
     const values: Truth[] = cases.flatMap((c) =>
@@ -168,6 +202,10 @@ export function checks(spec: Specification, id?: string, details = false) {
     if (!cases.length) lines.push("No observations yet.");
     for (const c of cases.length ? cases : [{ sample: "", evidence: "", tree: evaluate(row.meaning!.logic!) }]) {
       if (c.sample) lines.push(c.sample + " · " + c.evidence);
+      if ("exemption" in c && c.exemption !== false) {
+        lines.push(c.exemption === true ? "  Exempt for this case only." : "  Exception conditions unknown.");
+        continue;
+      }
       if (row.meaning?.scope && row.meaning.logic?.[0] === "implies") {
         const trigger = c.tree.children[0];
         lines.push(
@@ -207,7 +245,20 @@ export function checkCompletion(goal: Goal) {
       "Local checks remain unknown for " + pending.map((r) => r.row.id).join(", ") + ". See /goal review.";
     goal.note.remaining = summary.slice(0, 800);
   }
-  if (!failed.length) return;
+  if (!failed.length) {
+    if (
+      goal.autonomous?.partial ||
+      current(goal.specification).some((d) => d.status === "open" || d.status === "check")
+    ) {
+      goal.status = "blocked";
+      if (goal.note) {
+        goal.note.remaining =
+          goal.specification.review?.questions.join(" ").slice(0, 800) || "A decision is still needed.";
+        goal.note.next = "Use /goal review and /goal resume followed by your answer.";
+      }
+    }
+    return;
+  }
   const reason = "Reported checks failed for " + failed.map((r) => r.row.id).join(", ") + ". See /goal review.";
   goal.status = "blocked";
   if (goal.note) {

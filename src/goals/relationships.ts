@@ -194,7 +194,7 @@ function arcs(edges: Edge[], review = false) {
   }
   return out;
 }
-function cycle(edges: Edge[]) {
+export function cycle(edges: Edge[]) {
   const order = edges.filter((e) => active(e) && e.type === "requires_before" && latest(e).applies === "always");
   const graph = arcs(order),
     counts = new Map<string, number>();
@@ -277,8 +277,6 @@ export function connect(previous: Specification, next: Specification) {
       if (type === "exception_to" && applies !== "unknown" && l.basis === "inferred")
         review.recheck!.push("Verify the source authorizes an exception to " + b.id + " before relaxing it.");
       if (applies === "unknown") review.limitations.push("Uncertain link " + a.id + " to " + b.id + " · " + scope);
-      if (type === "conflicts_with" && !review.questions.length)
-        review.questions.push("Which rule applies where " + a.id + " and " + b.id + " conflict? " + scope);
       if (
         type === "supersedes" &&
         (l.basis !== "explicit" ||
@@ -445,7 +443,13 @@ export function handoffLinks(spec: Specification) {
 
 // Resolve temporary response positions to permanent IDs before approval.
 // Only unconditional build-order links can add scheduling constraints.
-export function mapSteps(spec: Specification, targets: number[][], count: number, schedule?: Schedule) {
+export function mapSteps(
+  spec: Specification,
+  targets: number[][],
+  count: number,
+  schedule?: Schedule,
+  held?: Set<number>,
+) {
   const rows = spec.requirements!,
     graph = spec.graph!;
   if (
@@ -466,6 +470,12 @@ export function mapSteps(spec: Specification, targets: number[][], count: number
     const step = first.get(e.from),
       before = first.get(e.to);
     if (!step || !before || step === before) continue;
+    // A provisional plan can still be displayed while waiting for an answer.
+    // Hold misordered jobs. Full approval always retains the strict check.
+    if (before > step && held) {
+      held.add(step);
+      continue;
+    }
     if (before > step)
       throw new Error(e.to + " must come before " + e.from + ". Use /goal resume to review the step order.");
     const after = schedule?.jobs[step - 1]?.after;

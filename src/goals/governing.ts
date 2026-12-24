@@ -1,3 +1,4 @@
+import { current, waived, disputeLines } from "./conflicts.ts";
 import { authority, policyLines } from "./authority.ts";
 import { partLines } from "./formalization.ts";
 import { describeExpression, evaluate } from "./logic.ts";
@@ -80,6 +81,7 @@ function snapshot(spec: Specification) {
 export function collect(spec: Specification, roots: string[], context: Context = {}) {
   const { byId, refs, missingScope, affected, walk } = snapshot(spec);
   const start = new Set(roots);
+  const decisions = current(spec);
   const issues = new Set<string>(),
     conflicts = new Set<string>();
   const { included, skipped } = walk([...start]);
@@ -94,7 +96,16 @@ export function collect(spec: Specification, roots: string[], context: Context =
       issues.add("Missing reviewed requirement " + id);
       return;
     }
-    if (!gates.has(id)) gates.set(id, states.indexOf(gate(row, context.facts)));
+    if (!gates.has(id)) {
+      let state = gate(row, context.facts);
+      if (decisions.some((d) => d.winner && d.winner !== id && d.ids.includes(id))) state = "excluded";
+      if (state !== "excluded" && context.facts?.has(id)) {
+        const exempt = waived(spec, id, context.facts.get(id));
+        if (exempt === true) state = "excluded";
+        if (exempt === "unknown") state = "unknown";
+      }
+      gates.set(id, states.indexOf(state));
+    }
     const value = Math.min(score, gates.get(id)!);
     if (value <= (scores.get(id) ?? -1)) return;
     scores.set(id, value);
@@ -120,6 +131,8 @@ export function collect(spec: Specification, roots: string[], context: Context =
   for (const id of queue) {
     for (const route of outgoing.get(id) ?? []) {
       if (route.relation === "conflicts_with") {
+        if (decisions.some((d) => d.id.startsWith("CON-") && d.ids.includes(id) && d.ids.includes(route.to)))
+          continue;
         if (route.state !== "excluded" && scores.get(id)! > 0) {
           const other = byId.get(route.to);
           if (!other || gate(other, context.facts) !== "excluded")
@@ -182,6 +195,15 @@ export function collect(spec: Specification, roots: string[], context: Context =
       ),
     });
   }
+  for (const d of decisions)
+    if (
+      d.id.startsWith("CON-") &&
+      d.ids.some((id) => reached.has(id)) &&
+      d.ids.every((id) => !byId.has(id) || gate(byId.get(id)!, context.facts) !== "excluded")
+    ) {
+      if (d.status === "open") conflicts.add(d.id + " · " + d.reason);
+      if (d.status === "check") issues.add(d.id + " · " + d.reason);
+    }
   const review = spec.review;
   const blocked = !!review?.questions.length || review?.readiness?.state === "input";
   if (!spec.graph) issues.add("Relationship review unavailable.");
@@ -329,6 +351,7 @@ export function briefing(goal: Goal, steps: number[]) {
     "Step guidance from the approved plan. Only work on steps " + steps.join(", ") + ".",
     "Full approved document (read only) · " + state.approved,
     ...policyLines(spec, false),
+    ...disputeLines(spec),
     ...explain(c),
   ].join("\n");
   return { fallback, text };

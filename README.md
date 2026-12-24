@@ -297,6 +297,16 @@ New plans save the starting requirement IDs for each mapped step. Use `/goal rev
 
 Relay validates the full approved document before each handoff. A single assignment can use a shorter review section when all omitted features are independent, mapped elsewhere and outside the current work. The original request, revisions, plan, access and decision boundaries stay available. Uncertain assignments and final reviews retain the full document. Earlier approved plans keep their saved format.
 
+### Exceptions and conflicting instructions
+
+Use `/goal review` for current decisions and `/goal review R002` for the wording and history behind a requirement. Relay saves exceptions (EXC), conflicts (CON) and priority decisions (PRE) with the goal. Earlier saved plans keep their original wording.
+
+For example, a demo-only export may be exempt from logging. If financial exports cannot use that exemption, logging is required for a financial demo. Missing facts leave the exemption undecided. The waiver never forbids logging or removes unrelated duties.
+
+Relay checks matching fields and units, opposite actions, simple alternatives, ordering cycles and linked definitions. A mandatory rule outweighs a preference. Relay can apply an explicit priority such as “Section 8 overrides Section 3.” when both sections and their shared scope are clear. A later statement alone does not establish priority. Complex wording, uncertain definitions and unsupported comparisons still need review.
+
+When an autonomous plan has an unresolved conflict, Relay can offer **approve independent** at the approval prompt. Check the listed step numbers before typing it. Only those steps run. Relay holds disputed work, known dependencies and final integration. Missing access, unrelated questions or uncertain independence prevent this option. Use `/goal resume` followed by your answer to review the remaining plan. Prior work stays available for verification. A plain **approve** requires the full review to be clear.
+
 Run `node scripts/benchmark-closure.mjs` to measure local rule collection without any model calls.
 
 This uses the existing model review. Local checks catch common mismatches in numbers, units, English comparisons and simple alternatives. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.

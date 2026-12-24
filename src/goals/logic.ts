@@ -137,7 +137,7 @@ function fraction(s: string) {
   const scale = BigInt(s.split(".")[1]?.length ?? 0);
   return { n: BigInt(s.replace(".", "")), d: 10n ** scale };
 }
-function compare(op: Compare, a: string, b: string) {
+export function compare(op: Compare, a: string, b: string) {
   const x = fraction(a),
     y = fraction(b);
   const diff = x.n * y.d - y.n * x.d;

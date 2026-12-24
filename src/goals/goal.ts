@@ -61,6 +61,8 @@ export function showGoal(goal: Goal) {
     const { evidence, approved, review } = goal.autonomous;
     if (approved && evidence) terminalOutput.log(`Plan: ${evidence.filter(Boolean).length} of ${evidence.length} steps checked${review ? " · reviewing results" : ""}`);
     else terminalOutput.log("Waiting for plan approval.");
+    const partial=goal.autonomous.partial;
+    if(partial)terminalOutput.log("Limited approval · Original steps "+partial.numbers.join(", ")+" only. "+(partial.original.steps.length-partial.numbers.length)+" on hold. Use /goal review for details.");
   }
   if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule));
   if (!goal.note) return;
