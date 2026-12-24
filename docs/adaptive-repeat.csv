@@ -1,0 +1,13 @@
+Round-version,Wall seconds,Model span seconds,Tokens,Reused input,Requests,Relay status,Passed,Tested,Strategy,Astra tokens,Luna tokens,Turns,Browser denial outputs,Permission prompts
+01-before,159.0,155.2,395126,355947,16,stopped,25,27,solo,395126,0,2,2,0
+01-after,141.66,137.8,207038,176434,10,complete,25,27,solo,207038,0,2,1,0
+02-after,132.55,128.5,183523,154495,9,complete,25,27,solo,183523,0,2,1,0
+02-before-retry,142.66,138.7,274158,244091,13,complete,25,27,solo,274158,0,2,2,0
+03-before,174.31,170.3,459967,420693,19,stopped,25,27,solo,459967,0,3,2,1
+03-after,124.86,121.0,183848,154778,9,complete,25,27,solo,183848,0,2,1,0
+04-after,144.61,140.5,166313,135036,8,complete,25,27,solo,166313,0,2,1,0
+04-before,150.31,146.5,400877,363986,17,stopped,25,27,solo,400877,0,2,2,0
+05-before,161.99,158.0,359424,320897,15,stopped,24,27,solo,359424,0,2,2,0
+05-after,134.84,131.0,241701,213133,12,stopped,24,27,solo,241701,0,2,1,0
+06-after,146.71,142.8,165059,134068,8,complete,24,27,solo,165059,0,2,2,0
+06-before,187.0,183.3,562726,522540,22,stopped,25,27,solo,562726,0,2,1,0

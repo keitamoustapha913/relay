@@ -121,7 +121,8 @@ Saved sessions are associated with the working directory. Relay stores its goal 
 ## Adaptive goals
 
 [Initial mode comparison](docs/adaptive-benchmark.md) ·
-[Compare the original and updated planning depths](docs/adaptive-depth.md).
+[Compare the original and updated planning depths](docs/adaptive-depth.md) ·
+[Six rounds comparing Adaptive execution](docs/adaptive-repeat.md).
 
 Choose **Adaptive** in `/goal` or type `/goal adaptive` followed by your request. Select the manager and builder models and their reasoning levels. Review the proposed steps, checks, files and strategy. Describe changes or type `approve` to begin. The other modes keep their existing behavior.
 
