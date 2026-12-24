@@ -182,10 +182,10 @@ function trace(graph: Map<string, Edge[]>) {
   return lines;
 }
 
-export function referenceReport(spec: Specification, details: boolean) {
+export function referenceAudit(spec: Specification, details: boolean) {
   const rows = spec.requirements ?? [],
     refs = spec.references;
-  if (!refs) return [];
+  if (!refs) return { lines: [] as string[], measures: undefined };
   const sections = new Map<string, Edge[]>(),
     dependencies = new Map<string, Edge[]>();
   function add(graph: Map<string, Edge[]>, from: string, to: string, label: string) {
@@ -222,9 +222,9 @@ export function referenceReport(spec: Specification, details: boolean) {
   const cycles = deps.filter((d) => d.cycle).map((d) => d.label);
   const chains = deps.filter((d) => d.via && !d.cycle).map((d) => d.via + " · " + d.label);
   const lines: string[] = [];
+  const missing = refs.filter((r) => !r.candidates).length,
+    ambiguous = refs.filter((r) => r.candidates > 1).length;
   if (links.length) {
-    const missing = refs.filter((r) => !r.candidates).length,
-      ambiguous = refs.filter((r) => r.candidates > 1).length;
     lines.push(
       "Section references · " +
         (refs.length - missing - ambiguous) +
@@ -243,5 +243,14 @@ export function referenceReport(spec: Specification, details: boolean) {
   }
   if (details && chains.length) lines.push("Indirect connections · Check the conditions at each step.", ...chains);
   if (cycles.length) lines.push("Circular dependencies · Check the linked rules together.", ...cycles);
-  return lines;
+  return {
+    lines,
+    measures: {
+      total: refs.length,
+      located: refs.length - missing - ambiguous,
+      circular: links.filter((l) => l.cycle).length + cycles.length,
+      missing,
+      ambiguous,
+    },
+  };
 }

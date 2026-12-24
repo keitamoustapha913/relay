@@ -148,6 +148,22 @@ During the existing review, Relay accounts for headings, paragraphs, individual 
 
 A gap warns you that a passage needs attention. Only unresolved questions or existing approval checks pause work. A classification records a review decision and cannot guarantee that every obligation was understood.
 
+### Reading the coverage summary
+
+`/goal review` starts with counts and percentages calculated locally from the saved evidence. This adds no model calls. Each line measures something different.
+
+| Measure | What counts |
+|---|---|
+| Sources preserved and outlined | The original request, revisions and supplied attachments. A path alone does not count as a saved copy. Large files with line numbers only have no full outline. |
+| Passage evidence and classification | A unique quote or explicit review note gives evidence. Partial quotes alone and conflicting labels leave classification gaps. Only indexed passages are counted. |
+| Reviewed items and unique text locations | Final items with a recorded decision, and separately those traced to one exact text location. Repeated wording and visual observations cannot establish a unique text location. |
+| References located | Each section reference with exactly one target. Circular links are flagged separately. |
+| Linked pairs checked | Distinct pairs of directly connected binding rules or exceptions with a joint example. |
+| Rules checked both ways | Binding rules with both an allowed and a forbidden example. The next line also requires the applicable boundary, exception and alternative checks. |
+| Examples with clear results | Examples whose recorded judgments are clear, agree with the source after correction and pass applicable value checks. |
+
+“Not measured” means the review lacks that evidence. “Not applicable” means the recorded check had no eligible items. Incomplete results never round up to 100%. The attention list highlights gaps, uncertain examples, limitations and open questions. Counts can overlap. They are never averaged into a completeness score. Even a fully reviewed list can miss a requirement.
+
 ### Checking for lost or changed requirements
 
 Every model-based goal review audits the draft against the saved wording and revisions. The same final review handles both single and independent readings. No extra model turn is needed.

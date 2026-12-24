@@ -84,6 +84,7 @@ export function auditPassages(
       labels.set(id, note);
     }
   }
+  let examined = 0;
   const gaps: string[] = [],
     checked: string[] = [],
     limits: string[] = [];
@@ -114,6 +115,7 @@ export function auditPassages(
       labels.delete(id);
       const linked = new Map<string, string>();
       for (const n of owned) for (const h of hits.get(n) ?? []) linked.set(h.id, h.kind);
+      if (note || linked.size) examined++;
       const full =
         linked.size > 0 && owned.every((n) => fullyQuoted(lines[n - 1] ?? "", n, hits.get(n) ?? [], block.kind));
       const place =
@@ -152,7 +154,7 @@ export function auditPassages(
     " need review · " +
     limits.length +
     (limits.length === 1 ? " source without passage tracking" : " sources without passage tracking");
-  return { summary, gaps, checked, limits };
+  return { summary, gaps, checked, limits, examined };
 }
 
 export function passageReport(a: ReturnType<typeof auditPassages>, source?: string) {

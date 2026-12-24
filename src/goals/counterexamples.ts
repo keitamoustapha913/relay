@@ -127,7 +127,11 @@ export function auditScenarios(rows: Row[], cases: Scenario[]) {
       "  " + c.why,
     );
   }
-  for (const row of rows.filter(binding)) {
+  const rules = rows.filter(binding);
+  let complete = 0,
+    both = 0;
+  const linked = new Set<string>();
+  for (const row of rules) {
     const m = row.meaning!;
     const expected = new Set<string>(["allowed", "forbidden"]);
     if (m.exception) expected.add("exception");
@@ -143,13 +147,16 @@ export function auditScenarios(rows: Row[], cases: Scenario[]) {
           absent.join(", ") + " (" + [term.field, term.value, term.unit].filter(Boolean).join(" ") + ")",
         );
     }
+    if (!missing.length) complete++;
+    if (checked.get(row)?.has("allowed") && checked.get(row)?.has("forbidden")) both++;
     if (missing.length) gaps.push(row.id + " · Missing checks · " + missing.join(", "));
   }
   for (const [base, parts] of combinations(rows)) {
     if (!binding(base)) continue;
     for (const { row, relation } of parts) {
-      if ((binding(row) || relation === "excepts") && !pairs.has(key(base, row)))
-        gaps.push(base.id + " + " + row.id + " · No joint example");
+      if (!binding(row) && relation !== "excepts") continue;
+      linked.add(key(base, row));
+      if (!pairs.has(key(base, row))) gaps.push(base.id + " + " + row.id + " · No joint example");
     }
   }
   const summary =
@@ -166,6 +173,14 @@ export function auditScenarios(rows: Row[], cases: Scenario[]) {
     " gaps";
   return {
     summary,
+    measures: {
+      rules: rules.length,
+      complete,
+      both,
+      unknown,
+      linked: linked.size,
+      joint: [...linked].filter((k) => pairs.has(k)).length,
+    },
     details: [summary, ...gaps, ...lines, "These examples check the wording. They do not test working software."],
   };
 }

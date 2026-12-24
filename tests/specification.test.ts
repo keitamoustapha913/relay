@@ -1220,3 +1220,121 @@ test("an explicitly superseded choice is not an invention and examples are not m
   ]);
   assert.match(requirementList(g, true), /0 missing from first draft · 0 invented · 0 distorted/);
 });
+
+test("coverage separates evidence from classification, missing sources and open questions", async () => {
+  const input = join(home, "spec-coverage.bin");
+  writeFileSync(input, "external");
+  const g = goal([input]);
+  g.objective = "# Rules\nSave CSV. Exclude email.\n\nSee Section 9.";
+  g.autonomous = { revisions: ["Use UTF-8."] };
+  preserve(g);
+  const item = { ...rule, text: "Save CSV.", quote: "Save CSV.", condition: "", exception: "" };
+  const decision = {
+    inputs: ["A1"],
+    targets: [1],
+    outcome: "keep" as const,
+    source: "",
+    quote: "",
+    reason: "Original format.",
+  };
+  applyReview(
+    g,
+    [item],
+    {
+      ...review,
+      questions: ["What does section 9 say?"],
+      passages: [{ ids: ["P:S001"], kind: "heading", reason: "Title only." }],
+      scenarios: [],
+      decisions: [decision],
+    },
+    undefined,
+    [item],
+  );
+  const { reviewRequest } = await import("../src/goals/specification.ts");
+  const out = reviewRequest(g, "review")!;
+  assert.match(out, /^Specification coverage/);
+  assert.match(out, /Sources preserved .*67% +2\/3/);
+  assert.match(out, /Sources with outlines .*67% +2\/3/);
+  assert.match(out, /Passages with evidence .*50% +2\/4/);
+  assert.match(out, /Passages classified .*25% +1\/4/);
+  assert.match(out, /Reviewed items .*100% +1\/1/);
+  assert.match(out, /References located .* 0% +0\/1/);
+  assert.match(out, /1 missing reference/);
+  assert.match(out, /1 open question/);
+  assert.match(out, /Linked pairs checked +Not applicable/);
+  assert.match(out, /Rules checked both ways .* 0% +0\/1/);
+  assert.match(out, /Overall completeness · Unknown/);
+  assert.doesNotMatch(requirementList(g), /Specification coverage/);
+  saveGoal("coverage", g);
+  assert.equal(reviewRequest(loadGoal("coverage")!, "review"), out);
+});
+
+test("coverage distinguishes historical missing data, partial tests and fully tested links", () => {
+  const g = goal();
+  g.objective = "Use CSV. Hide personal data.";
+  preserve(g);
+  const first = { ...rule, text: "Use CSV.", quote: "Use CSV.", condition: "", exception: "" };
+  const second = {
+    ...first,
+    text: "Hide personal data.",
+    quote: "Hide personal data.",
+    links: [{ relation: "limits", target: 1 }],
+  };
+  const rows = [first, second];
+  applyReview(g, rows, review);
+  const old = requirementList(g, true);
+  assert.match(old, /Passages classified +Not measured/);
+  assert.match(old, /Rules checked both ways +Not measured/);
+  const item = {
+    targets: [1],
+    example: "Anonymous CSV",
+    focus: "behavior" as const,
+    original: "allowed" as const,
+    draft: "allowed" as const,
+    final: "allowed" as const,
+    why: "Only totals.",
+  };
+  const bad = {
+    ...item,
+    example: "XML only",
+    original: "forbidden" as const,
+    draft: "forbidden" as const,
+    final: "forbidden" as const,
+  };
+  const unknown = { ...item, example: "An unidentified field", targets: [2, 1], draft: "unclear" as const };
+  applyReview(g, rows, { ...review, scenarios: [item, bad, unknown], passages: [] });
+  const out = requirementList(g, true);
+  assert.match(out, /Rules checked both ways .*50% +1\/2/);
+  assert.match(out, /Linked pairs checked .* 0% +0\/1/);
+  assert.match(out, /Examples with clear results .*67% +2\/3/);
+  assert.match(out, /1 uncertain example/);
+  assert.match(out, /1 pair without a joint example/);
+  applyReview(g, rows, {
+    ...review,
+    scenarios: [{ ...item, targets: [1, 2] }, bad, { ...bad, targets: [2, 1], example: "CSV with emails" }],
+    passages: [],
+  });
+  const full = requirementList(g, true);
+  assert.match(full, /Linked pairs checked .*100% +1\/1/);
+  assert.match(full, /Rules with all case types .*100% +2\/2/);
+  assert.match(full, /Overall completeness · Unknown/);
+});
+
+test("near-complete coverage never rounds up to a perfect score", () => {
+  const g = goal();
+  g.objective = Array.from({ length: 201 }, (_, i) => "Line " + i + ".").join("\n\n");
+  preserve(g);
+  applyReview(g, [{ ...rule, text: "Line 0.", quote: "Line 0." }], {
+    ...review,
+    passages: [
+      {
+        ids: Array.from({ length: 199 }, (_, i) => "P:P" + String(i + 2).padStart(3, "0")),
+        kind: "background",
+        reason: "Context.",
+      },
+    ],
+  });
+  const out = requirementList(g, true);
+  assert.match(out, /Passages classified .*99% +200\/201/);
+  assert.match(out, /1 passage needs review/);
+});

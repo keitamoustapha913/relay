@@ -1,8 +1,9 @@
+import { coverageReport } from "./measurements.ts";
 import { auditScenarios } from "./counterexamples.ts";
 import { auditPassages, passageReport, type Classification } from "./passages.ts";
 import { comparisonReport } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
-import { referenceReport, referenceGuide, resolveReferences, type Reference } from "./references.ts";
+import { referenceAudit, referenceGuide, resolveReferences, type Reference } from "./references.ts";
 import { boundary, combinedText, describeGroup, ruleReport } from "./rules.ts";
 import { structure, locator, describeCitation, outline, type Citation, type Structure } from "./structure.ts";
 import { describeMeaning, describeReview, revisions, type Review, type Meaning } from "./meaning.ts";
@@ -301,8 +302,18 @@ export function locateItems(goal: Goal, data: unknown, draft = false) {
 export function requirementList(goal: Goal, details = false) {
   const spec = goal.specification;
   if (!spec) return "";
+  if (details) checkOriginal(goal);
+  const refs = referenceAudit(spec, details);
+  const index = details && spec.indexDigest ? indexes(goal) : undefined;
+  const passages =
+    details && index && spec.review?.passages ? passageAudit(goal, spec.review.passages, index) : undefined;
+  const scenarios =
+    details && spec.review?.scenarios ? auditScenarios(spec.requirements ?? [], spec.review.scenarios) : undefined;
   const lines = ["Draft requirements · " + (spec.requirements?.length ?? "pending")];
   if (details) {
+    lines.unshift(
+      ...coverageReport(spec, revisions(goal).length, index, passages, scenarios?.measures, refs.measures),
+    );
     lines.push(
       "P · Original request",
       ...spec.files.map((f, i) => "F" + (i + 1) + " · " + f.original + (f.copy ? "" : " (path only)")),
@@ -334,15 +345,14 @@ export function requirementList(goal: Goal, details = false) {
     }
   }
   if (spec.requirements?.some((r) => r.meaning?.groups)) lines.push(...combinedText(spec.requirements, details));
-  lines.push(...referenceReport(spec, details));
+  lines.push(...refs.lines);
   if (spec.review?.audit) lines.push(...(details ? spec.review.audit : spec.review.audit.slice(0, 1)));
   if (details && spec.reading) lines.push(...readingSummary(spec.reading));
   if (details && spec.reading && spec.review?.decisions)
     lines.push(...comparisonReport(spec.reading, spec.review.decisions));
-  if (details && spec.review?.passages) lines.push(...passageReport(passageAudit(goal, spec.review.passages)));
+  if (passages) lines.push(...passageReport(passages));
   else if (spec.review?.passageSummary) lines.push(spec.review.passageSummary);
-  if (details && spec.review?.scenarios)
-    lines.push(...auditScenarios(spec.requirements ?? [], spec.review.scenarios).details);
+  if (scenarios) lines.push(...scenarios.details);
   else if (spec.review?.scenarioSummary) lines.push(spec.review.scenarioSummary);
   if (spec.review) lines.push(describeReview(spec.review, details));
   if (spec.unmatched)
