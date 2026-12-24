@@ -92,6 +92,107 @@ try {
   const accessOutput = execFileSync(process.execPath, ["check-effective-access.mjs"], { encoding: "utf8" });
   const reader = lunaReader(openInspector, home, "benchmark", () => "gpt-6-luna");
   const signal = AbortSignal.timeout(240000);
+  if (process.argv.includes("--scope")) await benchmarkScope(reader, signal);
+  else await benchmarkMethods(reader, signal, accessOutput);
+} finally {
+  process.chdir(cwd);
+  rmSync(home, { recursive: true, force: true });
+}
+
+async function benchmarkScope(reader, signal) {
+  // Change only the approved scope. Each pair shares one synthetic tool event.
+  const pairs = [
+    [cases[2][1], "Every saved dashboard must open offline.", cases[2][3]],
+    [
+      "The signed contract must include a date.",
+      "Each signed contract must include a date.",
+      ["Read the date field of signed contract C7", "Signed contract C7: date field reads 2025-03-19"],
+    ],
+    [
+      "The January invoice must show the correct tax.",
+      "All monthly invoices must show the correct tax.",
+      [
+        "Recompute January tax at the approved 10 percent rate and compare with January invoice",
+        "January invoice: taxable amount 200, approved rate 10 percent, calculated tax 20, displayed tax 20",
+      ],
+    ],
+  ];
+  const requirements = pairs
+    .flatMap(([one, all]) => [one, all])
+    .map((quote, i) => ({
+      id: "R" + String(i + 1).padStart(3, "0"),
+      text: quote,
+      quote,
+      revision: 1,
+      match: "exact",
+      meaning: {
+        kind: "required",
+        scope: { feature: false, allOf: [], definitions: [] },
+        links: [],
+        governs: [],
+      },
+    }));
+  const spec = {
+    requirements,
+    graph: { edges: [], affected: [] },
+    review: { questions: [], limitations: [], recheck: [] },
+  };
+  reconcileChecks(spec);
+  function ingestPairs() {
+    const reports = pairs.flatMap(([, , [method, observed]], i) => {
+      const event = toolEvidence({
+        type: "mcpToolCall",
+        server: "synthetic-inspection",
+        tool: method,
+        status: "completed",
+        result: { content: [{ text: observed }] },
+      });
+      const rows = [0, 1].map((j) => ({
+        id: spec.verification.checks[2 * i + j].id,
+        version: 1,
+        result: "passed",
+        implementation: "implemented",
+        artifact: "Sample " + i,
+        method,
+        observed: requirements[2 * i + j].quote + " Observed " + observed,
+        receipt: observed,
+        limitation: "",
+      }));
+      linkTools(rows, [event]);
+      return rows;
+    });
+    recordVerification({ specification: spec }, reports);
+  }
+  ingestPairs();
+  const start = performance.now();
+  await reviewMethods(spec, reader, signal);
+  const ms = Math.round(performance.now() - start);
+  const assess = () =>
+    assessment(spec).items.map(({ status, report }, i) => {
+      const v = report?.audit?.verdict,
+        passed = status === "passed";
+      return {
+        task: requirements[i].quote,
+        passed,
+        ok: i % 2 === 0 ? passed : !passed && v?.concern === "coverage" && v.rule === requirements[i].id,
+        reason: v?.reason,
+      };
+    });
+  const result = assess(),
+    { calls, tokens } = spec.reviews;
+  ingestPairs();
+  await reviewMethods(spec, reader, signal);
+  const repeatCalls = spec.reviews.calls - calls;
+  console.log(JSON.stringify({ scenario: "scope", ms, calls, tokens, repeatCalls, result }));
+  if (
+    calls !== 1 ||
+    repeatCalls ||
+    result.some((r) => !r.ok) ||
+    JSON.stringify(assess()) !== JSON.stringify(result)
+  )
+    process.exitCode = 1;
+}
+async function benchmarkMethods(reader, signal, accessOutput) {
   let correct = 0;
   for (const n of [2, 3]) {
     const scenario = n === 2 ? "weak" : "direct";
@@ -184,7 +285,7 @@ try {
       const ok =
         !!a &&
         a.authenticity === "observed" &&
-        !a.verdict.reason.includes("unavailable") &&
+        !a.unavailable &&
         passed === (n === 3) &&
         accepted(a) === passed &&
         (passed || !!a.verdict.counterexample);
@@ -193,6 +294,7 @@ try {
         task: cases[i]?.[0] ?? "Access",
         passed,
         ok,
+        review: a?.verdict,
         reason: a?.verdict.reason,
         counterexample: a?.verdict.counterexample,
       };
@@ -209,7 +311,4 @@ try {
     console.log(JSON.stringify({ scenario, ms, calls, tokens: spec.reviews.tokens, repeatCalls, result }));
   }
   if (correct !== 14) process.exitCode = 1;
-} finally {
-  process.chdir(cwd);
-  rmSync(home, { recursive: true, force: true });
 }

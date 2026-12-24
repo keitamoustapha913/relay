@@ -123,6 +123,8 @@ test("a real query filter hidden behind a helper reaches the same review and cha
       prompt = p;
       return respond({
         basis: "neither",
+        concern: "evidence",
+        rule: "R001",
         assumptions: "The query silently skips inactive rows.",
         conclusion: "unsupported",
         recommendation: "Count all records directly.",
@@ -381,4 +383,29 @@ test("shared helper excerpts are sent once inside a batch, and neither sources n
   assert.match(seen, /identicalSourceInCase/);
   assert.equal(g.specification!.reviews!.calls, 1);
   assert.doesNotMatch(JSON.stringify(g), /inspectAllRows/);
+});
+
+test("an incidental source excerpt cannot independently justify dropping a governing rule", async () => {
+  const { evaluateMethods, attach, accepted } = await import("../src/goals/adequacy.ts");
+  const root = project({ "component.ts": "export const title = 'public';" });
+  const target: { audit?: import("../src/goals/adequacy.ts").Audit } = {};
+  const tool = command("inspect-label", "Label says public.");
+  attach(target, { artifact: "component.ts" }, tool.text, [tool]);
+  await evaluateMethods(
+    make().specification!,
+    [
+      {
+        target,
+        scope: { exclude: ["restricted"], rules: [{ id: "R001" }] },
+        binding: "1",
+        revision: 1,
+        claim: "public",
+      },
+    ],
+    async () => respond({ basis: "alternative" }),
+    signal,
+    snapshot(root),
+  );
+  assert.equal(accepted(target.audit), false);
+  assert.equal(target.audit?.confidence, "limited");
 });

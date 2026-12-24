@@ -390,6 +390,12 @@ Use `/goal review` for the overall status and `/goal review R001` for the detail
 
 Relay keeps the most recent 32 eligible text results in memory per turn for ordinary checks. A quote must identify a single complete result of up to 1,600 characters. For large deliverables, use focused checks that report their method and coverage. A screenshot alone cannot establish a text result. Relay saves the verdict and fingerprints for reuse. The underlying builder report, quoted findings and review explanations remain part of the goal record. Changes to tracked files or expectations can require another review. Repeating an equivalent rejected search with the same output cannot produce a pass. The usual one focused recovery per check version still applies.
 
+### What a check must cover
+
+Relay asks Luna to judge the subject named in the original requirement. If the task says the saved dashboard must open offline, opening it with networking disabled can establish that. If **every** saved dashboard must open offline, checking one requires evidence that it is the entire applicable set or another way to establish full coverage.
+
+Luna identifies missing evidence, incomplete coverage or genuinely ambiguous wording and cites the relevant requirement. Relay checks that the citation belongs to this check. A hypothetical extra scenario can appear in `/goal review` without becoming a new task. A missing or unrelated citation leaves the result unresolved. This happens in the existing review request. See the [scope benchmark](docs/verification-benchmark.md#phase-4ap-results).
+
 ### How Relay checks the test itself
 
 A deletion test can report zero customers while counting only active accounts. Relay now looks for the script, its helpers and the filters they use. It includes relevant excerpts in the existing Luna review. The inspector reads permitted project snapshots and selected tool fields. It never runs those scripts itself.

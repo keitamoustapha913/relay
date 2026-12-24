@@ -64,15 +64,14 @@ export function expectation(spec: Specification, c: Check) {
   ];
   if (c.workflow) targets.push("Establish every named outcome in one integrated case.");
   if (c.challenge) targets.push("Try the reviewed counterexample and explain the result.");
+  // Keep the focus separate from definitions and other governing context.
+  // A population in a related rule need not be the subject of this check.
   if (
-    c.discovery ||
-    ids.some((id) => spec.requirements?.find((r) => r.id === id)?.meaning?.governs?.length) ||
-    /\b(all|each|every|none|never|no)\b/i.test(property)
+    !c.discovery &&
+    rules.some((r) => ids.includes(r.id) && /\b(?:all|every|each|none|never|entire)\b/i.test(r.original))
   )
-    targets.push(
-      "Identify the population, justify membership and show complete applicable coverage for this target.",
-    );
-  return { property, rules, targets, challenge: c.challenge };
+    targets.push("Cover the full set where required, respecting conditions and exceptions.");
+  return { property, focus: ids, rules, targets, challenge: c.challenge };
 }
 
 // Do not consume a repeat flag on a planner-only turn, or while another
@@ -116,7 +115,14 @@ export async function reviewMethods(
         binding: exclusionBinding(spec, d, d.proposed!),
         revision: ids.map((id) => spec.requirements?.find((r) => r.id === id)?.revision),
         changed: changes(ids),
-        scope: { exclude: d.proposed, feature: d.feature, artifact: d.artifact, rules: context(spec, ids) },
+        scope: {
+          exclude: d.proposed,
+          feature: d.feature,
+          artifact: d.artifact,
+          rules: context(spec, ids),
+          target:
+            "Require a performed check of the defining criterion. Attached source alone cannot substitute. If supported use concern none, rule empty. Otherwise give a concrete counterexample.",
+        },
         claim: d.evidence,
       });
     }

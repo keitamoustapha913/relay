@@ -8,6 +8,8 @@ import type { Goal } from "../src/goals/goal.ts";
 import type { Verdict } from "../src/goals/adequacy.ts";
 
 export const supported: Verdict = {
+  concern: "none",
+  rule: "",
   basis: "primary",
   assumptions: "",
   relevance: "yes",

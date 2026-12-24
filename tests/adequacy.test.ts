@@ -55,6 +55,8 @@ function goal(...items: { text: string; [key: string]: unknown }[]) {
 }
 const backup = () => goal(rule("The backup must restore the original records."));
 const yes: Verdict = {
+  concern: "none",
+  rule: "",
   basis: "primary",
   assumptions: "",
   relevance: "yes",
@@ -67,6 +69,8 @@ const yes: Verdict = {
   recommendation: "",
 };
 const no: Verdict = {
+  concern: "evidence",
+  rule: "R001",
   basis: "neither",
   assumptions: "",
   relevance: "no",
@@ -501,4 +505,73 @@ test("Adaptive takes the final tool result after many reads and improves a weak 
   assert.match(calls[0], /exists.mjs/);
   assert.match(calls[1], /restore.mjs/);
   assert.equal(approvedDocument(g), before);
+});
+
+test("an imagined second subject is informational only when direct proof already passes", async () => {
+  const g = goal(rule("The application's saved dashboard must open offline."));
+  const output = "Dashboard 42 ready offline. All three saved cards opened.";
+  const item = { ...report(output), artifact: "Dashboard 42", method: "Restart offline and open saved cards" };
+  const ingest = () => submit(g, [tool(output, "open-offline 42")], item);
+  ingest();
+  const verdict: Verdict = {
+    ...yes,
+    concern: "speculation",
+    rule: "R001",
+    reason: "The saved dashboard opened offline.",
+    counterexample: "Another dashboard might require a network.",
+  };
+  await reviewMethods(
+    g.specification!,
+    async (prompt) => {
+      assert.match(prompt, /"focus":\["R001"\]/);
+      assert.doesNotMatch(prompt, /Cover the full set/);
+      return answer(verdict);
+    },
+    signal,
+  );
+  assert.equal(completion(g).state, "clear");
+  assert.match(reviewRequest(g, "review R001")!, /Outside this check: Another dashboard/);
+  assert.doesNotMatch(verificationGuide(g), /Another dashboard/);
+  ingest();
+  await reviewMethods(g.specification!, read, signal);
+  assert.equal(g.specification!.reviews!.calls, 1);
+});
+
+test("full-set coverage and genuine ambiguity still block work with a cited reason", async () => {
+  for (const [text, concern] of [
+    ["Every invoice must display its tax amount.", "coverage"],
+    ["The report must include the approved total.", "ambiguity"],
+  ] as const) {
+    const g = goal(rule(text));
+    submit(g);
+    await reviewMethods(
+      g.specification!,
+      async (prompt) => {
+        if (concern === "coverage") assert.match(prompt, /Cover the full set/);
+        return answer({
+          ...no,
+          concern,
+          reason: concern === "coverage" ? "Only one invoice was checked." : "Two totals are marked approved.",
+        });
+      },
+      signal,
+    );
+    assert.equal(completion(g).state, "checks");
+    assert.ok(verificationGuide(g).includes("R001 (" + concern + ")"));
+  }
+});
+
+test("unrelated citations cannot steer recovery and speculation cannot excuse incomplete evidence", async () => {
+  for (const v of [
+    { ...no, rule: "R999", recommendation: "Invent a new project." },
+    { ...no, concern: "speculation" as const, recommendation: "Invent a new project." },
+    { ...yes, concern: "speculation" as const, rule: "R001", coverage: "partial" as const },
+    { ...yes, concern: "coverage" as const, rule: "R001" },
+  ]) {
+    const g = backup();
+    submit(g);
+    await reviewMethods(g.specification!, async () => answer(v), signal);
+    assert.equal(completion(g).state, "checks");
+    assert.doesNotMatch(verificationGuide(g), /Invent a new project/);
+  }
 });
