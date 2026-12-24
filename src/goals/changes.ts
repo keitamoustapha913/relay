@@ -1,3 +1,4 @@
+import { runtimeGraph } from "./discovery.ts";
 import type { Goal } from "./goal.ts";
 import type { Specification, Requirement } from "./specification.ts";
 import { compare, evaluate, type Expression } from "./logic.ts";
@@ -141,9 +142,14 @@ export function recordChanges(previous: Specification, next: Specification, revi
     for (const id of v.ids) seeds.add(id);
   }
   if (!direct.length && !seeds.size && !decisions.length) return;
-  const affected = propagate([previous.graph, next.graph], seeds);
+  const graphs = [runtimeGraph(previous), runtimeGraph(next)];
+  const affected = propagate(graphs, seeds);
+  // The graph's review metadata also controls reuse of completed steps.
+  // Keep the reviewed edges and digest intact.
+  if (next.graph && (previous.discoveries?.length || next.discoveries?.length))
+    next.graph.affected = [...affected].filter((id) => currentRows.has(id));
   const definite = propagate(
-    [previous.graph, next.graph],
+    graphs,
     direct.filter((d) => d.kind !== "Editorial").map((d) => d.id),
     true,
   );
@@ -262,7 +268,7 @@ function filesFor(goal: Goal, n: number) {
 export function affectedSteps(goal: Goal, ids: string[], steps: number[]) {
   const plan = goal.autonomous!.plan!,
     affected = new Set(steps);
-  const impacted = propagate([goal.specification?.graph], ids);
+  const impacted = propagate([goal.specification && runtimeGraph(goal.specification)], ids);
   plan.steps.forEach((_, i) => {
     if ([...(plan.stepRules?.[i] ?? []), ...(plan.stepRoots?.[i] ?? [])].some((id) => impacted.has(id)))
       affected.add(i + 1);

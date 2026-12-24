@@ -370,6 +370,8 @@ These checks depend on the examples identified during review and the builder's o
 
 If every administrative endpoint needs a second sign-in check, a new settings endpoint needs one too. During a goal, the builder reports new features, where it found them and the evidence for how they fit the existing rules. Relay adds checks for applicable mandatory rules without changing the approved plan. A missing label leaves the question open. A confirmed exclusion needs evidence, and changes to tracked files reopen affected exclusions.
 
+Relay marks these connections as “Found during work” and follows the same definitions, exceptions and prerequisites as the original rules. For example, an administrative export brings the sign-in rule and its definition into the reporting service’s instructions, even after resuming. Changing that definition flags the service for another check. Discoveries stay separate from the approved requirements.
+
 Use `/goal review` for the list and `/goal review R001` for the supporting details. This relies on what the builder reports. Relay does not independently scan the entire project or authorize new work.
 
 ### Checking that features still work together

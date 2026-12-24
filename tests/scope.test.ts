@@ -473,3 +473,160 @@ test("broadening a rule also covers an earlier discovery without a second report
   assert.match(match.check.expected, /Invoice preview.*All pages/);
   assert.equal(match.check.workflow?.find((p) => p.id === "R002")?.revision, 2);
 });
+
+const { collect, explain } = await import("../src/goals/governing.ts");
+const { stepDocument } = await import("../src/goals/autonomous.ts");
+const service = item("Build a reporting service.");
+const mfa = item("Every administrative endpoint requires MFA.", undefined, ["admin"]);
+mfa.links.push({ relation: "defined_by", target: 3 });
+const meaning = item("MFA means a password plus a second factor.");
+meaning.kind = "definition";
+const endpoint = {
+  ...discovered,
+  feature: "Administrative export",
+  artifact: "export.ts",
+  categories: ["admin"],
+  evidence: "The export route is registered under /admin.",
+};
+
+test("a discovered endpoint brings its rule and definition into the live handoff", () => {
+  const g = make([service, mfa, meaning]);
+  const spec = g.specification!;
+  const context = () => collect(spec, ["R001"]);
+  assert.deepEqual(
+    context().entries.map((e) => e.row.id),
+    ["R001"],
+  );
+  const graph = JSON.stringify(spec.graph);
+  recordDiscoveries(g, [endpoint]);
+  assert.deepEqual(
+    context().entries.map((e) => e.row.id),
+    ["R001", "R002", "R003"],
+  );
+  assert.match(explain(context()).join("\n"), /Via R001.*Administrative export.*export.ts/);
+  assert.match(JSON.stringify(handoff(g)), /Administrative export.*MFA means/);
+  assert.equal(JSON.stringify(spec.graph), graph);
+  assert.equal(spec.requirements!.length, 3);
+  assert.equal(assessment(spec).items.filter((i) => i.check.discovery).length, 1);
+});
+
+test("revising a discovered rule's definition reopens the service and its combined check", () => {
+  const g = make([service, mfa, meaning]);
+  recordDiscoveries(g, [endpoint]);
+  const updated = {
+    ...meaning,
+    source: "V1",
+    text: "MFA means a password plus a hardware key.",
+    quote: "MFA means a password plus a hardware key.",
+  };
+  g.specification!.clarifications = [updated.quote];
+  applyReview(g, [service, mfa, updated], {
+    ...review,
+    changes: [
+      { action: "revise", from: ["R003"], targets: [3], reason: "Change second factor", source: "", quote: "" },
+    ],
+  });
+  assert.ok(g.specification!.changes!.at(-1)!.effective.R001 > 1);
+  assert.ok(
+    assessment(g.specification!)
+      .items.find((i) => i.check.discovery)!
+      .check.workflow!.some((p) => p.id === "R001" && p.effective > 1),
+  );
+});
+
+test("approved work keeps the new path after saving, and a changed dependency reopens the step", async () => {
+  const { affectedSteps } = await import("../src/goals/changes.ts");
+  const g = make([service, mfa, meaning]);
+  g.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: service.text,
+      steps: ["Build"],
+      needs: [],
+      stepRoots: [["R001"]],
+      stepRules: [["R001"]],
+    },
+  };
+  approve(g);
+  const approved = approvedDocument(g);
+  recordDiscoveries(g, [endpoint]);
+  saveGoal("endpoint", g);
+  const restored = loadGoal("endpoint")!;
+  assert.equal(approvedDocument(restored), approved);
+  assert.deepEqual(restored.autonomous!.plan!.stepRules, [["R001"]]);
+  assert.match(stepDocument(restored, [1]), /Administrative export.*export.ts[\s\S]*MFA means a password/);
+  assert.deepEqual([...affectedSteps(restored, ["R003"], [])], [1]);
+  const dir = mkdtempSync(join(home, "dependency-"));
+  writeFileSync(join(dir, "auth.ts"), "one");
+  capture(restored, [{ file: "auth.ts", requirements: ["R002"] }], dir);
+  writeFileSync(join(dir, "auth.ts"), "two");
+  inspect(restored, dir);
+  assert.ok(restored.specification!.regression!.impact!.dependent.includes("R001"));
+});
+
+test("discovered paths follow prerequisites and evaluate only the named exception", () => {
+  const exception = { ...item("Demo endpoints may skip MFA."), logic: '["fact","demo"]' };
+  exception.kind = "permitted";
+  exception.links.push({
+    relation: "exception_to",
+    target: 2,
+    basis: "explicit",
+    scope: "demo",
+    applies: "conditional",
+    evidence: exception.quote,
+  });
+  const guarded = { ...mfa, links: [...mfa.links, { relation: "depends_on", target: 5 } as Link] };
+  const g = make([service, guarded, meaning, exception, item("Configure authentication."), global]);
+  recordDiscoveries(g, [endpoint]);
+  const view = (demo: boolean) =>
+    collect(g.specification!, ["R001"], { facts: new Map([["R002", { demo }]]) }).entries;
+  const state = (demo: boolean, id: string) => view(demo).find((e) => e.row.id === id)?.state;
+  assert.equal(state(false, "R005"), "always");
+  assert.ok(view(false).some((e) => e.row.id === "R004"));
+  assert.equal(state(true, "R002"), "excluded");
+  assert.equal(state(true, "R005"), "excluded");
+  assert.equal(state(true, "R006"), "always");
+});
+
+test("a missing label stays open for verification and an exclusion applies to only that feature", () => {
+  const g = make([service, mfa, meaning]);
+  const view = () => collect(g.specification!, ["R001"]).entries.find((e) => e.row.id === "R002");
+  recordDiscoveries(g, [{ ...endpoint, categories: [] }]);
+  assert.equal(view()?.state, "unknown");
+  assert.equal(completion(g).state, "checks");
+  recordDiscoveries(g, [
+    {
+      ...endpoint,
+      categories: [],
+      absent: ["admin"],
+      evidence: "This export is registered under the public router only.",
+    },
+  ]);
+  assert.equal(view(), undefined);
+  recordDiscoveries(g, [
+    { ...endpoint, feature: "Admin import" },
+    { ...endpoint, feature: "Admin settings" },
+  ]);
+  assert.equal(view()?.state, "always");
+  assert.equal(view()?.via.length, 2);
+});
+
+test("a completed step cannot bypass a hold on a discovered prerequisite", async () => {
+  const { safeSteps } = await import("../src/goals/partial.ts");
+  const g = make([service, mfa, meaning, item("Write a guide.")]);
+  g.autonomous = {
+    revisions: [],
+    evidence: ["Service built", ""],
+    plan: {
+      understanding: service.text,
+      steps: ["Build service", "Write guide"],
+      needs: [],
+      stepRoots: [["R001"], ["R004"]],
+      stepRules: [["R001"], ["R004"]],
+    },
+  };
+  const safe = () => safeSteps(g, [2], new Set(["R003"]), new Set());
+  assert.ok(safe().includes(1));
+  recordDiscoveries(g, [endpoint]);
+  assert.deepEqual(safe(), [2]);
+});

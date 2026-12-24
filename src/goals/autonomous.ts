@@ -5,7 +5,7 @@ import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
 import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,reviewFields,type Review} from "./meaning.ts";
-import { briefing } from "./governing.ts";
+import { briefing, discoveryContext } from "./governing.ts";
 import { checkRelationships, mapSteps } from "./relationships.ts";
 import { originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
@@ -258,7 +258,7 @@ export function approvedDocument(goal: Goal) {
 }
 
 export function stepDocument(goal:Goal, steps:number[], singleAssignment=true){
-  const approved=approvedDocument(goal);
+  const approved=[approvedDocument(goal),discoveryContext(goal.specification)].filter(Boolean).join("\n");
   const runtime=[...runtimeLines(goal),changeGuide(goal)].filter(Boolean);
   if(runtime.length)return approved+"\nDecisions after approval. Keep the approved scope and access. Never work on held steps or claim full completion with an open question.\n"+runtime.join("\n");
   if(goal.autonomous?.partial)return approved;

@@ -1,3 +1,6 @@
+import { current } from "./conflicts.ts";
+import { authorityConflicts } from "./source-authority.ts";
+import type { Graph } from "./relationships.ts";
 import { matchesScope, scoped, scopeMatcher, scopeText } from "./scope.ts";
 import type { Specification, Requirement } from "./specification.ts";
 import { describeExpression } from "./logic.ts";
@@ -148,4 +151,70 @@ export function discoveryGuide(spec: Specification) {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+export const mandatory = (r: Requirement) =>
+  ["required", "prohibited", "constraint"].includes(r.meaning?.kind ?? "");
+export function exclusions(spec: Specification) {
+  const excluded = new Map<string, string>();
+  for (const d of current(spec))
+    if (d.winner) for (const id of d.ids) if (id !== d.winner) excluded.set(id, d.id + " · " + d.reason);
+  for (const r of spec.requirements ?? [])
+    if (r.meaning?.state === "not_applicable") {
+      const why = spec.choices?.find(
+        (c) =>
+          c.status === "current" &&
+          c.route === "skip" &&
+          c.state === "not_applicable" &&
+          c.links.some((l) => l.id === r.id && l.revision === r.revision),
+      );
+      if (why) excluded.set(r.id, why.reason);
+    }
+  return excluded;
+}
+export function eligibleRows(spec: Specification) {
+  const rows = spec.requirements!,
+    disputed = authorityConflicts(rows),
+    excluded = exclusions(spec);
+  return new Map(
+    rows
+      .filter(
+        (r) => mandatory(r) && !disputed.has(r.id) && !excluded.has(r.id) && r.meaning?.state !== "not_applicable",
+      )
+      .map((r) => [r.id, r]),
+  );
+}
+
+// Build an execution-only view. Never persist these inferred links in the
+// reviewed graph or use them to grant work to a builder.
+export function runtimeGraph(spec: Specification): Graph {
+  const graph = spec.graph ?? { edges: [], affected: [] };
+  if (!spec.discoveries?.length || !spec.requirements?.length) return graph;
+  const eligible = eligibleRows(spec);
+  const edges = [...graph.edges];
+  const positions = new Map(spec.discoveries.map((d, i) => [d, i + 1]));
+  for (const { feature, rule, state } of discoveredScopes(spec, eligible)) {
+    const from = feature.requirement;
+    if (state === "outside") continue;
+    edges.push({
+      id: "DISC-" + positions.get(feature) + "-" + rule,
+      from,
+      to: rule,
+      type: "constrained_by",
+      versions: [
+        {
+          revision: 1,
+          fromVersion: eligible.get(from)!.revision!,
+          toVersion: eligible.get(rule)!.revision!,
+          applies: state === "applies" ? "always" : state,
+          scope: "Found during work · " + feature.feature + " (" + feature.artifact + ")",
+          basis: "inferred",
+          source: feature.artifact,
+          evidence: feature.evidence,
+          active: true,
+        },
+      ],
+    });
+  }
+  return { edges, affected: graph.affected };
 }

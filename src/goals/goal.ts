@@ -2,7 +2,7 @@ import {completionLine} from "./completion.ts";
 import {regressionLines} from "./regression.ts";
 import {assessment,counts,saveStates} from "./verification.ts";
 import {changeGuide} from "./changes.ts";
-import {collect,explain} from "./governing.ts";
+import {collect,explain,discoveryContext} from "./governing.ts";
 import {checks} from "./observations.ts";
 import { requirementList, sourcePath, sourceGuide, type Specification } from "./specification.ts";
 import { metrics } from "../adaptive/schedule.ts";
@@ -104,7 +104,7 @@ export function handoff(goal: Goal, guidance = ""): UserInput[] {
   const spec = goal.specification;
   const roots = !goal.autonomous && spec?.graph
     ? spec.requirements?.filter(r => r.meaning?.scope?.feature).map(r => r.id) : undefined;
-  const summary = roots?.length ? explain(collect(spec!,roots),false).join("\n") : "";
+  const summary = [roots?.length ? explain(collect(spec!,roots),false).join("\n") : "", !goal.autonomous && discoveryContext(spec)].filter(Boolean).join("\n");
   const input: UserInput[] = [{
     type: "text",
     text: `Goal: ${goal.objective}

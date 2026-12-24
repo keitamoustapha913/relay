@@ -1,3 +1,4 @@
+import { runtimeGraph } from "./discovery.ts";
 import { createHash } from "node:crypto";
 import { constants, openSync, closeSync, readSync, fstatSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -97,8 +98,9 @@ export function inspect(goal: Goal, root = process.cwd()) {
     reconsider = true;
   }
   if (reconsider) reconcileChecks(spec);
-  const definite = propagate([spec.graph], direct, true);
-  const affected = propagate([spec.graph], direct);
+  const graph = runtimeGraph(spec);
+  const definite = propagate([graph], direct, true);
+  const affected = propagate([graph], direct);
   const plan = goal.autonomous?.plan;
   // Scheduling order alone is only a possible dependency.
   const steps = new Set<number>();
@@ -109,7 +111,7 @@ export function inspect(goal: Goal, root = process.cwd()) {
       if (job.after.some((n) => steps.has(n))) for (const id of ids) affected.add(id);
     }
   });
-  const all = propagate([spec.graph], affected);
+  const all = propagate([graph], affected);
   const passed = assessment(spec).items.filter((i) => i.status === "passed");
   const recheck = passed
     .filter((i) => participants(i.check).some((id) => all.has(id)))

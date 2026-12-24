@@ -2,6 +2,9 @@ import { authorityConflicts } from "./source-authority.ts";
 import { challengeCases, numericExample, type Challenge } from "./counterexamples.ts";
 import {
   discoveredScopes,
+  eligibleRows,
+  mandatory,
+  exclusions,
   discoveryField,
   discoveryGuide,
   hasScopes,
@@ -9,7 +12,7 @@ import {
   mergeDiscoveries,
 } from "./discovery.ts";
 import { authority } from "./authority.ts";
-import { current } from "./conflicts.ts";
+
 import { results } from "./evaluation.ts";
 import { collect } from "./governing.ts";
 import { describeExpression } from "./logic.ts";
@@ -65,7 +68,6 @@ const plain = (s: unknown) =>
         .trim()
         .slice(0, 800)
     : "";
-const mandatory = (r: Requirement) => ["required", "prohibited", "constraint"].includes(r.meaning?.kind ?? "");
 const key = (c: Check) =>
   [
     c.requirement,
@@ -79,18 +81,6 @@ const key = (c: Check) =>
 
 // Review examples compare interpretations. These checks require separate
 // evidence of the combined behavior in the actual deliverable.
-function eligibleRows(spec: Specification) {
-  const rows = spec.requirements!,
-    disputed = authorityConflicts(rows),
-    excluded = exclusions(spec);
-  return new Map(
-    rows
-      .filter(
-        (r) => mandatory(r) && !disputed.has(r.id) && !excluded.has(r.id) && r.meaning?.state !== "not_applicable",
-      )
-      .map((r) => [r.id, r]),
-  );
-}
 function workflows(spec: Specification) {
   const rows = spec.requirements!;
   const eligible = eligibleRows(spec);
@@ -286,23 +276,6 @@ export function ensureChecks(spec?: Specification) {
     reconcileChecks(spec);
 }
 
-function exclusions(spec: Specification) {
-  const excluded = new Map<string, string>();
-  for (const d of current(spec))
-    if (d.winner) for (const id of d.ids) if (id !== d.winner) excluded.set(id, d.id + " · " + d.reason);
-  for (const r of spec.requirements ?? [])
-    if (r.meaning?.state === "not_applicable") {
-      const why = spec.choices?.find(
-        (c) =>
-          c.status === "current" &&
-          c.route === "skip" &&
-          c.state === "not_applicable" &&
-          c.links.some((l) => l.id === r.id && l.revision === r.revision),
-      );
-      if (why) excluded.set(r.id, why.reason);
-    }
-  return excluded;
-}
 const names = {
   visual: "Inspect appearance",
   human: "User assessment",
