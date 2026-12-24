@@ -354,6 +354,12 @@ Relay checks the rules behind mandatory work before approval and again before co
 
 Use `/goal review` or `/goal status` to see why completion is pending or on hold. During an approved goal, Relay keeps working on steps it can establish are independent. Clarify a held rule in live chat or with `/goal resume` followed by your answer. Relay checks the clarification against the original approval. Material changes still need review.
 
+### Features found during work
+
+If every administrative endpoint needs a second sign-in check, a new settings endpoint needs one too. During a goal, the builder reports new features, where it found them and the evidence for how they fit the existing rules. Relay adds checks for applicable mandatory rules without changing the approved plan. A missing label leaves the question open. A confirmed exclusion needs evidence, and changes to tracked files reopen affected exclusions.
+
+Use `/goal review` for the list and `/goal review R001` for the supporting details. This relies on what the builder reports. Relay does not independently scan the entire project or authorize new work.
+
 ### Checking that features still work together
 
 A full goal review can add combined checks. For example, Relay can ask the builder to create a task, rename it, refresh the page and find the new title. Passing separate checks for editing and searching leaves that whole sequence unverified. A worker in a separate project copy cannot certify a change another worker has yet to publish.

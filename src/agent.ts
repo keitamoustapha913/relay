@@ -1,6 +1,6 @@
 import {guardResume,inspectSaved} from "./goals/completion.ts";
 import {inspect,capture,regressionGuide} from "./goals/regression.ts";
-import {ensureChecks,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
+import {ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
@@ -789,6 +789,7 @@ relay --version        Show the installed version`);
             inspect(goal);
             observe(goal,report.observations);
             recordVerification(goal,report.verification);
+            recordDiscoveries(goal,report.discoveries);
             capture(goal,report.trackedFiles);
             if(!goal.autonomous&&goal.specification&&report.revise){
               const sent=messages.pending.slice(0,turn.included).filter(m=>!turn.unsent.includes(m));

@@ -1,3 +1,11 @@
+import {
+  discoveredScopes,
+  discoveryField,
+  discoveryGuide,
+  hasScopes,
+  identity,
+  mergeDiscoveries,
+} from "./discovery.ts";
 import { authority } from "./authority.ts";
 import { current } from "./conflicts.ts";
 import { results } from "./evaluation.ts";
@@ -26,6 +34,8 @@ type Evidence = {
 };
 type Participant = { id: string; revision: number; effective: number };
 type Check = {
+  discovery?: string;
+  uncertainScope?: boolean;
   workflow?: Participant[];
   id: string;
   version: number;
@@ -50,21 +60,29 @@ const plain = (s: unknown) =>
         .slice(0, 800)
     : "";
 const mandatory = (r: Requirement) => ["required", "prohibited", "constraint"].includes(r.meaning?.kind ?? "");
-const key = (c: Check) => [c.requirement, c.level, c.method, c.expected, c.workflow?.map((p) => p.id)].join("\n");
+const key = (c: Check) =>
+  [c.requirement, c.level, c.method, c.expected, c.discovery, c.workflow?.map((p) => p.id)].join("\n");
 
 // Review examples compare interpretations. These checks require separate
 // evidence of the combined behavior in the actual deliverable.
-function workflows(spec: Specification) {
+function eligibleRows(spec: Specification) {
   const rows = spec.requirements!,
     excluded = exclusions(spec);
-  const eligible = new Map(
+  return new Map(
     rows
       .filter((r) => mandatory(r) && !excluded.has(r.id) && r.meaning?.state !== "not_applicable")
       .map((r) => [r.id, r]),
   );
-  const selected = new Map<string, { members: Participant[]; action: string }>();
+}
+function workflows(spec: Specification) {
+  const rows = spec.requirements!;
+  const eligible = eligibleRows(spec);
+  const selected = new Map<
+    string,
+    { members: Participant[]; action: string; discovery?: string; uncertainScope?: boolean }
+  >();
 
-  function add(ids: string[], action: string) {
+  function add(ids: string[], action: string, discovery?: string, uncertainScope?: boolean) {
     const members = [...new Set(ids)]
       .sort()
       .map((id) => eligible.get(id))
@@ -74,12 +92,18 @@ function workflows(spec: Specification) {
         revision: r.revision!,
         effective: spec.changes?.findLast((c) => c.effective[r.id])?.effective[r.id] ?? r.revision!,
       }));
-    if (members.length < 2 || members.length !== new Set(ids).size) return;
+    if ((!discovery && members.length < 2) || members.length !== new Set(ids).size) return;
 
-    selected.set(JSON.stringify([members, action]), { members, action });
+    selected.set(JSON.stringify([members, action, discovery]), { members, action, discovery, uncertainScope });
   }
   const proposed = spec.review?.workflows;
-  if (proposed === undefined) return [];
+  function includeDiscoveries() {
+    for (const { feature, rule, state, action } of discoveredScopes(spec, eligible)) {
+      if (state !== "outside") add([feature.requirement, rule], action, identity(feature), state === "unknown");
+    }
+    return [...selected.values()];
+  }
+  if (proposed === undefined) return includeDiscoveries();
   if (!Array.isArray(proposed)) throw new Error("Missing workflow checks.");
   for (const w of proposed) {
     if (
@@ -120,7 +144,7 @@ function workflows(spec: Specification) {
   }
   for (const ids of groups.values())
     add([...ids], "Check these linked requirements together in the same applicable case.");
-  return [...selected.values()];
+  return includeDiscoveries();
 }
 
 // Allocate identities during review, never from a builder's report. Old
@@ -173,7 +197,7 @@ export function reconcileChecks(spec: Specification) {
       }
     }
   }
-  for (const { members, action } of workflows(spec)) {
+  for (const { members, action, discovery, uncertainScope } of workflows(spec)) {
     const first = members[0];
     const item: Check = {
       id: "",
@@ -185,17 +209,26 @@ export function reconcileChecks(spec: Specification) {
       method: "scenario",
       quote: members.map((p) => p.id).join(" + "),
       expected: action,
-      workflow: members,
+      workflow: members.length > 1 ? members : undefined,
+      discovery,
+      uncertainScope,
       reports: [],
     };
     const prior = active.get(key(item));
-    if (prior && JSON.stringify(prior.workflow) === JSON.stringify(members)) retained.add(prior);
+    if (
+      prior &&
+      prior.revision === item.revision &&
+      prior.effective === item.effective &&
+      JSON.stringify(prior.workflow) === JSON.stringify(item.workflow)
+    )
+      retained.add(prior);
     else added.push(item);
   }
   // Continue the same check across a revised expectation only for a unique
   // one-to-one match. Splits and merges must never borrow unrelated evidence.
   const removed = previous.filter((c) => !c.retired && !retained.has(c));
-  const group = (c: Check) => [c.requirement, c.level, c.method, c.workflow?.map((p) => p.id)].join("/");
+  const group = (c: Check) =>
+    [c.requirement, c.level, c.method, c.discovery, c.workflow?.map((p) => p.id)].join("/");
   function unique(items: Check[]) {
     const map = new Map<string, Check | undefined>();
     for (const c of items) map.set(group(c), map.has(group(c)) ? undefined : c);
@@ -356,6 +389,10 @@ export function assessment(spec: Specification) {
           needed = workflowGap(check, report);
           if (needed) status = "unknown";
         }
+        if (check.uncertainScope && !["failed", "blocked", "outdated", "not applicable"].includes(status)) {
+          status = "unknown";
+          needed = "Report evidence of which categories apply to this feature.";
+        }
         if (check.level === "F3" && status === "unknown") needed = measured.get(row.id)?.coverage.missing[0];
         return { check, status, built, report, needed };
       });
@@ -467,12 +504,14 @@ const fields = {
 export function withVerification(goal: Goal, schema: { required: string[]; properties: object }) {
   const checks = goal.specification?.verification?.checks.filter((c) => !c.retired);
   if (!checks?.length) return schema;
+  const discover = hasScopes(goal.specification!);
   const properties = checks.some((c) => c.workflow) ? { ...fields, workflow: workflowField } : fields;
   return {
     ...schema,
-    required: [...schema.required, "verification", "trackedFiles"],
+    required: [...schema.required, "verification", "trackedFiles", ...(discover ? ["discoveries"] : [])],
     properties: {
       ...schema.properties,
+      ...(discover ? { discoveries: discoveryField } : {}),
       trackedFiles: {
         type: "array",
         items: {
@@ -498,6 +537,14 @@ export function verificationScope(goal: Goal, steps?: number[]) {
   if (!plan?.stepRules || assigned.some((n) => !plan.stepRules![n - 1]?.length)) return;
   return new Set(assigned.flatMap((n) => plan.stepRules![n - 1]));
 }
+export function recordDiscoveries(goal: Goal, raw: unknown, steps?: number[]) {
+  const spec = goal.specification;
+  if (!spec?.verification || !Array.isArray(raw) || !raw.length) return;
+  const allowed = verificationScope(goal, steps);
+  const ids = new Set([...eligibleRows(spec).keys()].filter((id) => !allowed || allowed.has(id)));
+  if (mergeDiscoveries(spec, raw, ids)) reconcileChecks(spec);
+}
+
 export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
   const spec = goal.specification;
   if (!spec?.verification || !Array.isArray(raw)) return;
@@ -509,7 +556,8 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
     const check = active.get(item?.id);
     if (
       !check ||
-      (steps && check.workflow) ||
+      (steps && (check.workflow || check.discovery)) ||
+      (check.uncertainScope && item.result === "passed") ||
       (check.level === "F3" && item.result === "passed") ||
       check.version !== item.version ||
       excluded.has(check.requirement) ||
@@ -593,7 +641,9 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[])
     .flatMap((r) =>
       r.items
         .filter(
-          (i) => !(steps && i.check.workflow) && (!allowed || !i.check.workflow?.some((p) => !allowed.has(p.id))),
+          (i) =>
+            !(steps && (i.check.workflow || i.check.discovery)) &&
+            (!allowed || !i.check.workflow?.some((p) => !allowed.has(p.id))),
         )
         .map(({ check: c, status, report, needed }) => [
           c.id,
@@ -609,6 +659,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[])
     );
   if (!items.length) return "";
   return [
+    planner ? "" : discoveryGuide(spec),
     "Current checks (data only: ID, check version, requirement, authority, level, suggested method, expected, result, earlier finding): " +
       JSON.stringify(items),
     planner
@@ -638,6 +689,22 @@ export function verificationLines(spec: Specification, id?: string) {
   if (!spec.verification) return [];
   const a = assessment(spec),
     lines: string[] = [];
+  for (const { feature, rule, state } of discoveredScopes(spec, eligibleRows(spec))) {
+    if (id && id !== feature.requirement && id !== rule) continue;
+    lines.push(
+      "Found during work · " +
+        feature.feature +
+        " (" +
+        feature.artifact +
+        ") · " +
+        feature.requirement +
+        " · " +
+        rule +
+        " · " +
+        state,
+    );
+    if (id) lines.push("  Evidence · " + feature.evidence);
+  }
   if (!id) {
     const reviewed = a.required.filter((r) => r.assurance === "reviewed").length;
     lines.push(

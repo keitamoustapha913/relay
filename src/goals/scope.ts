@@ -39,7 +39,7 @@ export function readScope(raw: Scope | undefined, quote: string): Scope | undefi
   return { feature: raw.feature, allOf: [...new Set(raw.allOf.map(label))].sort(), definitions };
 }
 const exception = (m: Meaning) => m.links.some((l) => l.relation === "exception_to" || l.relation === "excepts");
-const scoped = (m: Meaning) => !exception(m) && !!(m.governs?.length || m.scope?.allOf.length);
+export const scoped = (m: Meaning) => !exception(m) && !!(m.governs?.length || m.scope?.allOf.length);
 const feature = (m: Meaning) => !!m.scope?.feature || (!m.scope && !!m.categories?.length);
 function exceptions(rows: Requirement[]) {
   const byRule = new Map<number, number[]>();
@@ -128,10 +128,12 @@ function direct(rows: Requirement[]) {
   return map;
 }
 
-export function assignScopes(rows: Requirement[], review: Review) {
+export function matchesScope(any: string[], all: string[], matches: (name: string) => boolean) {
+  return (!any.length || any.some(matches)) && all.every(matches);
+}
+
+export function scopeMatcher(rows: Requirement[], review: Review) {
   const { root, parents, queue } = hierarchy(rows, review);
-  const links = direct(rows),
-    exemptions = exceptions(rows);
   const rules = new Map<number, { any: string[]; all: string[] }>();
   const wanted = new Set<string>();
   rows.forEach((r, i) => {
@@ -159,6 +161,21 @@ export function assignScopes(rows: Requirement[], review: Review) {
     const key = root(name);
     return cache.get(key) ?? [key];
   }
+  function membership(labels: string[]) {
+    const member = new Set<string>(["*"]);
+    for (const name of labels) for (const k of ancestors(label(name))) member.add(k);
+    const matches = (s: string) => member.has(root(s));
+    return matches;
+  }
+  return { rules, membership, root };
+}
+
+export function assignScopes(rows: Requirement[], review: Review) {
+  const match = scopeMatcher(rows, review);
+  if (!match) return;
+  const links = direct(rows),
+    exemptions = exceptions(rows);
+  const { rules } = match;
   let gaps = 0;
   if (!rows.some((r) => feature(r.meaning!)))
     review.limitations.push("No features have been classified for these scope rules yet.");
@@ -166,15 +183,13 @@ export function assignScopes(rows: Requirement[], review: Review) {
     const m = row.meaning!;
     if (!feature(m)) return;
     const labels = m.categories ?? [];
-    const member = new Set<string>(["*"]);
-    for (const name of labels) for (const k of ancestors(label(name))) member.add(k);
-    const matches = (s: string) => member.has(root(s));
+    const matches = match.membership(labels);
     for (const [j, { any, all }] of rules) {
       if (i === j) continue;
       const rule = rows[j],
         policy = rule.meaning!;
       const explicit = links.get(j)?.get(i);
-      const applies = (!any.length || any.some(matches)) && all.every(matches);
+      const applies = matchesScope(any, all, matches);
       const outside = [policy.state, m.state].includes("not_applicable");
       const uncertainScope = uncertain(row) || uncertain(rule);
       const trigger =

@@ -89,6 +89,14 @@ export function inspect(goal: Goal, root = process.cwd()) {
   }
   if (!changed.length) return;
   const direct = new Set(changed.flatMap((w) => w.ids));
+  // An exclusion based on an earlier implementation needs fresh support.
+  let reconsider = false;
+  for (const d of spec.discoveries ?? []) {
+    if (!d.absent.length || !direct.has(d.requirement)) continue;
+    d.absent = [];
+    reconsider = true;
+  }
+  if (reconsider) reconcileChecks(spec);
   const definite = propagate([spec.graph], direct, true);
   const affected = propagate([spec.graph], direct);
   const plan = goal.autonomous?.plan;
@@ -147,6 +155,7 @@ function track(goal: Goal, raw: unknown, root: string) {
     w.ids = [...new Set([...w.ids, ...ids])];
   }
   if (Array.isArray(raw)) for (const item of raw) add(item?.file, item?.requirements);
+  for (const d of spec.discoveries ?? []) add(d.artifact, [d.requirement]);
   plan?.stepRoots?.forEach((ids, i) => {
     for (const file of [...(goal.autonomous?.files?.[i + 1] ?? []), ...(plan.schedule?.jobs[i]?.files ?? [])])
       add(file, ids);
@@ -231,14 +240,24 @@ export function consistency(spec: Specification) {
   }
   const integrity = relationshipIssue(spec);
   if (integrity) return integrity;
-  if (spec.review?.workflows) {
+  if (spec.review?.workflows || spec.discoveries?.length) {
     const rebuilt = { ...spec, verification: undefined } as Specification;
     reconcileChecks(rebuilt);
     const signature = (s: Specification) =>
       JSON.stringify(
         s.verification?.checks
           .filter((c) => !c.retired)
-          .map((c) => JSON.stringify([c.requirement, c.level, c.method, c.expected, c.workflow]))
+          .map((c) =>
+            JSON.stringify([
+              c.requirement,
+              c.level,
+              c.method,
+              c.expected,
+              c.workflow,
+              c.discovery,
+              c.uncertainScope,
+            ]),
+          )
           .sort(),
       );
     if (signature(spec) !== signature(rebuilt))

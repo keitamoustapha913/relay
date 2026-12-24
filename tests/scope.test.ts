@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { assignScopes, scopeLines, type CategoryRule, type Scope } from "../src/goals/scope.ts";
@@ -296,4 +296,180 @@ test("an out-of-scope sample cannot establish or fail the behavior of covered ca
   assert.match(checks(g.specification!, "R001", true).join(" "), /Failed.*Applies to this case · Yes/);
   sample(true, true);
   assert.match(checks(g.specification!, "R001", true).join(" "), /Confirmed.*Applies to this case · Yes/);
+});
+
+const { recordDiscoveries, assessment, verificationGuide, recordVerification, withVerification } = await import(
+  "../src/goals/verification.ts"
+);
+const discovered = {
+  requirement: "R001",
+  feature: "Invoice preview",
+  artifact: "preview.ts",
+  categories: ["billing"],
+  absent: [],
+  evidence: "The preview uses the billing screen layout in preview.ts",
+};
+test("a new screen inherits reviewed rules without editing the approval or requirements", () => {
+  const g = make(rows);
+  g.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: page.text,
+      steps: ["Build"],
+      needs: [],
+      stepRules: mapSteps(g.specification!, [[1]], 1),
+    },
+  };
+  approve(g);
+  const before = approvedDocument(g);
+  const count = assessment(g.specification!).items.length;
+  recordDiscoveries(g, [discovered]);
+  assert.equal(assessment(g.specification!).items.length, count + 3);
+  assert.equal(approvedDocument(g), before);
+  saveGoal("discovered", g);
+  const restored = loadGoal("discovered")!;
+  recordDiscoveries(restored, [discovered]);
+  assert.equal(assessment(restored.specification!).items.length, count + 3);
+  assert.match(verificationGuide(restored), /Invoice preview/);
+  assert.match(reviewRequest(restored, "review R003")!, /Invoice preview/);
+  assert.equal(approvedDocument(restored), before);
+});
+
+const { completion } = await import("../src/goals/completion.ts");
+const { capture, inspect } = await import("../src/goals/regression.ts");
+const proof = (id: string, observed: string, version = 1) => ({
+  id,
+  version,
+  method: "Opened the screen with a keyboard",
+  artifact: "preview.ts",
+  implementation: "implemented",
+  result: "passed",
+  observed,
+  limitation: "",
+});
+test("passing the original checks cannot certify a newly found feature", () => {
+  const g = make([page, global]);
+  recordVerification(g, [
+    proof("VER-0001", "The billing screen showed the account"),
+    proof("VER-0002", "Tab focused the account button"),
+  ]);
+  assert.equal(completion(g).state, "clear");
+  recordDiscoveries(g, [discovered]);
+  const a = completion(g);
+  assert.equal(a.state, "checks");
+  assert.equal(a.checks.passed, 2);
+  const check = a.checks.gaps[0].check;
+  assert.match(check.expected, /Invoice preview/);
+  const report = {
+    ...proof(check.id, "The invoice preview opened from the keyboard without a mouse"),
+    workflow: {
+      start: "The preview button has focus",
+      actions: ["Pressed Enter", "Pressed Tab"],
+      outcomes: [
+        { requirement: "R001", observed: "The invoice amount was shown" },
+        { requirement: "R002", observed: "Focus moved to Close" },
+      ],
+    },
+  };
+  recordVerification(g, [report], [1]);
+  assert.equal(completion(g).state, "checks");
+  recordVerification(g, [report]);
+  assert.equal(completion(g).state, "clear");
+  recordDiscoveries(g, [{ ...discovered, feature: "Receipt preview" }]);
+  assert.equal(completion(g).checks.gaps.length, 1);
+  assert.match(completion(g).checks.gaps[0].check.expected, /Receipt preview/);
+});
+
+test("unknown membership requires evidence and is reassessed without weakening known matches", () => {
+  const g = make([page, auth, global, ...definitions]);
+  recordDiscoveries(g, [{ ...discovered, categories: [] }]);
+  const unresolved = () => assessment(g.specification!).items.filter((i) => i.check.uncertainScope);
+  assert.equal(unresolved().length, 1);
+  const first = unresolved()[0].check;
+  recordVerification(g, [proof(first.id, "The screen seems public")]);
+  assert.equal(unresolved()[0].status, "unknown");
+  recordDiscoveries(g, [discovered]);
+  assert.equal(unresolved().length, 0);
+  const before = assessment(g.specification!).items.filter((i) => i.check.discovery);
+  assert.equal(before.length, 2);
+  assert.equal(before.find((i) => i.check.id === first.id)?.check.version, 2);
+  recordDiscoveries(g, [
+    { ...discovered, categories: [], absent: ["admin page", "*"], evidence: "This screen has a public heading" },
+  ]);
+  assert.equal(assessment(g.specification!).items.filter((i) => i.check.discovery).length, 2);
+});
+
+test("a supported exclusion is revisited after an artifact changes", () => {
+  const g = make([page, auth]);
+  const dir = mkdtempSync(join(home, "artifact-"));
+  writeFileSync(join(dir, "preview.ts"), "public");
+  const report = { ...discovered, categories: ["public"], absent: ["admin page"] };
+  recordDiscoveries(g, [{ ...report, evidence: "unknown" }]);
+  assert.equal(
+    assessment(g.specification!).items.some((i) => i.check.uncertainScope),
+    true,
+  );
+  recordDiscoveries(g, [{ ...report, evidence: "The route is registered in the public-only router" }]);
+  assert.match(reviewRequest(g, "review R002")!, /Invoice preview.*outside/);
+  assert.equal(
+    assessment(g.specification!).items.some((i) => i.check.discovery),
+    false,
+  );
+  capture(g, [], dir);
+  writeFileSync(join(dir, "preview.ts"), "admin only");
+  inspect(g, dir);
+  assert.ok(assessment(g.specification!).items.some((i) => i.check.uncertainScope));
+});
+
+test("discovery is limited to scoped goals and assigned work", () => {
+  const g = make([page, auth]);
+  const schema = (g: Goal) => withVerification(g, { required: [], properties: {} }).required;
+  assert.ok(schema(g).includes("discoveries"));
+  assert.ok(!schema(make([page])).includes("discoveries"));
+  g.autonomous = {
+    revisions: [],
+    plan: { understanding: "Build", steps: ["Check"], needs: [], stepRules: [["R002"]] },
+  };
+  recordDiscoveries(g, [discovered], [1]);
+  recordDiscoveries(g, [{ ...discovered, requirement: "R999" }]);
+  assert.equal(g.specification!.discoveries, undefined);
+});
+
+test("a conditional rule applies even when it is itself the only approved requirement", () => {
+  const rule = {
+    ...item("Require a second factor for production admin endpoints.", undefined, ["admin"], ["endpoint"]),
+    condition: "in production",
+    exception: "during recovery",
+  };
+  const g = make([rule]);
+  recordDiscoveries(g, [{ ...discovered, feature: "Settings", categories: ["admin"] }]);
+  assert.ok(assessment(g.specification!).items.some((i) => i.check.uncertainScope));
+  recordDiscoveries(g, [{ ...discovered, feature: "Settings", categories: ["endpoint"] }]);
+  const checks = assessment(g.specification!).items.filter((i) => i.check.discovery);
+  assert.equal(checks.length, 1);
+  assert.match(checks[0].check.expected, /when in production.*except during recovery/);
+  assert.equal(checks[0].check.workflow, undefined);
+  assert.match(reviewRequest(g, "review R001")!, /Settings.*conditional/);
+});
+
+test("broadening a rule also covers an earlier discovery without a second report", () => {
+  const g = make([page, auth, ...definitions]);
+  recordDiscoveries(g, [
+    {
+      ...discovered,
+      categories: ["page"],
+      absent: ["admin page"],
+      evidence: "This preview is listed in the public router only",
+    },
+  ]);
+  assert.ok(!assessment(g.specification!).items.some((i) => i.check.discovery));
+  const update = item("All pages require authentication.", undefined, ["page"]);
+  g.specification!.clarifications = [update.quote];
+  applyReview(g, [page, { ...update, source: "V1" }, ...definitions], {
+    ...review,
+    changes: [{ action: "revise", from: ["R002"], targets: [2], reason: "Expand", source: "", quote: "" }],
+  });
+  const match = assessment(g.specification!).items.find((i) => i.check.discovery)!;
+  assert.match(match.check.expected, /Invoice preview.*All pages/);
+  assert.equal(match.check.workflow?.find((p) => p.id === "R002")?.revision, 2);
 });

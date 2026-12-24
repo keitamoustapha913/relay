@@ -1,3 +1,4 @@
+import type { Discovery } from "./discovery.ts";
 import {inspectSaved,completionLine} from "./completion.ts";
 import {regressionLines,type Regression} from "./regression.ts";
 import { verificationLines,type Verification } from "./verification.ts";
@@ -45,6 +46,7 @@ export type Specification = {
   reading?: Reading;
   regression?:Regression;
   verification?:Verification;
+  discoveries?: Discovery[];
   changes?: ChangeRecord[];
   earlierChecks?: Observation[];
   registry?: Registry;

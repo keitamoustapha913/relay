@@ -1,5 +1,5 @@
 import {inspect,capture,regressionGuide} from "../goals/regression.ts";
-import {verificationGuide,withVerification,recordVerification,verificationScope} from "../goals/verification.ts";
+import {verificationGuide,withVerification,recordDiscoveries,recordVerification,verificationScope} from "../goals/verification.ts";
 import {linkFiles} from "../goals/changes.ts";
 import {executionGuide as conflictGuide,reportConflict,withConflict} from "../goals/execution.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
@@ -221,7 +221,7 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, assigned, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, assigned, discoveries:response.discoveries, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -255,7 +255,7 @@ export async function execute(goal: Goal, ctx: Context) {
         if(!isolated)return output.verification??[];
         const allowed=verificationScope(goal,output.assigned);
         const ids=new Set(goal.specification?.verification?.checks.filter(c=>
-          !c.retired&&!c.workflow&&(!allowed||allowed.has(c.requirement))
+          !c.retired&&!c.workflow&&!c.discovery&&(!allowed||allowed.has(c.requirement))
         ).map(c=>c.id));
         return (output.verification??[]).filter((v:{id:string})=>ids.has(v.id));
       }));
@@ -263,6 +263,7 @@ export async function execute(goal: Goal, ctx: Context) {
         const allowed=verificationScope(goal,isolated?output.assigned:undefined);
         return (output.observations??[]).filter((o:{id:string})=>!allowed||allowed.has(o.id));
       }));
+      for(const output of outputs)recordDiscoveries(goal,output.discoveries,isolated?output.assigned:undefined);
       capture(goal,outputs.flatMap(output=>output.trackedFiles??[]));
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {
