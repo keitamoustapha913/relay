@@ -588,3 +588,20 @@ test("duplicate numbers stay local, missing and ambiguous references never inven
   assert.match(out, /F1:S001 line 2 .*→ F1:S002/);
   assert.doesNotMatch(out, /Together for/);
 });
+
+test("one review entry point serves saved goals without treating old shortcuts as work", async () => {
+  const { reviewRequest } = await import("../src/goals/specification.ts");
+  const g = goal();
+  g.objective = rule.quote;
+  preserve(g);
+  applyReview(g, [{ ...rule, groups: [trigger] }], review);
+  for (const command of ["rules", "rules R001", "requirements", "coverage", "structure", "structure F1:P003"]) {
+    assert.match(reviewRequest(undefined, command)!, /^Use \/goal review/);
+    assert.match(reviewRequest(g, command)!, /^Use \/goal review/);
+  }
+  assert.equal(reviewRequest(g, "review"), requirementList(g, true));
+  assert.match(reviewRequest(g, "review R001")!, /Comparison with 10 MB/);
+  assert.match(reviewRequest(g, "review P:P001")!, /Files exceeding/);
+  assert.equal(reviewRequest(g, "review the code"), undefined);
+  assert.equal(reviewRequest(g, "structure the project"), undefined);
+});

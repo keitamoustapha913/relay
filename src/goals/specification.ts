@@ -1,5 +1,5 @@
 import { referenceReport, referenceGuide, resolveReferences, type Reference } from "./references.ts";
-import { boundary, combinedText, describeGroup } from "./rules.ts";
+import { boundary, combinedText, describeGroup, ruleReport } from "./rules.ts";
 import { structure, locator, describeCitation, outline, type Citation, type Structure } from "./structure.ts";
 import { describeMeaning, describeReview, revisions, type Review, type Meaning } from "./meaning.ts";
 import { createHash, randomUUID } from "node:crypto";
@@ -105,6 +105,18 @@ export function structureGuide(goal: Goal) {
   );
 }
 
+// Reserve former shortcut spellings so they cannot launch work or revise a plan.
+export function reviewRequest(goal: Goal | undefined, command: string) {
+  if (/^(?:requirements|coverage|rules(?:\s+R\d+)?|structure(?:\s+(?:P|[FV]\d+)(?::[A-Z]\d+)?)?)$/i.test(command))
+    return "Use /goal review for requirements, rules and sources.";
+  const match = /^review(?:\s+(R\d+|(?:P|[FV]\d+)(?::[A-Z]\d+)?))?$/i.exec(command);
+  if (!match) return;
+  if (!goal?.specification) return "No saved requirements for this goal.";
+  const id = match[1]?.toUpperCase();
+  if (!id) return requirementList(goal, true);
+  return id.startsWith("R") ? ruleReport(goal.specification, id) : showStructure(goal, id);
+}
+
 export function showStructure(goal: Goal, query = "") {
   const spec = goal.specification;
   if (!spec?.indexDigest) return "No saved document outline for this goal.";
@@ -114,10 +126,10 @@ export function showStructure(goal: Goal, query = "") {
   spec.files.forEach((f, i) => names.set("F" + (i + 1), f.original));
   revisions(goal).forEach((_, i) => names.set("V" + (i + 1), "Change " + (i + 1)));
   const [selected, passage, ...rest] = query.trim().toUpperCase().split(":");
-  if (rest.length) return "Choose a passage from /goal structure.";
+  if (rest.length) return "Choose a passage from /goal review.";
   if (passage) {
     const block = index[selected]?.passages?.find((p) => p.id === passage);
-    if (!block || !names.has(selected)) return "Unknown passage. Choose one from /goal structure.";
+    if (!block || !names.has(selected)) return "Unknown passage. Choose one from /goal review.";
     const text =
       selected === "P"
         ? goal.objective
@@ -134,7 +146,7 @@ export function showStructure(goal: Goal, query = "") {
       .join("\n")
       .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
   }
-  if (selected && !names.has(selected)) return "Choose a source from /goal structure.";
+  if (selected && !names.has(selected)) return "Choose a source from /goal review.";
   const lines = ["Document structure · This shows where text appears, not whether it has been reviewed."];
   for (const [id, name] of names) {
     if (selected && selected !== id) continue;
@@ -147,9 +159,9 @@ export function showStructure(goal: Goal, query = "") {
             (spec.files[Number(id.slice(1)) - 1]?.copy ? "No text outline for this file type" : "Path only"),
     );
   }
-  if (!selected) lines.push("Use /goal structure followed by a source ID to see all passages.");
+  if (!selected) lines.push("Use /goal review followed by a source ID to see all passages.");
   else if (index[selected]?.passages.length)
-    lines.push("Read a passage with /goal structure " + selected + ":" + index[selected].passages[0].id);
+    lines.push("Read a passage with /goal review " + selected + ":" + index[selected].passages[0].id);
   return lines.join("\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 }
 

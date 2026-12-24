@@ -1,7 +1,6 @@
-import { ruleReport } from "./goals/rules.ts";
 import {applyReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
-import { checkOriginal, forgetSpecification, preserve, requirementList, showStructure } from "./goals/specification.ts";
+import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { describeWork, type Work } from "./runtime/checkpoint.ts";
@@ -305,7 +304,6 @@ relay --version        Show the installed version`);
     return true;
   }
 
-  const inspection = /^(?:requirements|review|rules(?:\s+R\d+)?|structure(?:\s+(?:P|[FV]\d+)(?::[A-Z]\d+)?)?)$/i;
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
     const overview = goal.autonomous?.plan?.overview;
@@ -381,8 +379,10 @@ relay --version        Show the installed version`);
       const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ";
       let answer = await ask(approvalPrompt);
-      while (answer?.startsWith("/goal ") && inspection.test(answer.slice(6).trim())) {
-        terminalOutput.log(goalDetails(goal, answer.slice(6).trim()));
+      while (answer && /^\/goal\s/i.test(answer)) {
+        const report = reviewRequest(goal, answer.slice(5).trim());
+        if (report === undefined) break;
+        terminalOutput.log(report);
         answer = await ask(approvalPrompt);
       }
       if (!answer || answer === "/exit") {
@@ -740,18 +740,13 @@ relay --version        Show the installed version`);
     terminalOutput.log("Goal paused. Use /goal resume to continue.");
   }
 
-  function goalDetails(saved: Goal | undefined, command: string) {
-    if (!saved?.specification) return "No saved requirements for this goal.";
-    if (/^rules(?:\s|$)/i.test(command)) return ruleReport(saved.specification, command.slice(5));
-    return /^structure(?:\s|$)/i.test(command) ? showStructure(saved, command.slice(9)) : requirementList(saved, true);
-  }
-
   async function goalCommand(command: string) {
     // Planning can pause before Codex assigns a thread.
     const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
     const saved = loadGoal(thread.id) ?? pending;
-    if (inspection.test(command)) {
-      terminalOutput.log(goalDetails(saved,command));
+    const report = reviewRequest(saved, command);
+    if (report !== undefined) {
+      terminalOutput.log(report);
       return;
     }
     if (command === "plan") {

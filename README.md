@@ -131,14 +131,7 @@ New goals keep the original request and make private local copies of supported a
 
 ### Finding the original wording
 
-Relay builds a local outline for new goals without an extra model call. You can use these commands at the plan approval prompt or after a goal pauses or finishes.
-
-| Command | What it shows |
-|---|---|
-| `/goal structure` | Sources, section headings and counts of passages |
-| `/goal structure F1` | The first file’s sections, paragraphs, lists, tables and rows with their line numbers and parent IDs |
-| `/goal structure F1:P003` | Up to 80 original lines from the third paragraph in that saved file |
-| `/goal review` | The supporting quote, section, passage ID and location for each matched text requirement |
+Relay builds a local outline without an extra model call. Use `/goal review` for the whole review. To focus on one item, append the ID shown in the review. For example, `R003` selects a requirement, `F1` shows the first file’s outline and `F1:P003` opens up to 80 lines of its third paragraph.
 
 Use the IDs shown in your own outline. For example, `F1:R002` means the second table row indexed in file F1. `P:P001` is the first paragraph of your prompt. Lines start at 1. Single-line quotes include character columns. If identical wording occurs more than once, Relay lists up to three possible matches unless a verified starting line identifies the passage.
 
@@ -148,7 +141,7 @@ Relay saves the request and file outline in `structure.json` beside the original
 
 The same review automatically follows references such as “Section 2.1”, “§ 3”, `Section "Privacy"` and Markdown links to headings in supplied files. It shows the source line, target section and matching requirement IDs. Numbered references prefer the same document. Missing targets, multiple possible matches and circular links are flagged. Relay only checks saved outlines and never opens a new file or website through these links. References guide the review without turning every cited sentence into an obligation. The planner checks which rules actually apply and asks for help only when an unresolved reference prevents a decision.
 
-Use `/goal review` to see conditions and related requirements together. The older shortcut `/goal rules R003` still focuses on one item. Both work during plan approval and after a goal pauses or finishes. For example, “over 10 MB except previews” excludes exactly 10 MB from the trigger. It says nothing about whether smaller files may also run in the background. Each comparison shows what happens below, at and above the limit. Within a group, AND requires every choice, OR allows one or more, and “exactly one” excludes multiple choices.
+For example, “over 10 MB except previews” excludes exactly 10 MB from the trigger. It says nothing about whether smaller files may also run in the background. Each comparison shows what happens below, at and above the limit. Within a group, AND requires every choice, OR allows one or more, and “exactly one” excludes multiple choices.
 
 Relay keeps the original wording and source IDs. If all exports must hide personal details but only administrative endpoints require extra verification, the combined view can show both rules with that condition attached. It combines direct links only. It keeps preferences separate and makes no assumptions about indirect connections.
 
