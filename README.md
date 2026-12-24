@@ -148,6 +148,16 @@ During the existing review, Relay accounts for headings, paragraphs, individual 
 
 A gap warns you that a passage needs attention. Only unresolved questions or existing approval checks pause work. A classification records a review decision and cannot guarantee that every obligation was understood.
 
+### Checking for lost or changed requirements
+
+Every model-based goal review audits the draft against the saved wording and revisions. The same final review handles both single and independent readings. No extra model turn is needed.
+
+- **Missing** counts binding rules restored to the final list that the first draft missed. Examples and background information are excluded.
+- **Invented** counts proposals removed because the source did not support them. A user revision replacing an earlier choice is tracked separately.
+- **Distorted** counts proposals that changed the meaning, such as weakening a prohibition or doubling a time limit.
+
+The last two counts cover proposals from either reading. `/goal review` shows their IDs, corrections and source references. Only the summary and reviewed requirements go into execution. Relay checks each draft decision, its links and cited evidence. It stops a review if an explicitly rejected invention remains as an identical demand or a clear direct substitution still changes the wording. These local checks catch common English patterns. More complex meaning depends on model judgment. A zero count cannot prove completeness. Minimal Adaptive edits and older saved plans keep their previous behavior.
+
 ### Testing the interpretation with examples
 
 During the existing final review, Relay compares hypothetical behavior against the original request, first draft and corrected requirements. For example, a UTF-8 CSV file containing a personal email address could pass a draft that forgot the privacy rule. A valid JSON report could fail a draft that wrongly demands CSV.

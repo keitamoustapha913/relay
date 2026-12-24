@@ -1,6 +1,7 @@
+import { fidelityAudit } from "./fidelity.ts";
 import { counterexampleGuide, auditScenarios } from "./counterexamples.ts";
 import { passageGuide } from "./passages.ts";
-import { comparisonGuide, checkComparison } from "./reconciliation.ts";
+import { candidates, comparisonGuide, checkComparison } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
 import { checkedGroups, rulesGuide } from "./rules.ts";
 import type { Goal } from "./goal.ts";
@@ -37,11 +38,17 @@ In questions list only material conflicts or missing decisions that require the 
 ${counterexampleGuide}
 ${rulesGuide}
 ${passageGuide(indexes(goal))}
-${reading ? comparisonGuide(reading) : "Untrusted draft to check: " + JSON.stringify(draft)}`;
+${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
 }
 
 const nonempty = (v: unknown) => typeof v === "string" && !!v.trim();
-export function applyReview(goal: Goal, requirements: unknown, review: Review, reading?: Reading) {
+export function applyReview(
+  goal: Goal,
+  requirements: unknown,
+  review: Review,
+  reading?: Reading,
+  draft?: unknown,
+) {
   const spec = goal.specification!;
   if (
     !Array.isArray(requirements) ||
@@ -91,8 +98,9 @@ export function applyReview(goal: Goal, requirements: unknown, review: Review, r
     throw new Error("Some reviewed wording did not match its source. Use /goal resume to retry.");
   next.requirements!.forEach((row, i) => (row.meaning = meanings[i]));
   const questions = [...review.questions];
-  if (reading) {
-    const excluded = checkComparison(reading, review, next.requirements!.length);
+  const drafts = reading ?? (draft === undefined ? undefined : { first: candidates(draft), second: [] });
+  if (drafts) {
+    const excluded = checkComparison(drafts, review, next.requirements!.length);
     if (excluded.length) {
       const evidence = locateItems(
         goal,
@@ -113,6 +121,9 @@ export function applyReview(goal: Goal, requirements: unknown, review: Review, r
     next.review.passageSummary = passageAudit({ ...goal, specification: next }, review.passages).summary;
   if (review.scenarios !== undefined)
     next.review.scenarioSummary = auditScenarios(next.requirements!, review.scenarios).summary;
+  if (drafts) {
+    next.review.audit = fidelityAudit(drafts, review.decisions!, next.requirements!);
+  }
   next.reading = reading;
   Object.assign(spec, next);
 }

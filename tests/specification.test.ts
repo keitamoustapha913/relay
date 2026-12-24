@@ -110,6 +110,24 @@ test("review corrects the draft before approval and freezes the result with the 
         needs: [],
         overview: [],
         review: {
+          decisions: [
+            {
+              inputs: ["A1"],
+              outcome: "correct",
+              targets: [1],
+              reason: "The latest revision requests JSON.",
+              source: "",
+              quote: "",
+            },
+            {
+              inputs: [],
+              outcome: "add",
+              targets: [2],
+              reason: "The source prohibits emails.",
+              source: "",
+              quote: "",
+            },
+          ],
           allowed: "JSON without emails",
           forbidden: "CSV with emails",
           findings: [{ kind: "changed", issue: "Use CSV only", resolution: "V1 requires JSON." }],
@@ -1076,4 +1094,129 @@ test("counterexample coverage distinguishes unchecked boundaries and exceptions 
   }
   applyReview(g, rows, { ...review, scenarios: [] });
   assert.match(requirementList(g, true), /Missing checks · allowed, forbidden/);
+});
+
+test("single draft audit traces lost duties, invented technology and a changed timeout across resume", () => {
+  const g = goal();
+  const obligations = ["Send the report.", "Encrypt the report.", "Store data securely.", "Maximum 15 minutes."];
+  g.objective = obligations.join(" ");
+  preserve(g);
+  const rows = obligations.map((text) => ({ ...rule, text, quote: text, condition: "", exception: "" }));
+  const draft = [
+    rows[0],
+    rows[2],
+    { ...rows[2], text: "Require Redis." },
+    { ...rows[3], text: "Maximum 30 minutes." },
+  ];
+  const keep = {
+    inputs: ["A1"],
+    targets: [1],
+    outcome: "keep" as const,
+    reason: "Explicit instruction.",
+    source: "",
+    quote: "",
+  };
+  const invented = {
+    ...keep,
+    inputs: ["A3"],
+    targets: [],
+    outcome: "invented" as const,
+    reason: "No database specified.",
+    source: "P",
+    quote: obligations[2],
+  };
+  const decisions = [
+    keep,
+    { ...keep, inputs: ["A2"], targets: [3] },
+    invented,
+    { ...keep, inputs: ["A4"], targets: [4] },
+    { ...keep, outcome: "add" as const, inputs: [], targets: [2] },
+  ];
+  applyReview(g, rows, { ...review, decisions }, undefined, draft);
+  saveGoal("audit-test", g);
+  const restored = loadGoal("audit-test")!;
+  const out = requirementList(restored, true);
+  assert.match(out, /1 missing from first draft · 1 invented · 1 distorted/);
+  assert.match(out, /Invented · A3 · Require Redis.*Store data securely/);
+  assert.match(out, /Missing from first draft · Restored R002/);
+  assert.match(out, /Distorted · A4 → R004/);
+  assert.doesNotMatch(JSON.stringify(handoff(restored)), /Redis|30 minutes/);
+  const saved = JSON.stringify(g.specification);
+  assert.throws(
+    () => applyReview(g, rows, { ...review, decisions: decisions.slice(1) }, undefined, draft),
+    /Missing A1/,
+  );
+  assert.throws(
+    () =>
+      applyReview(
+        g,
+        rows,
+        { ...review, decisions: decisions.map((d) => (d === invented ? { ...d, quote: "unknown" } : d)) },
+        undefined,
+        draft,
+      ),
+    /Unverified comparison evidence/,
+  );
+  assert.throws(
+    () => applyReview(g, [rows[0], rows[1], draft[2], rows[3]], { ...review, decisions }, undefined, draft),
+    /invented demand remains/,
+  );
+  assert.equal(JSON.stringify(g.specification), saved);
+});
+
+test("obvious substitutions are caught even when the reviewer marked the proposal as kept", () => {
+  const g = goal();
+  const decisions = [
+    { inputs: ["A1"], targets: [1], outcome: "keep" as const, reason: "Same meaning.", source: "", quote: "" },
+  ];
+  for (const [quote, text] of [
+    ["Must automatically restart", "May automatically restart"],
+    ["All users", "Some users"],
+    ["Never delete user data", "Avoid deleting user data"],
+    ["Password or passkey", "Password and passkey"],
+    ["Exceeding 10 MB", "At least 10 MB"],
+    ["Only administrators", "All authenticated users"],
+    ["Maximum 15 minutes", "Maximum 30 minutes"],
+    ["Maximum 15 minutes", "Maximum 15 hours"],
+    ["Over 10 MB", "Over 10 Mb"],
+  ]) {
+    g.objective = quote;
+    preserve(g);
+    const item = { ...rule, quote, text, condition: "", exception: "" };
+    assert.throws(
+      () => applyReview(g, [item], { ...review, decisions }, undefined, [item]),
+      /final wording still changes/,
+    );
+    applyReview(g, [{ ...item, text: quote }], { ...review, decisions }, undefined, [item]);
+    assert.match(requirementList(g, true), /1 distorted/);
+  }
+});
+
+test("an explicitly superseded choice is not an invention and examples are not missing duties", () => {
+  const g = goal();
+  g.objective = "Use CSV. For example, totals.";
+  g.autonomous = { revisions: ["Use JSON instead."] };
+  preserve(g);
+  const rows = [
+    { ...rule, text: "Use JSON", source: "V1", quote: "Use JSON instead." },
+    { ...rule, kind: "example", text: "Totals", quote: "For example, totals." },
+  ];
+  const keep = {
+    inputs: ["A2"],
+    targets: [1],
+    outcome: "keep" as const,
+    reason: "Latest instruction.",
+    source: "",
+    quote: "",
+  };
+  const decisions = [
+    keep,
+    { ...keep, inputs: ["A1"], targets: [], outcome: "reject" as const, source: "V1", quote: rows[0].quote },
+    { ...keep, inputs: [], targets: [2], outcome: "add" as const },
+  ];
+  applyReview(g, rows, { ...review, decisions }, undefined, [
+    { text: "Use CSV.", source: "P", quote: "Use CSV." },
+    rows[0],
+  ]);
+  assert.match(requirementList(g, true), /0 missing from first draft · 0 invented · 0 distorted/);
 });

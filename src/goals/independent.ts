@@ -1,3 +1,4 @@
+import { candidates } from "./reconciliation.ts";
 import type { Thread, ThreadOptions } from "@openai/codex-sdk";
 import { linkBuilder } from "../codex/usage.ts";
 import { referenceInputs, type Goal } from "./goal.ts";
@@ -31,22 +32,6 @@ function reasonFor(goal: Goal, count: number) {
     if (doc.passages.filter((p) => p.kind === "Section").length >= 3) return "multiple sections";
     if (doc.lines >= 30) return "long document";
   }
-}
-
-function candidates(data: unknown): Candidate[] {
-  if (
-    !Array.isArray(data) ||
-    !data.length ||
-    !data.every(
-      (r) =>
-        typeof r?.text === "string" &&
-        r.text.trim() &&
-        typeof r.source === "string" &&
-        typeof r.quote === "string",
-    )
-  )
-    throw new Error("Incomplete requirement reading. Use /goal resume to retry.");
-  return data.map(({ text, source, quote }) => ({ text, source, quote }));
 }
 
 export async function independentReading(

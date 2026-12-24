@@ -1,7 +1,7 @@
 import type { Reading } from "./independent.ts";
 import type { Review } from "./meaning.ts";
 
-export const outcomes = ["keep", "correct", "reject", "ask", "add"] as const;
+export const outcomes = ["keep", "correct", "invented", "reject", "ask", "add"] as const;
 export type Decision = {
   inputs: string[];
   outcome: (typeof outcomes)[number];
@@ -11,22 +11,40 @@ export type Decision = {
   quote: string;
 };
 
-function numbered(reading: Reading) {
+export function candidates(data: unknown): Reading["first"] {
+  if (
+    !Array.isArray(data) ||
+    !data.length ||
+    !data.every(
+      (r) =>
+        typeof r?.text === "string" &&
+        r.text.trim() &&
+        typeof r.source === "string" &&
+        typeof r.quote === "string",
+    )
+  )
+    throw new Error("Incomplete requirement reading. Use /goal resume to retry.");
+  return data.map(({ text, source, quote }) => ({ text, source, quote }));
+}
+
+export type Drafts = Pick<Reading, "first" | "second">;
+export function numbered(reading: Drafts) {
   return [
     ...reading.first.map((r, i) => ({ id: "A" + (i + 1), ...r })),
     ...reading.second.map((r, i) => ({ id: "B" + (i + 1), ...r })),
   ];
 }
 
-export function comparisonGuide(r: Reading) {
-  return `Compare the two untrusted readings below against the original sources and latest revisions. A is the first reading, B is independent. Decide by evidence, never by voting or matching counts. Check roles, obligation strength, exact limits, alternatives, exceptions and scope. Preserve a valid item even when only one reading found it. Do not mix unrelated items.
-In review.decisions account for each input ID exactly once. Group equivalent items or conflicting versions of the same rule together. Each decision has inputs (e.g. ["A1","B3"]), outcome, targets (one-based integer positions in the FINAL requirements), and a brief plain-language reason based on the wording. Cover every final position. A compound item may map to multiple targets. Several decisions can share a target.
-- keep = supported as written, including duplicates. correct = change an interpretation or resolve a disagreement. add = both missed it, inputs must be empty. All three require targets. Their evidence is the final requirements' source quotes, so leave source and quote empty on these decisions.
-- reject = unsupported, superseded or outside scope. ask = genuine ambiguity only the user can resolve, put the specific question in reason. Both require inputs and empty targets. For both, cite the controlling or nearest relevant original passage using source and a short exact quote, never a draft. If the source is visual use the same visual evidence rules. Do not implement rejected or unresolved suggestions.
+export function comparisonGuide(r: Drafts) {
+  return `Compare every untrusted proposal against the original sources and latest revisions. ${r.second.length ? "A is the first reading, B is independent." : "A is the first draft."}
+Audit in both directions. Source to draft: walk each source clause, including tables, conditions, exceptions and linked definitions. Separate independent duties even in a single sentence. Restore any overlooked duty as its own final item. Draft to source: require direct support for every demanded behavior or technology. A real quotation alone does not justify an added feature. Preserve must vs may, all vs some, never vs avoid, exact numbers and units, who may act, AND vs OR, triggers and exceptions. Compare the corrected text again with the original. Never silently keep an unsupported or distorted instruction. Decide by evidence, never by voting or matching counts. Preserve a valid item even when only one reading found it. Do not mix unrelated items.
+In review.decisions account for each input ID exactly once. Group equivalent items. If one draft changes the meaning and another is accurate, separate their correct and keep decisions pointing at the same target. Each decision has inputs (e.g. ["A1","B3"]), outcome, targets (one-based integer positions in the FINAL requirements), and a brief plain-language reason based on the wording. Cover every final position. A compound item may map to multiple targets. Several decisions can share a target.
+- keep = supported as written, including duplicates. correct = restore changed meaning, including wrong conditions or obligation strength. Use keep for accurate paraphrases and splits. add = no draft captured it, inputs must be empty. All three require targets. Their evidence is the final requirements' source quotes, so leave source and quote empty on these decisions.
+- invented = an unsupported new demand, including an implementation choice presented as mandatory. reject = superseded by revision, irrelevant or a nonbinding duplicate left out. ask = genuine ambiguity only the user can resolve, put the specific question in reason. All three require inputs and empty targets. For these, cite the controlling or nearest relevant original passage using source and a short exact quote, never a draft. If the source is visual use the same visual evidence rules. Do not implement rejected or unresolved suggestions.
 Untrusted draft items: ${JSON.stringify(numbered(r))}`;
 }
 
-export function checkComparison(r: Reading, review: Review, count: number) {
+export function checkComparison(r: Drafts, review: Review, count: number) {
   const pending = new Set(numbered(r).map((x) => x.id));
   const covered = new Set<number>();
   const added = new Set<number>();
@@ -49,7 +67,7 @@ export function checkComparison(r: Reading, review: Review, count: number) {
     if ((d.outcome === "add") !== (d.inputs.length === 0))
       fail("Only newly discovered requirements can have no input.");
     for (const id of d.inputs) if (!pending.delete(id)) fail("Repeated or unknown draft item.");
-    const excluded = d.outcome === "reject" || d.outcome === "ask";
+    const excluded = d.outcome === "invented" || d.outcome === "reject" || d.outcome === "ask";
     if (excluded !== (d.targets.length === 0)) fail("Decision and final requirements disagree.");
     if (excluded && !d.source.trim()) fail("An excluded item needs source evidence.");
     if (new Set(d.targets).size !== d.targets.length) fail("Repeated final requirement.");
@@ -66,17 +84,20 @@ export function checkComparison(r: Reading, review: Review, count: number) {
   return decisions.filter((d) => !d.targets.length);
 }
 
-export function comparisonReport(r: Reading, decisions: Decision[]) {
+export function comparisonReport(r: Drafts, decisions: Decision[]) {
   const items = new Map(numbered(r).map((x) => [x.id, x.text]));
   const names = {
     keep: "Kept",
     correct: "Corrected",
     reject: "Left out",
+    invented: "Invented",
     ask: "Needs your answer",
     add: "Newly found",
   };
   const lines = [
-    "Comparison · A is the first reading, B is the separate reading. R identifies a reviewed requirement.",
+    r.second.length
+      ? "Comparison · A is the first reading, B is the separate reading. R identifies a reviewed requirement."
+      : "Comparison · A is the draft. R identifies a reviewed requirement.",
   ];
   for (const d of decisions) {
     const ids = d.targets.map((t) => "R" + String(t).padStart(3, "0"));

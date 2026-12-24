@@ -1,6 +1,6 @@
 import { independentReading, type Reader } from "./goals/independent.ts";
 import {applyReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
-import {draftSchema, reviewSchema, withComparison} from "./goals/meaning.ts";
+import {draftSchema, reviewSchema} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
@@ -528,8 +528,8 @@ relay --version        Show the installed version`);
           const reading = await independentReading(goal,draft.requirements,thread.id,
             readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
           terminalOutput.log("Checking for missing or changed requirements…");
-          const result = await read(prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading),withComparison(reviewSchema,!!reading));
-          applyReview(goal,result.requirements,result.review,reading);
+          const result = await read(prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading),reviewSchema);
+          applyReview(goal,result.requirements,result.review,reading,draft.requirements);
         }
         terminalOutput.log(requirementList(goal));
         goal.status = spec.review?.questions.length ? "blocked" : "continue";

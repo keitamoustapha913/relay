@@ -335,6 +335,7 @@ export function requirementList(goal: Goal, details = false) {
   }
   if (spec.requirements?.some((r) => r.meaning?.groups)) lines.push(...combinedText(spec.requirements, details));
   lines.push(...referenceReport(spec, details));
+  if (spec.review?.audit) lines.push(...(details ? spec.review.audit : spec.review.audit.slice(0, 1)));
   if (details && spec.reading) lines.push(...readingSummary(spec.reading));
   if (details && spec.reading && spec.review?.decisions)
     lines.push(...comparisonReport(spec.reading, spec.review.decisions));
