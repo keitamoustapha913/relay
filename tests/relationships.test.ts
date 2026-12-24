@@ -115,7 +115,8 @@ test("unknown and historical links do not grant exemptions, scope or execution o
   assert.equal(c.reached.size, 1);
   assert.equal(c.skipped.length, 1);
   assert.match(reviewRequest(g, "review R001")!, /unknown · unconfirmed/);
-  assert.equal(g.specification!.review!.readiness!.state, "notes");
+  assert.equal(g.specification!.review!.readiness!.state, "retry");
+  assert.match(g.specification!.review!.readiness!.repair.join(" "), /applicability of R002/);
   assert.doesNotMatch(requirementList(g), /Together for/);
 });
 test("dependency loops terminate while mandatory ordering loops need repair", () => {

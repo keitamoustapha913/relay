@@ -52,7 +52,10 @@ function fingerprint(root: string, file: string, prior?: Watch): FileState {
     const stat = lstatSync(path, { bigint: true });
     if (!stat.isFile()) return missing;
     const stamp = [stat.dev, stat.ino, stat.ctimeNs, stat.mtimeNs, stat.size, stat.mode].join("/");
-    if (stamp === prior?.stamp) return { stamp, digest: prior.digest };
+    // Two same-size writes can share a filesystem clock tick. Only cache
+    // a digest when it was sampled after that tick had safely ended.
+    const cacheStamp = BigInt(Date.now()) * 1000000n - stat.ctimeNs > 2000000000n ? stamp : "";
+    if (cacheStamp && cacheStamp === prior?.stamp) return { stamp, digest: prior.digest };
     if (stat.size > 4194304n) return { stamp, digest: "metadata/" + stamp };
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -60,7 +63,10 @@ function fingerprint(root: string, file: string, prior?: Watch): FileState {
       if (!actual.isFile() || actual.ino !== stat.ino || actual.dev !== stat.dev) return missing;
       const bytes = Buffer.alloc(Number(stat.size));
       if (bytes.length && readSync(fd, bytes, 0, bytes.length, 0) !== bytes.length) return missing;
-      return { stamp, digest: createHash("sha256").update(String(stat.mode)).update(bytes).digest("hex") };
+      return {
+        stamp: cacheStamp,
+        digest: createHash("sha256").update(String(stat.mode)).update(bytes).digest("hex"),
+      };
     } finally {
       closeSync(fd);
     }
@@ -114,17 +120,6 @@ export function inspect(goal: Goal, root = process.cwd()) {
     if (c.retired || !participants(c).some((id) => all.has(id))) continue;
     if (c.reports.at(-1)?.result !== "blocked" && (c.reports.length || c.level === "F3")) c.outdated = true;
   }
-}
-
-// Viewing a saved result must not alter an in-flight completion checkpoint.
-export function inspectSaved(goal: Goal) {
-  inspect(goal);
-  if (
-    goal.status === "done" &&
-    goal.specification?.regression &&
-    assessment(goal.specification).gaps.some((i) => i.status === "outdated")
-  )
-    goal.status = "paused";
 }
 
 function track(goal: Goal, raw: unknown, root: string) {

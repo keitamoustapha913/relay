@@ -1,6 +1,6 @@
-import { inspect, consistency, capture } from "./regression.ts";
-import { assessment, ensureChecks, saveStates, verificationScope } from "./verification.ts";
-import { reviewBlocked } from "./readiness.ts";
+import { inspect, capture } from "./regression.ts";
+import { ensureChecks, saveStates, verificationScope } from "./verification.ts";
+import { completion } from "./completion.ts";
 import { rules, parseFacts, results } from "./evaluation.ts";
 import { current } from "./conflicts.ts";
 import { collect, counts as governingCounts } from "./governing.ts";
@@ -200,7 +200,7 @@ export function checks(spec: Specification, id?: string, details = false) {
 export function checkCompletion(goal: Goal) {
   if (goal.status !== "done") return;
   const run = goal.autonomous?.execution;
-  if (run?.hold || run?.finding || run?.change) {
+  if (!goal.specification && (run?.hold || run?.finding || run?.change)) {
     goal.status = "blocked";
     return;
   }
@@ -209,42 +209,24 @@ export function checkCompletion(goal: Goal) {
   ensureChecks(spec);
   inspect(goal);
   capture(goal);
-  const issue = consistency(spec);
-  const a = assessment(spec);
+  const { state, reason, checks: a } = completion(goal);
   saveStates(spec, a);
-  const incomplete = goal.autonomous?.evidence?.some((v) => !v);
-  if (
-    issue ||
-    goal.autonomous?.partial ||
-    reviewBlocked(spec.review) ||
-    !spec.requirements?.length ||
-    spec.requirements.some((r) => !r.revision || !r.meaning || r.meaning.kind === "undecided") ||
-    a.required.some((r) => !r.items.length || r.assurance === "needs review") ||
-    current(spec).some((d) => d.status === "open" || d.status === "check")
-  ) {
+  if (state === "hold") {
     goal.status = "blocked";
     if (goal.note) {
-      goal.note.remaining =
-        issue || spec.review?.questions.join(" ").slice(0, 800) || "The requirements still need review.";
+      goal.note.remaining = reason;
       goal.note.next = "Use /goal review and /goal resume followed by your answer.";
     }
     return;
   }
-  if (incomplete) {
+  if (state === "work") {
     goal.status = a.failed ? "blocked" : "continue";
     return;
   }
-  if (!a.gaps.length) {
+  if (state === "clear") {
     for (const c of spec.changes ?? []) c.verified = true;
     return;
   }
-  const reason =
-    "Required checks still open · " +
-    a.gaps
-      .map((i) => i.check.id + " (" + i.check.requirement + ", " + i.status + ")")
-      .join(", ")
-      .slice(0, 620) +
-    ". See /goal review.";
   // Permit one focused recovery for each unresolved check version. Never
   // repeat a blocked operation or reset this budget when resuming a session.
   const retry = a.gaps.filter((i) => i.status !== "blocked" && !i.check.retried && i.check.method !== "human");

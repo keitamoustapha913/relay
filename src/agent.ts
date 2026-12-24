@@ -1,4 +1,5 @@
-import {inspect,inspectSaved,capture,regressionGuide} from "./goals/regression.ts";
+import {guardResume,inspectSaved} from "./goals/completion.ts";
+import {inspect,capture,regressionGuide} from "./goals/regression.ts";
 import {ensureChecks,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
@@ -468,6 +469,7 @@ relay --version        Show the installed version`);
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
     ensureChecks(goal.specification);
+    guardResume(goal);
     if (!goal.reportRun) startGoal(goal);
     conversation.goal = goal;
     const ordinary = Boolean(goal.pair && !goal.autonomous);
@@ -541,7 +543,10 @@ relay --version        Show the installed version`);
         };
         const decision=await read(decisionPrompt(goal,approved,queued),decisionSchema);
         if(controller.signal.aborted)return false;
-        const change=decision.revise && decision.outcome==="apply" && queued.length && goal.specification?.requirements?.length
+        // A clarification of an unresolved rule must update the saved interpretation
+        // before it can release work, even if the answer only clarifies existing scope.
+        const heldRevision=state.execution?.hold && state.execution.history.findLast(h=>h.decision.outcome==="ask")?.decision.revise;
+        const change=(decision.revise || heldRevision) && decision.outcome==="apply" && queued.length && goal.specification?.requirements?.length
           ? await reviseApproved(goal,queued,decision,read,controller.signal)
           : decide(goal,approved,queued,decision);
         if(change){

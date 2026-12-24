@@ -326,3 +326,30 @@ test("two live corrections keep the same approval, with the newest version activ
   g.autonomous!.plan!.steps[0] = "Replace the entire plan";
   assert.throws(() => approvedDocument(g), /saved plan/);
 });
+test("an unresolved governing link during a correction holds affected work under the original approval", async () => {
+  const g = live(),
+    original = approvedDocument(g);
+  g.autonomous!.evidence![1] = "";
+  let attempts = 0;
+  await reviseApproved(g, [correction.text], { ...decision(), independent: [2, 3, 4] }, async () => {
+    attempts++;
+    const draft = response();
+    return {
+      ...draft,
+      requirements: [
+        {
+          ...correction,
+          links: [
+            { relation: "constrained_by", target: 3, applies: "unknown", scope: "Does the display limit apply?" },
+          ],
+        },
+        ...rows.slice(1),
+      ],
+    };
+  });
+  assert.equal(attempts, 2);
+  assert.equal(approvedDocument(g), original);
+  assert.equal(g.autonomous!.execution!.change, undefined);
+  assert.deepEqual(g.autonomous!.execution!.hold!.allowed, [2]);
+  assert.equal(g.status, "continue");
+});

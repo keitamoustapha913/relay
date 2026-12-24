@@ -1,3 +1,4 @@
+import { mandatoryIssues } from "./governing.ts";
 import { approvedDocument, sealRevision } from "./autonomous.ts";
 import { reuseMeasurements } from "./changes.ts";
 import { finalReview, readingPrompt, reviewGuide } from "./coverage.ts";
@@ -94,9 +95,20 @@ export async function reviseApproved(
         return true;
       return false;
     });
-  if (next.review?.questions.length && !material) {
+  // An in-scope clarification can expose uncertainty even after the bounded
+  // source recheck. Keep the approved snapshot until the answer is available.
+  const unresolved = mandatoryIssues(next);
+  if ((next.review?.questions.length || unresolved.length) && !material) {
     decision.outcome = "ask";
-    decision.explanation = next.review.questions.join(" ");
+    decision.revise = true;
+    decision.explanation =
+      next.review?.questions.join(" ") || "Please clarify the affected rule. " + unresolved.join(" ");
+    if (unresolved.length) {
+      decision.independent = decision.independent.filter((n) => {
+        const roots = plan.stepRoots?.[n - 1];
+        return roots?.length && !mandatoryIssues(next, roots).length;
+      });
+    }
     decision.requirements = [...new Set([...decision.requirements, ...direct.map((d) => d.id)])];
     return decide(goal, approved, messages, decision);
   }

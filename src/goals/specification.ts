@@ -1,4 +1,5 @@
-import {inspectSaved,regressionLines,type Regression} from "./regression.ts";
+import {inspectSaved,completionLine} from "./completion.ts";
+import {regressionLines,type Regression} from "./regression.ts";
 import { verificationLines,type Verification } from "./verification.ts";
 import { changeLines, type ChangeRecord } from "./changes.ts";
 import { runtimeLines } from "./execution.ts";
@@ -373,6 +374,7 @@ export function requirementList(goal: Goal, details = false) {
       "Suggested checks · F1 requires judgment, F2 checks behavior or structure, F3 evaluates rules. Check each applicable part separately. Respect scope and access.",
     );
   lines.push(...policyLines(spec, details), ...disputeLines(spec));
+  if(details && spec.verification)lines.push(completionLine(goal));
   if (details) lines.push(...verificationLines(spec),...regressionLines(spec),...changeLines(goal), ...runtimeLines(goal));
   if (details && goal.autonomous?.partial) {
     const { original, numbers } = goal.autonomous.partial;

@@ -1,3 +1,4 @@
+import {completionLine} from "./completion.ts";
 import {regressionLines} from "./regression.ts";
 import {assessment,counts,saveStates} from "./verification.ts";
 import {changeGuide} from "./changes.ts";
@@ -55,6 +56,7 @@ export function showGoal(goal: Goal) {
   const status = { continue: "Step finished", blocked: "Needs attention", done: report.length?"Work finished":"Goal reached", paused: "Paused" };
   terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
   if(goal.specification?.verification)terminalOutput.log(counts(assessment(goal.specification)));
+  if(goal.specification?.verification && goal.status!=="continue")terminalOutput.log(completionLine(goal));
   if(goal.specification?.regression)for(const line of regressionLines(goal.specification).slice(0,2))terminalOutput.log(line);
   for(const line of report)terminalOutput.log(line);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));

@@ -300,3 +300,98 @@ test("planner, original and lean builders reconstruct the selected step on resta
     assert.match(JSON.stringify(pairedInput(restored, "", "workspace")), /Governing requirements · R001/);
   }
 });
+
+const { checkCompletion } = await import("../src/goals/observations.ts");
+const { assessment, recordVerification } = await import("../src/goals/verification.ts");
+function reportAll(g: Goal) {
+  recordVerification(
+    g,
+    assessment(g.specification!).items.map(({ check }) => ({
+      id: check.id,
+      version: check.version,
+      method: "Inspected the exported rows",
+      artifact: "Export preview",
+      implementation: "implemented",
+      result: "passed",
+      observed: "The columns contained names only",
+      limitation: "",
+    })),
+  );
+  g.status = "done";
+  checkCompletion(g);
+}
+const uncertain: Link = {
+  target: 2,
+  relation: "constrained_by",
+  applies: "unknown",
+  scope: "Does privacy cover this export?",
+};
+test("an unresolved mandatory connection prevents approval and completion even when all checks pass", () => {
+  const g = goal([row("Export contacts.", [uncertain]), row("Hide private fields.")]);
+  assert.equal(g.specification!.review!.readiness!.state, "retry");
+  assert.throws(() => plan(g, [[1], [2]]), /not ready/);
+  delete g.autonomous;
+  reportAll(g);
+  assert.equal(assessment(g.specification!).gaps.length, 0);
+  assert.equal(g.status, "blocked");
+  assert.match(reviewRequest(g, "review")!, /Completion on hold.*R002/);
+});
+test("known conditions, exclusions and unrelated suggestions do not prevent completion", () => {
+  for (const applies of ["conditional", "excluded", "unknown"] as const) {
+    const g = goal([
+      row("Export contacts.", [{ ...uncertain, applies }]),
+      { ...row("Hide private fields."), kind: applies === "unknown" ? "preference" : "required" },
+    ]);
+    reportAll(g);
+    assert.equal(g.status, "done", applies);
+  }
+});
+test("a missing definition used by mandatory work blocks a saved result even with old ready flag", () => {
+  const g = goal([
+    row("Export data.", [{ target: 2, relation: "defined_by" }]),
+    { ...row("Follow Appendix C for privacy."), kind: "definition" },
+  ]);
+  g.specification!.review!.readiness = { state: "ready", repair: [], warnings: [] };
+  reportAll(g);
+  assert.equal(g.status, "blocked");
+  g.status = "done";
+  saveGoal("unsafe", g);
+  const restored = loadGoal("unsafe")!;
+  assert.match(reviewRequest(restored, "review")!, /Completion on hold.*Appendix C/);
+  assert.equal(restored.status, "paused");
+});
+test("failed checks override old plan evidence in dependent step guidance", () => {
+  const g = goal([row("Export contacts.", [dep(2)]), row("Hide private fields.")]);
+  plan(g, [[2], [1]]);
+  g.autonomous!.evidence![0] = "Privacy checked";
+  recordVerification(g, [
+    {
+      id: "VER-0002",
+      version: 1,
+      method: "Read the export",
+      artifact: "Export preview",
+      implementation: "implemented",
+      result: "failed",
+      observed: "Private data visible",
+      limitation: "",
+    },
+  ]);
+  assert.doesNotMatch(explain(stepContext(g, [2])!).join("\n"), /reuse the result of step 1/);
+});
+test("an earlier approval with an unresolved rule keeps only independent mapped work available", async () => {
+  const { guardResume } = await import("../src/goals/completion.ts");
+  const g = goal([
+    row("Export contacts.", [{ ...uncertain, applies: "always", scope: "" }]),
+    row("Hide private fields."),
+    row("Write help."),
+    row("Review the result."),
+  ]);
+  plan(g, [[1], [2], [3], [1, 4]]);
+  const v = g.specification!.graph!.edges[0].versions.at(-1)!;
+  v.applies = "unknown";
+  v.scope = "Does privacy cover this export?";
+  guardResume(g);
+  assert.deepEqual(g.autonomous!.execution!.hold!.allowed, [2, 3]);
+  guardResume(g);
+  assert.equal(g.autonomous!.execution!.history.length, 1);
+});

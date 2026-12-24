@@ -1,5 +1,6 @@
 import {changeGuide} from "./changes.ts";
 import {readySteps,runtimeLines,type Execution} from "./execution.ts";
+import {mandatoryIssues} from "./governing.ts";
 import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
 import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
@@ -225,7 +226,7 @@ export function documentText(goal: Goal, focused?:string) {
 
 export function approve(goal: Goal) {
   const draft = goal.autonomous!;
-  if (reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
+  if ((goal.specification && mandatoryIssues(goal.specification).length) || reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = resolve(directory, randomUUID() + ".md");
   writeFileSync(path, documentText(goal), { flag: "wx", mode: 0o600 });

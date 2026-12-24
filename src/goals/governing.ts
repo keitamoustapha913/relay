@@ -1,3 +1,4 @@
+import { assessment } from "./verification.ts";
 import { current, waived, disputeLines } from "./conflicts.ts";
 import { authority, policyLines } from "./authority.ts";
 import { partLines } from "./formalization.ts";
@@ -13,6 +14,7 @@ type State = (typeof states)[number];
 type Route = { from: string; to: string; relation: Link["relation"]; state: State; reason: string; id: string };
 type Context = {
   // One scenario only. Never pool observations from different cases.
+  mandatoryOnly?: boolean;
   facts?: ReadonlyMap<string, unknown>;
   verified?: ReadonlyMap<string, number>;
 };
@@ -81,6 +83,8 @@ function snapshot(spec: Specification) {
 export function collect(spec: Specification, roots: string[], context: Context = {}) {
   const { byId, refs, missingScope, affected, walk } = snapshot(spec);
   const start = new Set(roots);
+  const advisory = (id: string) =>
+    context.mandatoryOnly && ["preference", "optional", "example"].includes(byId.get(id)?.meaning?.kind ?? "");
   const decisions = current(spec);
   const issues = new Set<string>(),
     conflicts = new Set<string>();
@@ -122,6 +126,9 @@ export function collect(spec: Specification, roots: string[], context: Context =
       reason: v.scope,
       id: edge.id,
     };
+    // Advice cannot block delivery. A permitted exception can still change
+    // a mandatory duty and must stay in the governing context.
+    if (advisory(target)) continue;
     if (!outgoing.has(parent)) outgoing.set(parent, []);
     outgoing.get(parent)!.push(route);
     if (edge.type === "conflicts_with") continue;
@@ -145,6 +152,7 @@ export function collect(spec: Specification, roots: string[], context: Context =
   }
   const reached = new Set([...scores].filter(([, n]) => n > 0).map(([id]) => id));
   for (const [id, features] of missingScope(reached)) {
+    if (advisory(id)) continue;
     issues.add("Check whether " + id + " applies to " + features.join(", "));
   }
   const entries: Entry[] = [];
@@ -161,7 +169,7 @@ export function collect(spec: Specification, roots: string[], context: Context =
     if (state === "unknown" || via.some((v) => v.state === "unknown")) issues.add("Check applicability of " + id);
     if (n && m.state === "conflicting") conflicts.add("Conflicting wording for " + id);
     if (n && m.kind === "undecided") issues.add("Decide how " + id + " applies");
-    if (n)
+    if (n && (!context.mandatoryOnly || m.kind !== "context"))
       for (const ref of refs.get(row.source) ?? []) {
         if (
           row.quote.includes(ref.text) &&
@@ -234,6 +242,18 @@ export function collect(spec: Specification, roots: string[], context: Context =
     checkCount: entries.reduce((sum, e) => sum + e.checks.length, 0),
   };
 }
+// Include every mandatory root in one traversal. An unknown link remains
+// unresolved even when its destination is also reachable by a known path.
+export function mandatoryIssues(spec: Specification, selected?: string[]) {
+  const roots =
+    selected ??
+    (spec.requirements ?? [])
+      .filter((r) => ["required", "constraint", "prohibited"].includes(r.meaning?.kind ?? ""))
+      .map((r) => r.id);
+  if (!roots.length) return [];
+  const view = collect(spec, roots, { mandatoryOnly: true });
+  return [...view.issues, ...view.conflicts];
+}
 type Collection = ReturnType<typeof collect>;
 export function counts(c: Collection) {
   const count = (state: State) => c.entries.filter((e) => e.state === state).length;
@@ -296,8 +316,16 @@ export function stepContext(goal: Goal, steps: number[]) {
     spec = goal.specification;
   if (!spec?.graph || !targets || !steps.length || steps.some((n) => !targets[n - 1]?.length)) return;
   const verified = new Map<string, number>();
+  const unsafe = new Set<string>();
+  if (spec.verification)
+    for (const { check, status } of assessment(spec).gaps) {
+      if (status === "pending") continue;
+      unsafe.add(check.requirement);
+      for (const member of check.workflow ?? []) unsafe.add(member.id);
+    }
   state?.evidence?.forEach((value, i) => {
-    if (value?.trim() && !steps.includes(i + 1)) for (const id of targets[i] ?? []) verified.set(id, i + 1);
+    if (value?.trim() && !steps.includes(i + 1))
+      for (const id of targets[i] ?? []) if (!unsafe.has(id)) verified.set(id, i + 1);
   });
   return collect(
     spec,

@@ -338,6 +338,12 @@ Relay compares the draft with the original wording and revisions. It looks for m
 
 If incompatible requirements need your decision, answer at the plan prompt. In Default mode use `/goal resume` followed by your clarification. Relay checks the revised request before starting. Minimal Adaptive edits keep the local shortcut. Their limited review covers only the file restriction.
 
+### When a goal is ready to finish
+
+Relay checks the rules behind mandatory work before approval and again before completion. If a privacy rule might govern an export, Relay checks the source again. If it still cannot establish whether the rule applies, the export cannot pass simply because its individual tests succeeded. Known conditions and explicitly excluded cases stay separate from unanswered questions. Unrelated preferences can remain as notes.
+
+Use `/goal review` or `/goal status` to see why completion is pending or on hold. During an approved goal, Relay keeps working on steps it can establish are independent. Clarify a held rule in live chat or with `/goal resume` followed by your answer. Relay checks the clarification against the original approval. Material changes still need review.
+
 ### Checking that features still work together
 
 A full goal review can add combined checks. For example, Relay can ask the builder to create a task, rename it, refresh the page and find the new title. Passing separate checks for editing and searching leaves that whole sequence unverified. A worker in a separate project copy cannot certify a change another worker has yet to publish.
