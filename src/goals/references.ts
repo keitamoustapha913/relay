@@ -1,6 +1,7 @@
 import { basename, dirname, resolve } from "node:path";
 import type { Passage, Structure } from "./structure.ts";
 import type { Specification } from "./specification.ts";
+import { governingLabel } from "./relationships.ts";
 import { combinations } from "./rules.ts";
 
 export type Mention = { line: number; section?: string; text: string; key: string; file?: string };
@@ -201,14 +202,7 @@ export function referenceAudit(spec: Specification, details: boolean) {
   }
   for (const [base, parts] of combinations(rows)) {
     for (const { row: part, relation, scope } of parts) {
-      const action = {
-        requires: "needs",
-        limits: "limited by",
-        defines: "defined by",
-        excepts: "exception in",
-        relates: "related",
-        conflicts: "conflicts",
-      }[relation];
+      const action = governingLabel(relation);
       add(
         dependencies,
         base.id,

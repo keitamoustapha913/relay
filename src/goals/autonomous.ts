@@ -2,6 +2,7 @@ import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
 import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,reviewFields,type Review} from "./meaning.ts";
+import { mapSteps } from "./relationships.ts";
 import { originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
 import { canCopy } from "../adaptive/files.ts";
@@ -16,6 +17,8 @@ import type { Thread } from "@openai/codex-sdk";
 import { checkpointSchema, directory, referenceInputs, type Goal } from "./goal.ts";
 
 type Plan = {
+  stepTargets?: number[][];
+  stepRules?: string[][];
   estimates?: Estimates;
   schedule?: Schedule;
   direction?: Direction;
@@ -66,7 +69,7 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   const forced=goal.adaptive ? preference(goal) : undefined;
   const short=depth==="short";
   const fields={
-    ...(goal.specification ? reviewFields : {}),
+    ...(goal.specification ? {...reviewFields, stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
     ...(short ? {understanding:planSchema.properties.understanding,needs:strings} : planSchema.properties),
     ...(pair ? gapField : {}),
     ...(pair && !short ? directionField : {}),
@@ -146,7 +149,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const draftItems = goal.specification ? (await read(readingPrompt(goal),draftSchema)).requirements : undefined;
   const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
-  const prompt = goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading) : text;
+  const prompt = goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work." : text;
   const staged = goal.specification ? {...goal.specification} : undefined;
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
@@ -162,6 +165,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   }
   if (staged?.review && Array.isArray(requirements) && requirements.length) {
     plan.needs = staged.review.questions;
+    if (plan.stepTargets && !reviewBlocked(staged.review)) {
+      plan.stepRules = mapSteps(staged,plan.stepTargets,plan.steps.length,plan.schedule);
+      delete plan.stepTargets;
+    }
   }
   if (pair && !short && !plan.needs.length) requireDirection(plan.direction);
   if (depth && plan.schedule) {
@@ -190,7 +197,8 @@ export function documentText(goal: Goal) {
     ...(plan.direction ? [formatDirection(plan.direction)] : []),
     ...(goal.specification ? ["## "+requirementList(goal)] : []),
     "## How I will do it", ...plan.steps.map((s,i)=>{
-      const label=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
+      const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
+      const label=plan.stepRules?.[i]?.length ? title+"\nCheck applicable rules · "+plan.stepRules[i].join(", ") : title;
       const job=plan.schedule?.depth==="short" && plan.schedule.jobs[i];
       if (!job) return label;
       return label+"\n"+(job.after.length ? "After step "+job.after.join(", ")+" · " : "")+(job.files.join(", ") || "No file changes");

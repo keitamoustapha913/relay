@@ -1,3 +1,4 @@
+import { direction, labels as linkLabels } from "./relationships.ts";
 import type { Meaning } from "./meaning.ts";
 import type { Specification } from "./specification.ts";
 
@@ -10,7 +11,7 @@ export type Group = { role: (typeof roles)[number]; join: (typeof joins)[number]
 type Row = NonNullable<Specification["requirements"]>[number];
 
 export const rulesGuide = `In groups, structure explicit triggers (when), exceptions (unless), and required or forbidden values, limits or alternatives (outcome). Use [] for simple actions without rules. Use the same rule for a preference without making it mandatory. Each group.quote must be a verbatim part of this item's quote including the comparison or alternatives. For images without text leave groups empty. A term names the field, operator, value and unit. Use numeric comparisons only for explicit decimal digits. Copy the exact digits as a string and preserve unit spelling, including % and case. For spelled-out or complex quantities keep the original words instead of guessing. For a prohibition express the forbidden case and keep its original comparison. Use "is" or "is not" and an empty unit for categories, status and roles. Use one term per alternative, e.g. CSV or JSON is join any, two terms. Join all means AND, any means inclusive OR, exactly one requires explicit exclusivity. Use all for a single term. All when groups must hold, any matching unless group exempts the rule, all outcome groups apply together. Preserve nested logic in words and flag limitations if this cannot represent it exactly. Do not infer the opposite from a one-way rule.
-Connect rules that apply together even across sections. In links use requires from a feature to a prerequisite, limits from a restriction to the feature it restricts, defines or excepts from a definition or exception to the affected item. Put any additional condition for applying the link in scope (e.g. "only when the export uses an administrative endpoint"), otherwise "". Do not widen conditional rules. Use relates for loose associations only. Do not create a new demand from a combination.`;
+Keep scope and authority when combining rules.`;
 
 const comparisons: [Operator, RegExp][] = [
   [">=", /(?:\bat least|\bno (?:less|fewer) than|\bminimum(?: of)?|>=|≥)\s*$/i],
@@ -158,10 +159,11 @@ export function combinations(rows: Row[]) {
   const byBase = new Map<Row, Component[]>();
   for (const row of rows)
     for (const link of row.meaning?.links ?? []) {
-      if (link.relation === "relates" || link.relation === "conflicts") continue;
+      const d = direction(link.relation);
+      if (!d || link.applies === "excluded" || link.applies === "unknown") continue;
       const target = rows[link.target - 1];
       if (!target) continue;
-      const [base, part] = link.relation === "requires" ? [row, target] : [target, row];
+      const [base, part] = d === 1 ? [row, target] : [target, row];
       const parts = byBase.get(base) ?? [];
       const scope = link.scope?.trim() ?? "";
       if (!parts.some((p) => p.row === part && p.scope === scope && p.relation === link.relation))
@@ -171,6 +173,10 @@ export function combinations(rows: Row[]) {
   return byBase;
 }
 const relationLabel = {
+  ...linkLabels,
+  applies_to: "Governing rule",
+  refines: "Detail",
+  exception_to: "Exception",
   limits: "Restriction",
   requires: "Prerequisite",
   defines: "Definition",

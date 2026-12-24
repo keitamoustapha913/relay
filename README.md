@@ -255,7 +255,19 @@ The same review automatically follows references such as “Section 2.1”, “�
 
 For example, “over 10 MB except previews” excludes exactly 10 MB from the trigger. It says nothing about whether smaller files may also run in the background. Each comparison shows what happens below, at and above the limit. Within a group, AND requires every choice, OR allows one or more, and “exactly one” excludes multiple choices.
 
-Relay keeps the original wording and source IDs. If all exports must hide personal details but only administrative endpoints require extra verification, the combined view can show both rules with that condition attached. It combines direct links only. It keeps preferences separate and makes no assumptions about indirect connections.
+Relay keeps the original wording and source IDs. If all exports must hide personal details but only administrative endpoints require extra verification, the combined view can show both rules with that condition attached. It keeps preferences separate and follows applicable connections through further rules and definitions.
+
+### Following connected requirements
+
+Use `/goal review R001` to see which rules affect R001 and why. For example, an export can lead to a privacy rule, then to the definition of personal data. An exception for demonstration data on a logging rule affects logging alone. Read each line with the conditions on the path leading to it.
+
+- Each connection has an ID such as `REL-0001`, revision, scope, source excerpt and an explicit or inferred label. Earlier versions and removed connections remain in the history. Unknown and excluded connections are shown separately from the rules Relay follows.
+- A rule covering a category such as administrative operations also reaches newly reviewed features with the same category label. The model identifies the categories and links during the existing review. Relay checks the endpoints and quotes locally. A matching excerpt cannot prove that the interpretation is correct.
+- Plans list relevant rule IDs under each mapped step. Only a mandatory “must wait for” link imposes an order on separate mapped steps. A feature can depend on another capability while both are developed together. Circular mandatory ordering requires review.
+- Changes travel back through affected connections. Relay flags earlier observations for those requirements and keeps unrelated checks. Old approved plans keep their saved format.
+- An unresolved conflict needs a decision. A replacement link alone cannot retire a requirement. Unknown conditions remain open and are never permission to bypass a restriction.
+
+These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.
 
 This uses the existing model review. Local checks catch common mismatches in numbers, units, English comparisons and simple alternatives. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
 

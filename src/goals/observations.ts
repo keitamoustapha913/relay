@@ -3,7 +3,14 @@ import { combine, describeExpression, evaluate, type Result, type Truth } from "
 import type { Specification, Requirement } from "./specification.ts";
 import type { Goal } from "./goal.ts";
 
-export type Observation = { id: string; revision: number; sample: string; facts: string; evidence: string };
+export type Observation = {
+  stale?: boolean;
+  id: string;
+  revision: number;
+  sample: string;
+  facts: string;
+  evidence: string;
+};
 const string = { type: "string" };
 const observationField = {
   type: "array",
@@ -99,7 +106,7 @@ export function observe(goal: Goal, observations: unknown) {
 function results(spec: Specification) {
   return rules(spec).map((row) => {
     const cases = (spec.observations ?? [])
-      .filter((o) => o.id === row.id && o.revision === row.revision)
+      .filter((o) => !o.stale && o.id === row.id && o.revision === row.revision)
       .map((o) => ({ ...o, tree: evaluate(row.meaning!.logic!, parseFacts(o.facts)) }));
     const gap = spec.observationGaps?.includes(row.id + "@" + row.revision);
     const value: Truth = cases.length
@@ -141,6 +148,8 @@ export function checks(spec: Specification, id?: string, details = false) {
   for (const { row, cases, value } of all) {
     lines.push(row.id + " · Revision " + row.revision + " · " + label(value));
     if (!id) continue;
+    if (spec.observations?.some((o) => o.id === row.id && o.stale))
+      lines.push("Earlier evidence needs review because a linked rule changed.");
     if (!cases.length) lines.push("No observations yet.");
     for (const c of cases.length ? cases : [{ sample: "", evidence: "", tree: evaluate(row.meaning!.logic!) }]) {
       if (c.sample) lines.push(c.sample + " · " + c.evidence);

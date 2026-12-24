@@ -156,7 +156,7 @@ export function auditScenarios(rows: Row[], cases: Scenario[]) {
   for (const [base, parts] of combinations(rows)) {
     if (!binding(base)) continue;
     for (const { row, relation } of parts) {
-      if (!binding(row) && relation !== "excepts") continue;
+      if (!binding(row) && relation !== "excepts" && relation !== "exception_to") continue;
       linked.add(key(base, row));
       if (!pairs.has(key(base, row))) gaps.push(base.id + " + " + row.id + " · No joint example");
     }

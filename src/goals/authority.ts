@@ -204,7 +204,7 @@ export function recordChoices(spec: Specification, previousRegistry: Specificati
       unchanged &&
       !topics.has(norm(e.topic)) &&
       ["routine", "use", "skip"].includes(e.route) &&
-      e.links.every((l) => byId.get(l.id) === l.revision)
+      e.links.every((l) => byId.get(l.id) === l.revision && !spec.graph?.affected.includes(l.id))
     )
       continue;
     e.status = "earlier";
