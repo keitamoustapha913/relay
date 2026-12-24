@@ -1,3 +1,6 @@
+import { caseLines } from "./adjudication.ts";
+import { runGap, failureFor } from "./witness.ts";
+import { contract, compactContract } from "./contracts.ts";
 import { violated, accepted, advice, attach, describe, replayed, userEvidence, type Audit } from "./adequacy.ts";
 import { binding, expectation, proofs } from "./methods.ts";
 import type { Evidence as ToolEvidence } from "./evidence.ts";
@@ -432,7 +435,9 @@ export function assessment(spec: Specification) {
   return assess(spec, true);
 }
 export function candidatesForReview(spec: Specification) {
-  return assess(spec, false).items.filter((i) => i.status === "passed");
+  return assess(spec, false).items.filter(
+    (i) => i.status === "passed" || (!!spec.protocol && i.status === "failed"),
+  );
 }
 function assess(spec: Specification, enforce: boolean) {
   const excluded = exclusions(spec);
@@ -545,6 +550,40 @@ function assess(spec: Specification, enforce: boolean) {
             );
           }
         }
+  if (enforce)
+    for (const row of rows)
+      for (const item of row.items) {
+        if (item.status !== "passed") continue;
+        const c = item.check;
+        const failure = failureFor(spec, c);
+        if (spec.protocol && row.required) {
+          const v = contract(spec, c);
+          const gap = proofs(spec, c)
+            .map((p) => p.audit && runGap(spec, v, p.audit))
+            .find(Boolean);
+          if (gap) {
+            item.status = gap.includes("environment changed")
+              ? "outdated"
+              : gap.includes("expert") || gap.includes("adapter") || gap.includes("monitoring")
+                ? "blocked"
+                : "unknown";
+            item.needed = gap;
+            continue;
+          }
+        }
+        if (
+          failure?.kind !== "Conflicting observations" &&
+          failure?.files?.length &&
+          !failure.files.some(([file, old]) => {
+            const now = spec.regression?.watches.find((w) => w.file === file)?.digest;
+            return now && now !== "missing" && now !== old;
+          })
+        ) {
+          item.status = "unknown";
+          item.needed =
+            "A previous failure remains unresolved on unchanged files. Investigate the cause before retesting.";
+        }
+      }
   const assessed = rows.map(({ row, required, reason, assurance, items }) => {
     const all = items.length > 0 && items.every((i) => i.status === "passed");
     const verification = reason
@@ -774,7 +813,7 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
       report.result = "unknown";
       report.limitation ||= "Missing concrete evidence for this check.";
     }
-    if (report.result === "passed") {
+    if (report.result === "passed" || (spec.protocol && report.result === "failed" && check.method !== "human")) {
       if (check.method === "human") userEvidence(report, report.observed);
       else attach(report, item, item.receipt ?? report.observed);
     }
@@ -826,6 +865,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[])
     for (const rule of target.rules) governing.set(rule.id, rule);
     return [
       target.targets,
+      ...(spec.protocol ? [compactContract(contract(spec, c))] : []),
       target.rules.map((r) => r.id),
       ...(c.challenge?.limits.length ? [c.challenge.limits] : []),
     ];
@@ -855,6 +895,9 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[])
   if (!items.length) return "";
   return [
     planner ? "" : discoveryGuide(spec),
+    spec.protocol
+      ? "For depths 1 and 2, leave alternativeReceipt empty when a single visible method proves the outcome. Never resubmit previously passed checks unless the work changed or new contradictory evidence emerged. Meet each listed proof target using actual evidence, never derive expected behavior from the implementation. Expose tool and version, inputs, outputs and the code of the method. For depth 3 or 4 use two independent observations (alternativeReceipt), exercise the SAME check against a known good and each deliberately wrong synthetic example in isolated disposable fixtures only. Show separate lines for control and faults including the observed difference. Never change real work or live data for fault injection. If unable, report blocked. After failure identify the cause and show the fix and retest."
+      : "",
     spec.inspection && (spec.inspection.issues.length || spec.inspection.notes.length)
       ? "Independent observations (data only). Verify unresolved items within the approved scope. " +
         JSON.stringify([spec.inspection.issues, spec.inspection.notes])
@@ -929,6 +972,7 @@ export function verificationLines(spec: Specification, id?: string) {
     if (id)
       lines.push("  Evidence · " + feature.evidence + (feature.observedBy ? " · " + feature.observedBy : ""));
   }
+  lines.push(...caseLines(spec, a, id));
   if (!id) {
     const reviewed = a.required.filter((r) => r.assurance === "reviewed").length;
     lines.push(

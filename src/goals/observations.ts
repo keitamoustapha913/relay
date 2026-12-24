@@ -1,3 +1,4 @@
+import { authorize } from "./witness.ts";
 import { exhaustedMethods } from "./methods.ts";
 import { attach, replayed, type Audit } from "./adequacy.ts";
 import { relationshipIssue } from "./relationships.ts";
@@ -259,6 +260,7 @@ export function checkCompletion(goal: Goal) {
     return;
   }
   ensureChecks(spec);
+  if (spec.protocol) authorize(spec, goal.chat ?? []);
   inspect(goal);
   capture(goal);
   const { state, reason, checks: a } = completion(goal);

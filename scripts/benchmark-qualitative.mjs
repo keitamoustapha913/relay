@@ -11,6 +11,8 @@ import { recordVerification, reconcileChecks, assessment } from "../src/goals/ve
 import { reviewMethods } from "../src/goals/methods.ts";
 import { performance } from "node:perf_hooks";
 
+import { policy } from "../src/goals/contracts.ts";
+const protocol = process.argv.includes("--protocol");
 const groups = [
   [
     "Document",
@@ -70,13 +72,43 @@ const cases = groups.flatMap(([task, quote, claim, method, outputs]) =>
 const root = mkdtempSync(join(tmpdir(), "relay-qualitative-"));
 try {
   const spec = {
+    ...(protocol ? { id: "synthetic", protocol: policy("Four synthetic verification tasks") } : {}),
     requirements: cases.map(({ quote }, i) => ({
       id: "R" + String(i + 1).padStart(3, "0"),
       text: quote,
       quote,
       revision: 1,
       match: "exact",
-      meaning: { kind: "required", scope: { feature: false, allOf: [], definitions: [] }, links: [], governs: [] },
+      meaning: {
+        ...(protocol
+          ? {
+              formalization: {
+                parts: [
+                  {
+                    quote,
+                    level: "F2",
+                    method: cases[i].task === "Recovery" ? "scenario" : "structure",
+                    strategy: {
+                      kind: cases[i].task === "Recovery" ? "state" : "structural",
+                      surfaces: [cases[i].task === "Recovery" ? "browser" : "structure"],
+                      depth: 2,
+                      scenarios: [cases[i].method],
+                      views: [],
+                      rubric: [],
+                      environments: [],
+                      evidence: ["Direct observations of " + cases[i].task],
+                      fault: "The reported result differs from the actual outcome",
+                    },
+                  },
+                ],
+              },
+            }
+          : {}),
+        kind: "required",
+        scope: { feature: false, allOf: [], definitions: [] },
+        links: [],
+        governs: [],
+      },
     })),
     graph: { edges: [], affected: [] },
     review: { questions: [], limitations: [], recheck: [] },
@@ -134,7 +166,7 @@ try {
     stable = JSON.stringify(result) === JSON.stringify(replay);
   const correct = result.filter((r) => r.ok).length;
   console.log(JSON.stringify({ ms, calls, tokens, correct, total: cases.length, repeatCalls, stable, result }));
-  if (!stable || repeatCalls || calls !== 1 || correct !== cases.length) process.exitCode = 1;
+  if (!stable || repeatCalls || (!protocol && calls !== 1) || correct !== cases.length) process.exitCode = 1;
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

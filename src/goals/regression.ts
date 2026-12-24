@@ -32,7 +32,15 @@ export type Regression = {
   baseline?: { id: string; at: string; passes: Pass[] };
   sequence: number;
   impact?: Impact;
-  failures: { key: string; at: string; kind: string; resolved?: string }[];
+  failures: {
+    key: string;
+    at: string;
+    kind: string;
+    files?: [string, string][];
+    resolved?: string;
+    correction?: string;
+    finding?: string;
+  }[];
   limited?: boolean;
 };
 function allowed(file: string) {
@@ -133,6 +141,7 @@ export function inspect(goal: Goal, root = process.cwd()) {
   for (const o of spec.observations ?? []) if (all.has(o.id)) o.stale = true;
   for (const c of spec.verification?.checks ?? []) {
     if (c.retired || !participants(c).some((id) => all.has(id))) continue;
+    if (spec.protocol) delete c.retried;
     if (c.reports.at(-1)?.result !== "blocked" && (c.reports.length || c.level === "F3")) c.outdated = true;
   }
 }
@@ -199,16 +208,36 @@ export function capture(goal: Goal, raw?: unknown, root = process.cwd()) {
     const key = c.id + "@" + c.version;
     const old = previous.get(key);
     const open = state.failures.findLast((f) => f.key === key && !f.resolved);
-    if (status === "failed" && !open) {
+    if (
+      (status === "failed" || (spec.protocol && c.reports.at(-1)?.audit?.verdict.outcome === "conflict")) &&
+      !open
+    ) {
       state.failures.push({
         key,
         at: now,
-        kind: old ? "Regression" : c.version > 1 ? "Failed revised check" : "First observed failure",
+        finding:
+          c.reports.at(-1)?.audit?.verdict.observed ||
+          c.reports.at(-1)?.observed ||
+          spec.observations?.findLast((o) => o.id === c.requirement && !o.stale)?.evidence,
+        files: state.watches
+          .filter((w) => w.ids.some((id) => participants(c).includes(id)))
+          .map((w) => [w.file, w.digest]),
+        kind:
+          status !== "failed"
+            ? "Conflicting observations"
+            : old
+              ? "Regression"
+              : c.version > 1
+                ? "Failed revised check"
+                : "First observed failure",
       });
     }
     if (status !== "passed" || built !== "implemented") continue;
-    if (open) open.resolved = now;
-    delete c.retried;
+    if (open) {
+      open.resolved = now;
+      open.correction = c.reports.at(-1)?.method ?? "New measurements";
+    }
+    if (!spec.protocol) delete c.retried;
     delete c.outdated;
     const files = [
       ...new Map(

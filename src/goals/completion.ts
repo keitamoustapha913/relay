@@ -1,3 +1,4 @@
+import { finalIssues } from "./adjudication.ts";
 import { historyIssue } from "./registry.ts";
 import type { Goal } from "./goal.ts";
 import { checkRelationships, relationshipIssue } from "./relationships.ts";
@@ -70,6 +71,8 @@ export function completion(goal: Goal) {
         ". See /goal review.",
       checks,
     } as const;
+  const final = finalIssues(goal, checks);
+  if (final.length) return { state: "hold", reason: final.join(" ").slice(0, 800), checks } as const;
   return { state: "clear", reason: "All recorded mandatory checks passed.", checks } as const;
 }
 

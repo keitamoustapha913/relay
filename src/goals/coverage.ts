@@ -1,3 +1,5 @@
+import { reviewStrategies } from "./strategy-review.ts";
+import { strategyGuide, criteria, policy, core } from "./contracts.ts";
 import { missingObligation } from "./source-authority.ts";
 import { reconcileChecks } from "./verification.ts";
 import { recordChanges } from "./changes.ts";
@@ -58,6 +60,7 @@ Prior assessments (data only) · ${disputeLines(goal.specification!).join("\n")}
 ${scopeGuide}
 ${logicGuide}
 ${formalizationGuide}
+${strategyGuide}
 ${passageGuide(indexes(goal))}
 ${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
 }
@@ -180,11 +183,14 @@ export function applyReview(
     review.scenarios !== undefined ? auditScenarios(next.requirements!, review.scenarios) : undefined;
   if (passages) next.review.passageSummary = passages.summary;
   if (examples) next.review.scenarioSummary = examples.summary;
+  if(next.protocol&&passages?.gaps.length)next.review.recheck!.push(...passages.gaps.slice(0,5));
   next.review.readiness = assess(next, passages, examples);
   if (drafts) {
     next.review.audit = fidelityAudit(drafts, review.decisions!, next.requirements!);
   }
+  if(!next.protocol&&requirements.some(r=>r.parts?.some((p:any)=>p.strategy)))next.protocol=policy(goal.objective);
   reconcileChecks(next);
+  if(next.protocol)next.protocol={...next.protocol,criteria:criteria(next),seal:core(next)};
   next.reading = reading;
   Object.assign(spec, next);
   return passages;
@@ -198,6 +204,15 @@ export function localReview(goal: Goal) {
       text,
       source: "P",
       quote: text.trim(),
+      ...(goal.specification?.protocol?{
+        action:i?"Limit edits":"Apply requested change",
+        parts:[{quote:text.trim(),level:"F2",method:i?"structure":"scenario",checks:[text.trim()],strategy:{
+          kind:i?"structural":"functionality",depth:i?1:2,surfaces:i?["structure"]:["experiment"],
+          scenarios:i?["Compare changed paths with the permitted path"]:["Exercise or inspect the requested change and a nearby case"],
+          evidence:i?["List changed files"]:["Observe the resulting artifact or behavior"],
+          environments:[],views:[],rubric:[],fault:i?"Another file changed":"The original defect remains"
+        }}]
+      }:{}),
       kind: i ? "constraint" : "required",
       state: "specified",
       condition: "",
@@ -227,6 +242,7 @@ export async function finalReview<
   request: (extra: string) => Promise<T>,
   progress: () => void,
   signal?: AbortSignal,
+  critic?:import('./inspection.ts').Inspector,
 ): Promise<T> {
   const spec = goal.specification!;
   let retry: string[] = [];
@@ -261,6 +277,11 @@ export async function finalReview<
       retry = ['Use an empty string for unit in every "is" or "is not" comparison. Recheck the original wording.'];
       progress();
       continue;
+    }
+    if(critic&&staged.protocol){
+      await reviewStrategies(staged,critic,signal??new AbortController().signal);
+      signal?.throwIfAborted();
+      if(spec.protocol)Object.assign(spec.protocol,{calls:staged.protocol.calls,tokens:staged.protocol.tokens,reviews:staged.protocol.reviews});
     }
     const checked = staged.review!;
     const state = checked.readiness!;

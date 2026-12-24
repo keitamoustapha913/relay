@@ -1,3 +1,4 @@
+import { strategySchema } from "./contracts.ts";
 import type { Scope } from "./scope.ts";
 import { relations, bases, applicability, labels as relationNames, type Link } from "./relationships.ts";
 import { levels, methods, type Formalization } from "./formalization.ts";
@@ -94,6 +95,7 @@ export const reviewFields = {
           quote: string,
           method: { type: "string", enum: methods },
           checks: list(string),
+          strategy: strategySchema,
         }),
       ),
       subject: string,

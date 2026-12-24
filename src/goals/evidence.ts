@@ -1,3 +1,4 @@
+import { witness } from "./witness.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {
@@ -66,7 +67,7 @@ type ToolItem = {
   result?: { isError?: boolean; content?: { text?: string }[] };
   contentItems?: { text?: string }[];
 };
-export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined {
+export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evidence | undefined {
   const command = item.type === "commandExecution";
   if (!command && !["dynamicToolCall", "mcpToolCall"].includes(item.type)) return;
   if (
@@ -111,7 +112,7 @@ export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined 
     item.success === false ||
     !!(item.status && item.status !== "completed") ||
     (command && item.exitCode != null && item.exitCode !== 0);
-  return {
+  const evidence: Evidence = {
     at: Date.now(),
     ...(item.cwd ? { cwd: item.cwd } : {}),
     ...(Object.keys(details).length ? { details } : {}),
@@ -132,6 +133,14 @@ export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined 
       : {}),
     text: data.trim().slice(0, 1600),
   };
+  if (
+    evidence.method &&
+    !evidence.failed &&
+    !evidence.incomplete &&
+    (command ? item.exitCode === 0 : item.success === true || item.status === "completed")
+  )
+    witness(evidence, item.type, evidence.method, evidence.text, evidence.at!, item.exitCode ?? undefined, access);
+  return evidence;
 }
 
 // In Git projects respect ignore rules. Outside Git use a bounded traversal

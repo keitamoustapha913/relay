@@ -1,3 +1,5 @@
+import {planIssue} from "./adjudication.ts";
+import {planLines} from "./contracts.ts";
 import {historyIssue} from "./registry.ts";
 import {changeGuide} from "./changes.ts";
 import {readySteps,runtimeLines,type Execution} from "./execution.ts";
@@ -164,13 +166,14 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
   const prompt = goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
+  function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
   const staged = goal.specification ? {...goal.specification} : undefined;
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
         const result = await read(prompt+extra+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),schema);
         return {...result, needs: result.needs ?? result.review?.questions};
       },
-        ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal)
+        ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal,plannerCritic())
     : await read(prompt,schema);
   if (pair && plan.permissionGap?.trim()) return plan;
   if (short && plan.schedule) plan.steps=plan.schedule.jobs.map(job=>job.brief);
@@ -212,6 +215,7 @@ export function documentText(goal: Goal, focused?:string) {
     ...(plan.direction ? [formatDirection(plan.direction)] : []),
     ...(goal.specification ? ["## "+(focused??requirementList(goal))] : []),
     ...(goal.autonomous!.partial ? ["## Limited approval · ONLY the steps below may run. Leave all disputed work and final integration untouched. Report completion of this subset only. Original step numbers · "+goal.autonomous!.partial.numbers.join(", ")] : []),
+    ...(!focused?planLines(goal.specification):[]),
     "## How I will do it", ...plan.steps.map((s,i)=>{
       const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
       const roots=plan.stepRoots?.[i];
@@ -230,6 +234,8 @@ export function approve(goal: Goal) {
   checkRelationships(goal.specification);
   if(goal.specification?.registry?.reviewedDigest&&historyIssue(goal.specification))throw Error("This plan is not ready for approval. Restore the reviewed requirements.");
   const draft = goal.autonomous!;
+  const issue=goal.specification&&planIssue(goal.specification);
+  if(issue)throw Error(issue+" Review the verification plan again before approval.");
   if ((goal.specification && mandatoryIssues(goal.specification).length) || reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = resolve(directory, randomUUID() + ".md");

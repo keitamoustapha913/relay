@@ -1,0 +1,455 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { generateKeyPairSync, sign } from "node:crypto";
+import type { Goal } from "../src/goals/goal.ts";
+import type { Strategy } from "../src/goals/contracts.ts";
+import type { Inspector } from "../src/goals/inspection.ts";
+const root = mkdtempSync(join(tmpdir(), "relay-assurance-")),
+  original = process.cwd();
+process.env.CODEX_HOME = join(root, ".home");
+process.env.XDG_STATE_HOME = join(root, ".state");
+process.chdir(root);
+test.after(() => {
+  process.chdir(original);
+  rmSync(root, { recursive: true, force: true });
+});
+const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
+const { applyReview } = await import("../src/goals/coverage.ts");
+const { core, contract, criteria, profiles, policy, readiness } = await import("../src/goals/contracts.ts");
+const { assessment, recordVerification } = await import("../src/goals/verification.ts");
+const { reviewMethods, expectation } = await import("../src/goals/methods.ts");
+const { toolEvidence, snapshot } = await import("../src/goals/evidence.ts");
+const { linkTools } = await import("../src/goals/adequacy.ts");
+const { completion } = await import("../src/goals/completion.ts");
+const { saveGoal, loadGoal } = await import("../src/goals/goal.ts");
+const { approve, approvedDocument } = await import("../src/goals/autonomous.ts");
+const { capture, inspect } = await import("../src/goals/regression.ts");
+const { cases, planIssue } = await import("../src/goals/adjudication.ts");
+const { supported } = await import("./reviewed.ts");
+const { probeSuite, challenge } = await import("../src/goals/probes.ts");
+const { authorize, expertRequest } = await import("../src/goals/witness.ts");
+const rule = "The guide must include the help command.";
+const strategy: Strategy = {
+  kind: "structural",
+  surfaces: ["structure"],
+  depth: 1,
+  scenarios: ["Read guide"],
+  views: [],
+  environments: [],
+  rubric: [],
+  evidence: ["Command in guide"],
+  fault: "Missing help command",
+};
+const review = {
+  questions: [],
+  findings: [],
+  limitations: [],
+  allowed: "Show help",
+  forbidden: "Omit it",
+  passages: [],
+};
+function start(text = rule, checks = [text], plan = strategy) {
+  const goal: Goal = { objective: text, step: 0, references: [], status: "done" };
+  preserve(goal);
+  const s = goal.specification!;
+  s.protocol = policy(text);
+  applyReview(
+    goal,
+    [
+      {
+        text,
+        source: "P",
+        quote: text,
+        kind: text.includes("must not") ? "prohibited" : "required",
+        state: "specified",
+        subject: "guide",
+        action: "include",
+        object: "command",
+        condition: "",
+        exception: "",
+        links: [],
+        parts: [{ level: "F2", method: "structure", quote: text, checks, strategy: plan }],
+      },
+    ],
+    review,
+  );
+  return { goal, s, c: s.verification!.checks[0] };
+}
+type Context = ReturnType<typeof start>;
+const text = "Run relay --help to see commands.";
+const signal = AbortSignal.timeout(60000);
+async function run(
+  { goal, s, c }: Context,
+  options: {
+    second?: boolean;
+    fake?: boolean;
+    skip?: boolean;
+    both?: boolean;
+    mutant?: boolean;
+    contrary?: boolean;
+    unavailable?: boolean;
+    count?: number;
+  } = {},
+) {
+  writeFileSync("guide.md", text);
+  const receipts = [
+    toolEvidence({ type: "commandExecution", command: "cat guide.md", exitCode: 0, aggregatedOutput: text })!,
+  ];
+  if (options.both)
+    receipts.push(
+      toolEvidence({
+        type: "mcpToolCall",
+        server: "checks",
+        tool: "control",
+        status: "completed",
+        result: { content: [{ text: "Good sample matched\nMissing command rejected" }] },
+      })!,
+    );
+  const reports = s.verification!.checks.slice(0, options.count ?? 1).map((check, i) => ({
+    id: check.id,
+    version: check.version,
+    result: "passed",
+    implementation: "implemented",
+    artifact: "guide.md",
+    method: options.second ? "Read every character with a new comparison" : "Read the complete guide",
+    observed: "The guide shows relay --help for case " + String.fromCharCode(65 + i),
+    receipt: text,
+    alternativeReceipt: options.both ? "Good sample matched" : "",
+    limitation: "",
+  }));
+  linkTools(reports, options.fake ? structuredClone(receipts) : receipts);
+  recordVerification(goal, reports);
+  capture(goal);
+  const read: Inspector = async (prompt) => {
+    if (options.unavailable) throw Error("unavailable");
+    assert.match(prompt, /independently check the strategy/);
+    return {
+      tokens: 9,
+      response: JSON.stringify({
+        reviews: reports.map((_, id) => {
+          const required = expectation(s, s.verification!.checks[id]).test!.required;
+          const citations = required.map((x) =>
+            x.startsWith("Isolated known") ? 11 : x.startsWith("Isolated fault") ? (options.mutant ? 11 : 12) : 1,
+          );
+          return {
+            id,
+            ...supported,
+            citations: options.skip ? citations.slice(1) : citations,
+            facts: options.both ? [1, 11, 12] : [1],
+            ...(options.contrary
+              ? {
+                  outcome: "violation",
+                  concern: "evidence",
+                  rule: c.requirement,
+                  conclusion: "unsupported",
+                  reason: "The command is missing.",
+                  counterexample: "No command in output.",
+                }
+              : {}),
+          };
+        }),
+      }),
+    };
+  };
+  await reviewMethods(s, read, signal, snapshot(root));
+  capture(goal);
+  return cases(s, assessment(s))[0];
+}
+test("a single plan contains all four claims and a partial result cannot close it", async () => {
+  const x = start(
+    "Authorized users must be able to export records as CSV, exclude passwords and log every export.",
+    ["CSV export succeeds", "Only authorized users can export", "Passwords excluded", "All exports logged"],
+  );
+  assert.equal(x.s.protocol!.criteria.length, 4);
+  assert.equal(contract(x.s, x.c).depth, 4);
+  assert.match(readiness(contract(x.s, x.c))!, /expert/);
+  x.goal.autonomous = { revisions: [], plan: { understanding: "Export", steps: ["Build"], needs: [] } };
+  assert.throws(() => approve(x.goal), /expert/);
+  const { publicKey } = generateKeyPairSync("ed25519");
+  x.s.protocol!.authority = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  x.s.protocol!.criteria = criteria(x.s);
+  x.s.protocol!.seal = core(x.s);
+  approve(x.goal);
+  const doc = approvedDocument(x.goal);
+  assert.match(doc, /CLM-0004/);
+  assert.equal(planIssue(x.s), undefined);
+  x.c.expected = "Do not log exports";
+  assert.ok(planIssue(x.s));
+  assert.notEqual(completion(x.goal).state, "clear");
+});
+test("three out of four supported properties cannot satisfy a requirement", async () => {
+  const x = start(rule, ["Show command", "Describe syntax", "List examples", "Show where to run"]);
+  await run(x, { count: 3 });
+  assert.equal(assessment(x.s).passed, 3);
+  assert.equal(completion(x.goal).state, "checks");
+});
+test("independent result is tied to the source, execution, files and saved session", async () => {
+  const x = start();
+  const result = await run(x);
+  assert.equal(result.decision, "SUPPORTED", JSON.stringify(result));
+  assert.equal(completion(x.goal).state, "clear", completion(x.goal).reason);
+  assert.match(reviewRequest(x.goal, "review R001")!, /CLM-0001 · A1 · SUPPORTED/);
+  assert.equal(x.s.reviews!.calls, 1);
+  await reviewMethods(x.s, async () => assert.fail("unnecessary call"), signal);
+  assert.equal(x.s.reviews!.calls, 1);
+  saveGoal("proof", x.goal);
+  assert.equal(loadGoal("proof")!.status, "done");
+  const path = join(process.env.CODEX_HOME!, "terminal-goals/proof.json");
+  const raw = JSON.parse(readFileSync(path, "utf8"));
+  raw.specification.verification.checks[0].reports[0].observed = "Changed";
+  writeFileSync(path, JSON.stringify(raw));
+  assert.equal(loadGoal("proof")!.status, "blocked");
+  delete raw.recordFormat;
+  delete raw.integrity;
+  delete raw.specification.protocol;
+  writeFileSync(path, JSON.stringify(raw));
+  assert.equal(loadGoal("proof")!.status, "blocked");
+  writeFileSync("guide.md", "no help");
+  inspect(x.goal);
+  assert.equal(cases(x.s, assessment(x.s))[0].decision, "STALE");
+  assert.notEqual(completion(x.goal).state, "clear");
+});
+test("a copied tool payload is not a trusted observation and costs no model call", async () => {
+  const x = start();
+  assert.equal((await run(x, { fake: true })).decision, "INCONCLUSIVE");
+  assert.equal(x.s.reviews!.calls, 0);
+});
+test("missing citations, independent objections and unavailable verification stay distinct", async () => {
+  assert.equal((await run(start(), { skip: true })).decision, "INCONCLUSIVE");
+  assert.equal((await run(start(), { contrary: true })).decision, "CONTRADICTED");
+  assert.equal((await run(start(), { unavailable: true })).decision, "UNSUPPORTED");
+});
+test("critical claims require a separately signed evaluation, bound to this run", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  process.env.RELAY_VERIFIER_PUBLIC_KEY = publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  const x = start(rule, [rule], { ...strategy, depth: 4 });
+  delete process.env.RELAY_VERIFIER_PUBLIC_KEY;
+  const result = await run(x, { both: true });
+  assert.equal(result.decision, "UNSUPPORTED", JSON.stringify(result));
+  const a = x.c.reports[0].audit!,
+    id = expertRequest(a.run!, a);
+  const signature = sign(null, Buffer.from(id), privateKey).toString("base64");
+  authorize(x.s, [{ who: "Agent", text: "expert " + id + " " + signature }]);
+  assert.equal(assessment(x.s).passed, 0);
+  authorize(x.s, [{ who: "You", text: "expert " + id + " " + signature }]);
+  assert.equal(assessment(x.s).passed, 1);
+  a.run!.id = "other";
+  assert.equal(assessment(x.s).passed, 0);
+});
+test("a single method or shared control and mutant observation cannot certify enhanced assurance", async () => {
+  const make = () => start(rule, [rule], { ...strategy, depth: 3 });
+  assert.equal((await run(make())).decision, "INCONCLUSIVE");
+  assert.equal((await run(make(), { both: true, mutant: true })).decision, "INCONCLUSIVE");
+  assert.equal((await run(make(), { both: true })).decision, "SUPPORTED");
+});
+test("UI representations and adapter limits are explicit", () => {
+  const x = start(rule, [rule], {
+    ...strategy,
+    surfaces: ["cli"],
+    views: ["rendered", "semantic", "geometric", "behavioral", "operational", "experiential"],
+    rubric: ["Does the label explain the action?"],
+  });
+  const v = contract(x.s, x.c);
+  assert.equal(v.obligations.filter((s) => s.startsWith("UI:")).length, 6);
+  assert.ok(v.obligations.some((s) => s.includes("label")));
+  assert.match(readiness(v)!, /inspect/);
+  assert.equal(Object.keys(profiles).length, 11);
+});
+test("isolated dry-run controls catch temporary writes and reject broken monitors", async () => {
+  const result = await probeSuite();
+  assert.equal(result.qualified, true);
+  assert.deepEqual(result.counts, [2, 3, 4]);
+  assert.ok(result.controls.every(Boolean));
+  const blind = await challenge(
+    ["correct", "bad"],
+    async (x) => x,
+    () => "SUPPORTED",
+  );
+  assert.equal(blind.qualified, false);
+});
+const { reviewStrategies } = await import("../src/goals/strategy-review.ts");
+test("a compound source with an omitted property is challenged before execution", async () => {
+  const x = start("Include a guide and a glossary.", ["Include a guide"]);
+  await reviewStrategies(
+    x.s,
+    async (prompt) => {
+      assert.match(prompt, /glossary/);
+      return {
+        response: JSON.stringify({ reviews: [{ id: "R001", problem: "Separate and check the glossary." }] }),
+        tokens: 5,
+      };
+    },
+    signal,
+  );
+  assert.equal(x.s.review!.readiness!.state, "retry");
+  x.goal.autonomous = { revisions: [], plan: { understanding: "Docs", steps: ["Work"], needs: [] } };
+  assert.throws(() => approve(x.goal), /not ready/);
+});
+test("a simple plan needs no extra call and approved strategy reviews are reused", async () => {
+  const never = async () => assert.fail("redundant request");
+  await reviewStrategies(start().s, never, signal);
+  const x = start("Include a guide and a glossary.", ["Guide", "Glossary"]);
+  await reviewStrategies(
+    x.s,
+    async () => ({ response: JSON.stringify({ reviews: [{ id: "R001", problem: "" }] }), tokens: 8 }),
+    signal,
+  );
+  await reviewStrategies(x.s, never, signal);
+  assert.equal(x.s.protocol!.tokens, 8);
+});
+test("final verification rereads the preserved specification and protects against lost passages", async () => {
+  const x = start();
+  await run(x);
+  assert.equal(completion(x.goal).state, "clear");
+  writeFileSync(
+    join(process.env.CODEX_HOME!, "terminal-goals/specifications", x.s.id, "request.txt"),
+    "different",
+  );
+  assert.match(completion(x.goal).reason, /request has changed/);
+});
+test("authorized exclusions remain visible without counting as supported", () => {
+  const text = "No email delivery for this edition.";
+  const goal: Goal = { objective: rule + "\n" + text, references: [], step: 0, status: "paused" };
+  preserve(goal);
+  const s = goal.specification!;
+  s.protocol = policy(goal.objective);
+  applyReview(
+    goal,
+    [rule, text].map((quote, i) => ({
+      text: quote,
+      quote,
+      source: "P",
+      subject: "user",
+      action: "use",
+      object: "service",
+      kind: "required",
+      state: i ? "not_applicable" : "specified",
+      condition: "",
+      exception: "",
+      links: [],
+    })),
+    {
+      ...review,
+      choices: [
+        {
+          topic: "Email delivery",
+          route: "skip",
+          state: "not_applicable",
+          targets: [2],
+          value: "",
+          reason: "Excluded from this edition.",
+          bounds: "",
+          question: "",
+        },
+      ],
+    },
+  );
+  const result = cases(s, assessment(s));
+  assert.equal(result[1].decision, "NOT_APPLICABLE");
+  assert.equal(result[1].reason, "Excluded from this edition.");
+  assert.equal(assessment(s).passed, 0);
+});
+test("a missing independent expert is flagged before critical work", async () => {
+  const x = start("Passwords must be excluded from the log.");
+  await reviewStrategies(x.s, async () => assert.fail("no review before missing prerequisite"), signal);
+  assert.equal(x.s.review?.readiness?.state, "input");
+  assert.match(x.s.review!.questions[0], /expert review/);
+});
+test("dry-run verification requires a live trace, even with matching snapshots", () => {
+  const x = start("Dry-run must not modify the target file.");
+  const v = contract(x.s, x.c);
+  assert.equal(v.depth, 3);
+  assert.ok(v.capabilities.includes("monitor"));
+  assert.ok(v.capabilities.includes("snapshot"));
+  assert.ok(v.obligations.some((line) => line.includes("temporary writes")));
+});
+test("stale runs and a changed authority cannot use existing observations", async () => {
+  const x = start();
+  await run(x);
+  x.c.reports[0].audit!.run!.environment[0] = "different";
+  assert.notEqual(completion(x.goal).state, "clear");
+  x.s.protocol!.source = "changed";
+  assert.ok(planIssue(x.s));
+});
+test("a full snapshot of a named static deliverable is an independent observation", async () => {
+  const x = start("guide.md must include the help command.");
+  const result = await run(x);
+  assert.equal(result.decision, "SUPPORTED");
+  assert.equal(result.evidence[0].run?.events[0].channel, "Relay file snapshot");
+  assert.equal(
+    (await run(start("guide.md must include the help command."), { fake: true })).decision,
+    "INCONCLUSIVE",
+  );
+});
+test("workspace recovery records cannot be changed or replayed in another slot", async () => {
+  const { checkpoints, projectKey } = await import("../src/runtime/checkpoint.ts");
+  const x = start();
+  await run(x);
+  const home = process.env.CODEX_HOME!;
+  const backup = checkpoints(home);
+  backup.save({ goal: x.goal, kind: "goal", thread: "review", phase: "done", request: rule, readOnly: false });
+  assert.equal(backup.read()?.phase, "done");
+  const path = (name: string) => join(home, "terminal-goals/recovery", projectKey(home, root, name) + ".json");
+  const data = readFileSync(path("default"), "utf8");
+  writeFileSync(path("other"), data);
+  assert.throws(() => checkpoints(home, root, "other").read(), /changed/);
+  writeFileSync(path("default"), data.replace('"phase":"done"', '"phase":"waiting"'));
+  assert.throws(() => backup.read(), /changed/);
+});
+test("unchanged contradictory results retain their original objection", async () => {
+  const x = start();
+  assert.equal((await run(x, { contrary: true })).decision, "CONTRADICTED");
+  assert.equal((await run(x)).decision, "CONTRADICTED");
+  assert.equal((await run(x, { second: true })).decision, "INCONCLUSIVE");
+  assert.match(completion(x.goal).reason, /unchanged/);
+  assert.equal(x.s.regression!.failures.filter((f) => !f.resolved).length, 1);
+});
+test("a new applicable path adds evidence requirements without changing the approved plan", async () => {
+  const { recordDiscoveries } = await import("../src/goals/verification.ts");
+  const items = ["Build a reporting service.", "Every export must have a title."];
+  const goal: Goal = { objective: items.join("\n"), references: [], status: "paused", step: 0 };
+  preserve(goal);
+  const s = goal.specification!;
+  s.protocol = policy(goal.objective);
+  applyReview(
+    goal,
+    items.map((quote, i) => ({
+      text: quote,
+      quote,
+      source: "P",
+      subject: "user",
+      action: "use",
+      object: "service",
+      kind: "required",
+      state: "specified",
+      condition: "",
+      exception: "",
+      categories: [],
+      governs: i ? ["export"] : [],
+      scope: { feature: false, allOf: [], definitions: [] },
+      links: [],
+    })),
+    review,
+  );
+  const before = s.protocol.seal;
+  recordDiscoveries(goal, [
+    {
+      requirement: "R001",
+      feature: "Daily summary",
+      artifact: "summary.ts",
+      categories: ["export"],
+      absent: [],
+      evidence: "Daily reports are exported from the summary screen.",
+    },
+  ]);
+  const found = cases(s, assessment(s)).find((c) => c.contract.expected.includes("Daily summary"));
+  assert.equal(found?.decision, "INCONCLUSIVE");
+  assert.equal(found?.required, true);
+  assert.equal(s.protocol.seal, before);
+  assert.equal(planIssue(s), undefined);
+  assert.ok(found?.contract.oracle.source.some((r) => r.id === "R002"));
+  assert.notEqual(completion(goal).state, "clear");
+});

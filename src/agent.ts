@@ -1,7 +1,10 @@
+import { planIssue } from "./goals/adjudication.ts";
+import {policy,planLines} from "./goals/contracts.ts";
 import {linkTools} from "./goals/adequacy.ts";
 import {authorityConflicts} from "./goals/source-authority.ts";
 import {savedLogicIssues} from "./goals/governing.ts";
-import {guardResume,inspectSaved} from "./goals/completion.ts";
+import {authorize} from "./goals/witness.ts";
+import {completion,guardResume,inspectSaved} from "./goals/completion.ts";
 import {inspect,capture,regressionGuide} from "./goals/regression.ts";
 import {ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
@@ -320,8 +323,15 @@ relay --version        Show the installed version`);
     return true;
   }
 
+  function strategyCritic(id:string){
+    return lunaReader(openInspector,home,id,()=>{
+      const name=listModels().find(m=>m.slug.includes("luna"))?.slug;
+      if(!name)throw Error("Luna is unavailable for independent plan review.");
+      return name;
+    });
+  }
   function readerFor(goal:Goal, start:()=>void):Reader {
-    return {open:opts=>openThread(opts), options:{...options,...(goal.adaptive??goal.pair)?.planner},home,start};
+    return {critic:strategyCritic, open:opts=>openThread(opts), options:{...options,...(goal.adaptive??goal.pair)?.planner},home,start};
   }
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
@@ -527,6 +537,11 @@ relay --version        Show the installed version`);
     // Check messages and newly discovered conflicts in read-only mode. No
     // extra turn for the usual case of uninterrupted approved work.
     async function beforeWork(){
+      if(goal.specification?.protocol){
+        checkOriginal(goal);
+        const issue=planIssue(goal.specification);
+        if(issue)throw Error(issue);
+      }
       inspect(goal);
       const state=goal.autonomous;
       if(!state)return true;
@@ -562,7 +577,7 @@ relay --version        Show the installed version`);
         // before it can release work, even if the answer only clarifies existing scope.
         const heldRevision=state.execution?.hold && state.execution.history.findLast(h=>h.decision.outcome==="ask")?.decision.revise;
         const change=(decision.revise || heldRevision) && decision.outcome==="apply" && queued.length && goal.specification?.requirements?.length
-          ? await reviseApproved(goal,queued,decision,read,controller.signal)
+          ? await reviseApproved(goal,queued,decision,read,controller.signal,thread.id?strategyCritic(thread.id):undefined)
           : decide(goal,approved,queued,decision);
         if(change){
           const report=changeSummary(change);
@@ -653,9 +668,10 @@ relay --version        Show the installed version`);
           terminalOutput.log("Checking for missing or changed requirements…");
           const check=prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading);
           await finalReview(goal,draft.requirements,reading,extra=>read(check+extra,reviewSchema),
-            ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal);
+            ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal,thread.id?strategyCritic(thread.id):undefined);
         }
         terminalOutput.log(requirementList(goal));
+        terminalOutput.log(planLines(spec).join('\n'));
         if(needsRecheck(spec.review)){
           goal.status="paused";
           if(thread.id)saveGoal(thread.id,goal);
@@ -843,7 +859,7 @@ relay --version        Show the installed version`);
                     {type:"text",text},...referenceInputs(goal)
                   ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},()=>{},()=>{},schema);
                   return JSON.parse(checked.response);
-                },controller.signal);
+                },controller.signal,thread.id?strategyCritic(thread.id):undefined);
                 if(change){
                   addChat(messages,"Agent",changeSummary(change));
                   terminalOutput.log(changeSummary(change));
@@ -987,6 +1003,15 @@ relay --version        Show the installed version`);
     if (/^resume(?:\s|$)/.test(command)) {
       if (!saved || saved.status === "done") return terminalOutput.log("No unfinished goal to resume.");
       const guidance = command.slice(6).trim();
+      if(saved.specification?.protocol && /^expert [a-f0-9]{64} /.test(guidance)){
+        if(!authorize(saved.specification,[{who:"You",text:guidance}]))return terminalOutput.log("The expert signature did not match a current review.");
+        inspect(saved);
+        capture(saved);
+        if(completion(saved).state==="clear")saved.status="done";
+        if(thread.id)saveGoal(thread.id,saved);
+        track(saved,saved.status==="done"?"done":"blocked");
+        return showGoal(saved);
+      }
       return saved.autonomous ? reviewGoal(saved, guidance) : runGoal(saved, guidance);
     }
     if (saved && saved.status !== "done") {
@@ -1023,6 +1048,7 @@ relay --version        Show the installed version`);
     if (!objective) return;
     const goal: Goal = { ...goalInput(objective), step: 0, status: "paused" };
     preserve(goal);
+    goal.specification!.protocol=policy(goal.objective);
     startGoal(goal);
     for(const file of goal.specification!.files) if(!file.copy) terminalOutput.log("Saved path only (private, unsupported, linked or too large):",file.original);
     if (goal.references.length) terminalOutput.log("Attached:", goal.references.join(", "));

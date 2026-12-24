@@ -112,7 +112,7 @@ export async function goalTurn(
           const complete = method === "item/completed";
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
-            const observed = toolEvidence(item);
+            const observed = toolEvidence(item,options.sandboxMode);
             if (observed) {
               // Adaptive copies have their own absolute working directory.
               // Use the corresponding relative path in the published project.

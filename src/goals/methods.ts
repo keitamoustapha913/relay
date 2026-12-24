@@ -1,3 +1,6 @@
+import { failureFor } from "./witness.ts";
+import { safeText } from "./evidence.ts";
+import { compactContract, contract } from "./contracts.ts";
 import type { Snapshot } from "./evidence.ts";
 import { repeated, accepted, evaluateMethods, exclusionBinding, hash, type Request } from "./adequacy.ts";
 import { discoveredScopes, eligibleRows, identity } from "./discovery.ts";
@@ -68,7 +71,10 @@ export function expectation(spec: Specification, c: Check) {
         : "Show the actual outcome and how a violation would be detected.",
   ];
   if (c.workflow) targets.push("Establish every named outcome in one integrated case.");
-  if (c.challenge) targets.push("Try the reviewed counterexample and explain the result.");
+  if (c.challenge)
+    targets.push(
+      "Check whether the counterexample occurs. For a fixed artifact inspect the actual result directly. Do not require creating a bad copy unless the profile requires fault controls.",
+    );
   // Keep the focus separate from definitions and other governing context.
   // A population in a related rule need not be the subject of this check.
   if (
@@ -76,7 +82,22 @@ export function expectation(spec: Specification, c: Check) {
     rules.some((r) => ids.includes(r.id) && /\b(?:all|every|each|none|never|entire)\b/i.test(r.original))
   )
     targets.push("Cover the full set where required, respecting conditions and exceptions.");
-  return { property, focus: ids, rules, targets, challenge: c.challenge };
+  return {
+    ...(spec.protocol
+      ? {
+          test: compactContract(contract(spec, c)),
+          original: spec.protocol.request && safeText(spec.protocol.request) ? spec.protocol.request : undefined,
+          priorFailure:
+            failureFor(spec, c)?.finding ||
+            (failureFor(spec, c) ? "Investigate the last failed observation." : undefined),
+        }
+      : {}),
+    property,
+    focus: ids,
+    rules,
+    targets,
+    challenge: c.challenge,
+  };
 }
 
 // Do not consume a repeat flag on a planner-only turn, or while another
@@ -139,6 +160,7 @@ export async function reviewMethods(
       const scope = expectation(spec, c);
       requests.push({
         target: p,
+        contract: spec.protocol ? contract(spec, c) : undefined,
         binding: stamp,
         scope,
         claim: claim(p),

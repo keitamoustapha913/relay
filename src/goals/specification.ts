@@ -42,6 +42,7 @@ export type Requirement = {
   match: "exact" | "visual" | "unchecked";
 };
 export type Specification = {
+  protocol?: import('./contracts.ts').Policy;
   integrityIssue?:string;
   id: string;
   files: Source[];

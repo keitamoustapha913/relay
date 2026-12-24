@@ -399,3 +399,21 @@ test("only goals with combined checks request workflow details from the builder"
   assert.deepEqual(trace.required, ["start", "actions", "outcomes"]);
   assert.deepEqual(trace.properties.outcomes.items.required, ["requirement", "observed"]);
 });
+test("a later pass cannot erase a failure on the same implementation", () => {
+  const g = start([row("Search saved tasks.")]);
+  writeFileSync("broken.ts", "throw Error()");
+  recordVerification(g, [{ ...ok(1), result: "failed", observed: "Search crashed." }]);
+  capture(g, [{ file: "broken.ts", requirements: ["R001"] }]);
+  recordVerification(g, [ok(1)]);
+  capture(g);
+  assert.match(assessment(g.specification!).gaps[0].needed!, /unchanged/);
+  assert.equal(g.specification!.regression!.failures[0].resolved, undefined);
+  saveGoal("unchanged",g);
+  const resumed=loadGoal("unchanged")!;
+  assert.notEqual(finish(resumed),"done");
+  writeFileSync("broken.ts","return matches");
+  inspect(resumed);
+  assert.notEqual(finish(resumed),"done");
+  recordVerification(resumed,[ok(1)]);
+  assert.equal(finish(resumed),"done");
+});
