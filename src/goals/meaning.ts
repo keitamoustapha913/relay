@@ -1,3 +1,4 @@
+import type { Expression } from "./logic.ts";
 import { states, routes, type State, type Choice } from "./authority.ts";
 import { actions, type Change } from "./registry.ts";
 import type { Readiness } from "./readiness.ts";
@@ -22,6 +23,7 @@ export const links = ["requires", "limits", "defines", "excepts", "conflicts", "
 export const problems = ["missing", "invented", "changed", "unclear", "conflict"] as const;
 
 export type Meaning = {
+  logic?: Expression;
   state?: State;
   subject?: string;
   action?: string;
@@ -77,6 +79,7 @@ export const reviewFields = {
   requirements: list(
     object({
       ...requirementField.requirements.items.properties,
+      logic: string,
       subject: string,
       action: string,
       object: string,

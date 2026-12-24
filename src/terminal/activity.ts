@@ -1,3 +1,4 @@
+import {checks} from "../goals/observations.ts";
 import type { ThreadItem } from "@openai/codex-sdk";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -120,7 +121,9 @@ export class Activity {
       if (check) this.stepReport(i+1, label, action, check);
     });
     const note = goal.note;
-    if (goal.status === "blocked") this.report("Needs attention", goal.pair?.unavailable || note?.next || goal.pair?.summary || "Work stopped.");
+    const ruleReport=goal.status==="done"&&goal.specification?checks(goal.specification):[];
+    if(ruleReport.length)this.report("Work finished", [note?.current,...ruleReport].filter(Boolean).join(" "));
+    else if (goal.status === "blocked") this.report("Needs attention", goal.pair?.unavailable || note?.next || goal.pair?.summary || "Work stopped.");
     else if (planning && !board) this.report("Planner update", goal.pair?.summary || "");
     else if (note && (!steps.length || goal.status === "done" || !this.latest)) {
       this.report(goal.status === "done" ? "Goal complete" : "Step " + goal.step,

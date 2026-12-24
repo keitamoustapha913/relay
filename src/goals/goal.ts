@@ -1,3 +1,4 @@
+import {checks} from "./observations.ts";
 import { requirementList, sourcePath, sourceGuide, type Specification } from "./specification.ts";
 import { metrics } from "../adaptive/schedule.ts";
 import { output as terminalOutput } from "../terminal/output.ts";
@@ -45,8 +46,10 @@ export function saveGoal(id: string, goal: Goal) {
 }
 
 export function showGoal(goal: Goal) {
-  const status = { continue: "Step finished", blocked: "Needs your help", done: "Goal reached", paused: "Paused" };
+  const report=goal.specification?checks(goal.specification):[];
+  const status = { continue: "Step finished", blocked: "Needs attention", done: report.length?"Work finished":"Goal reached", paused: "Paused" };
   terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
+  for(const line of report)terminalOutput.log(line);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
   if (goal.specification) terminalOutput.log("Draft requirements ·", goal.specification.requirements?.length ?? "pending", "· /goal review");
   if (goal.pair) {

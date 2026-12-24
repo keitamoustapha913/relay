@@ -1,3 +1,4 @@
+import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { describeAccess } from "../codex/access.ts";
 import { linkBuilder } from "../codex/usage.ts";
@@ -137,6 +138,7 @@ export async function execute(goal: Goal, ctx: Context) {
             ? "Adaptive manager executing the approved plan."
             : "Adaptive builder executing an approved assignment.",
           document,
+          observationGuide(goal),
           "Work ONLY on steps " + assigned.join(", ") + " in dependency order. Do not spawn other agents.",
           parallel
             ? "You are in a private project copy. Work relative to the current directory only. Only create or edit these files: " +
@@ -180,7 +182,7 @@ export async function execute(goal: Goal, ctx: Context) {
               } else if (!solo) linkBuilder(home, thread, id);
             },
             progress.update,
-            resultsSchema,
+            withObservations(goal,resultsSchema),
             solo ? "shared" : "isolated",
             copies[i]?.cwd,
           );
@@ -189,7 +191,7 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, changes: copies[i]?.changes(job.files), delivered };
+          return { results, observations:JSON.parse(turn.response).observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -209,6 +211,7 @@ export async function execute(goal: Goal, ctx: Context) {
         continue;
       }
       if (parallel) publish(outputs.map((result) => result.changes!));
+      observe(goal,outputs.flatMap(output=>output.observations??[]));
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {
         evidence[r.step - 1] = r.evidence.slice(0, 800);
@@ -253,6 +256,7 @@ export async function execute(goal: Goal, ctx: Context) {
   }
   if (!signal.aborted && evidence.every(Boolean)) {
     goal.status = "done";
+    checkCompletion(goal);
     save();
   }
 }

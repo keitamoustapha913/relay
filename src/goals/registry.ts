@@ -1,3 +1,4 @@
+import { describeExpression } from "./logic.ts";
 import { randomUUID } from "node:crypto";
 import type { Requirement, Specification } from "./specification.ts";
 import type { Review } from "./meaning.ts";
@@ -108,6 +109,7 @@ function signature(v: Version) {
   return JSON.stringify([
     v.authority,
     m?.state,
+    m?.logic,
     m?.condition,
     m?.exception,
     m?.groups ?? [],
@@ -286,6 +288,9 @@ export function history(spec: Specification, id: string) {
     ...e.versions.flatMap((item) => [
       "Revision " + item.revision + " · " + item.requirement.text + " [" + item.requirement.source + "]",
       "  “" + item.requirement.quote + "” · " + item.reason,
+      ...(item.requirement.meaning?.logic
+        ? ["  Rule · " + describeExpression(item.requirement.meaning.logic)]
+        : []),
       ...item.relationships.map((l) => "  " + l.relation + " " + l.target + (l.scope ? " · " + l.scope : "")),
     ]),
     ...(e.closed
@@ -299,7 +304,9 @@ export function history(spec: Specification, id: string) {
         ]
       : [
           "Authority · " + v.authority + " · Interpretation · " + v.assurance,
-          "Implementation · Not tracked per requirement yet · Verification · No evidence recorded",
+          meaning?.logic
+            ? "Verification · See reported rule checks below"
+            : "Implementation · Not tracked per requirement yet · Verification · No evidence recorded",
         ]),
   ].join("\n");
 }

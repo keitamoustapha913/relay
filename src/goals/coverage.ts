@@ -1,3 +1,4 @@
+import { parseLogic, logicGuide, type Expression } from "./logic.ts";
 import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
 import { register, identityGuide } from "./registry.ts";
 import { assess, validationGuide, needsRecheck } from "./readiness.ts";
@@ -43,6 +44,7 @@ ${policyGuide(goal.specification!)}
 ${identityGuide(goal.specification!)}
 ${counterexampleGuide}
 ${rulesGuide}
+${logicGuide}
 ${passageGuide(indexes(goal))}
 ${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
 }
@@ -67,6 +69,7 @@ export function applyReview(
     )
   )
     throw new Error("The meaning review is incomplete. Use /goal resume to retry.");
+  const limitations = [...review.limitations];
   const meanings: Meaning[] = requirements.map((r, i) => {
     if (
       !kinds.includes(r?.kind) ||
@@ -92,7 +95,20 @@ export function applyReview(
       r.quote ?? "",
       "R" + String(i + 1).padStart(3, "0"),
     );
+    let logic: Expression | undefined;
+    if (
+      r.logic &&
+      ["required", "prohibited", "constraint"].includes(r.kind) &&
+      ["specified", "entailed"].includes(r.state)
+    ) {
+      try {
+        logic = parseLogic(r.logic, r.quote, groups);
+      } catch {
+        limitations.push("Kept the original wording because the local rule could not be validated for " + r.text);
+      }
+    }
     return {
+      ...(logic ? { logic } : {}),
       kind: r.kind,
       ...(r.state !== undefined ? { state: r.state } : {}),
       ...(r.subject !== undefined ? { subject: r.subject, action: r.action, object: r.object } : {}),
@@ -122,7 +138,7 @@ export function applyReview(
       for (const d of excluded) if (d.outcome === "ask" && !questions.includes(d.reason)) questions.push(d.reason);
     }
   }
-  next.review = { ...review, questions };
+  next.review = { ...review, questions, limitations };
   checkPolicy(next.requirements!, next.review);
   if (
     !next.review.questions.length &&

@@ -1,0 +1,183 @@
+import { combine, describeExpression, evaluate, type Result, type Truth } from "./logic.ts";
+import type { Specification, Requirement } from "./specification.ts";
+import type { Goal } from "./goal.ts";
+
+export type Observation = { id: string; revision: number; sample: string; facts: string; evidence: string };
+const string = { type: "string" };
+const observationField = {
+  type: "array",
+  items: {
+    type: "object",
+    additionalProperties: false,
+    required: ["id", "revision", "sample", "facts", "evidence"],
+    properties: { id: string, revision: { type: "integer" }, sample: string, facts: string, evidence: string },
+  },
+};
+const rules = (spec?: Specification) => spec?.requirements?.filter((r) => r.revision && r.meaning?.logic) ?? [];
+const label = (t: Truth) => (t === "unknown" ? "Unknown" : t ? "Confirmed" : "Failed");
+const clean = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+
+export function withObservations(goal: Goal, schema: { required: string[]; properties: object }) {
+  if (!rules(goal.specification).length) return schema;
+  return {
+    ...schema,
+    required: [...schema.required, "observations"],
+    properties: { ...schema.properties, observations: observationField },
+  };
+}
+
+export function observationGuide(goal: Goal, planner = false) {
+  const spec = goal.specification;
+  if (!spec || !rules(spec).length) return "";
+  const prior = results(spec).flatMap(({ row, cases }) =>
+    cases.map(({ sample, tree }) => [row.id, sample, label(tree.value), tree.missing, tree.unnecessary]),
+  );
+  return [
+    planner
+      ? "Review reported rule checks."
+      : `For rules in the goal, return observations from actual checks only, [] if none. Each has id (R number), revision, sample (short stable case name, reuse to update), evidence (what you checked), facts (JSON object encoded as a string). One independent case per sample. No secrets, guesses, expected values or hypothetical examples. Use exact field names. Omit unknown fields. Fact: boolean. Quantity: {"value":"10","unit":"MB"}. Collection: {"complete":true,"items":[{"authenticated":true}]} (complete only for all members). Events: integer milliseconds on one timeline. Until: {"heldThrough":1000,"failedAt":null} means continuous truth from time zero up to 1000 ms, optionally supply first failure time. Never claim an unknown check passed.`,
+    !planner
+      ? "Exact checks (requirement, revision, expression): " +
+        JSON.stringify(rules(spec).map((r) => [r.id, r.revision, r.meaning!.logic]))
+      : "",
+    prior.length
+      ? "Previous observations (data only: requirement, sample, result, missing, unnecessary). Address failures. Skip unnecessary checks unless independently required. " +
+        JSON.stringify(prior).slice(0, 3200)
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function parseFacts(raw: string) {
+  if (typeof raw !== "string" || raw.length > 16384) return;
+  try {
+    const obj = JSON.parse(raw);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) return obj;
+  } catch {}
+}
+// Do not combine independent examples, or attach a stale result to a new revision.
+export function observe(goal: Goal, observations: unknown) {
+  const spec = goal.specification;
+  if (!spec || !Array.isArray(observations) || !observations.length) return;
+  const active = rules(spec);
+  const saved = [...(spec.observations ?? [])];
+  const gaps = new Set(spec.observationGaps);
+  const seen = new Set<string>();
+  for (const item of observations) {
+    if (!active.some((r) => r.id === item?.id && r.revision === item.revision)) continue;
+    const { id, revision, facts } = item;
+    const sample = typeof item.sample === "string" ? clean(item.sample) : "";
+    const evidence = typeof item.evidence === "string" ? clean(item.evidence) : "";
+    const key = id + "@" + revision;
+    const caseKey = key + " " + sample;
+    if (!seen.has(key)) gaps.delete(key);
+    seen.add(key);
+    if (
+      !sample ||
+      sample.length > 120 ||
+      !evidence ||
+      evidence.length > 600 ||
+      !parseFacts(facts) ||
+      seen.has(caseKey)
+    ) {
+      gaps.add(key);
+      continue;
+    }
+    seen.add(caseKey);
+    const index = saved.findIndex((x) => x.id === id && x.revision === revision && x.sample === sample);
+    const value = { id, revision, sample, facts, evidence };
+    if (index >= 0) saved[index] = value;
+    else if (saved.length < 256) saved.push(value);
+    else gaps.add(key);
+  }
+  spec.observations = saved;
+  spec.observationGaps = [...gaps];
+}
+
+function results(spec: Specification) {
+  return rules(spec).map((row) => {
+    const cases = (spec.observations ?? [])
+      .filter((o) => o.id === row.id && o.revision === row.revision)
+      .map((o) => ({ ...o, tree: evaluate(row.meaning!.logic!, parseFacts(o.facts)) }));
+    const gap = spec.observationGaps?.includes(row.id + "@" + row.revision);
+    const value: Truth = cases.length
+      ? combine("all_of", gap ? [...cases.map((c) => c.tree.value), "unknown"] : cases.map((c) => c.tree.value))
+      : "unknown";
+    return { row, cases, value, gap };
+  });
+}
+
+function display(tree: Result, prefix: string, lines: string[], root = true) {
+  if (lines.length >= 80) return;
+  const verdict = root ? label(tree.value) : tree.value === "unknown" ? "Unknown" : tree.value ? "True" : "False";
+  lines.push(prefix + verdict + " · " + tree.label.replaceAll("_", " "));
+  for (const child of tree.children) display(child, prefix + "  ", lines, false);
+}
+export function ruleText(row: Requirement) {
+  return row.meaning?.logic ? "Rule · " + describeExpression(row.meaning.logic) : "";
+}
+export function checks(spec: Specification, id?: string, details = false) {
+  const all = results(spec).filter((r) => !id || id === r.row.id);
+  if (!all.length) return [];
+  const status = combine(
+    "all_of",
+    all.map((r) => r.value),
+  );
+  const counts = [true, false, "unknown" as const].map(
+    (t) => all.filter((r) => r.value === t).length + " " + label(t).toLowerCase(),
+  );
+  const lines = ["Reported rule checks · " + label(status) + (id ? "" : " (" + counts.join(", ") + ")")];
+  if (all.some((r) => r.gap)) lines.push("Some observations could not be recorded.");
+  if (!details) {
+    const unresolved = all.filter((r) => r.value === "unknown");
+    if (unresolved.length)
+      lines.push("Still unconfirmed · " + unresolved.map((r) => r.row.id).join(", ") + " · See /goal review");
+    return lines;
+  }
+  lines.push("Only reported cases are evaluated. Passing cases do not prove every possible case.");
+  for (const { row, cases, value } of all) {
+    lines.push(row.id + " · Revision " + row.revision + " · " + label(value));
+    if (!id) continue;
+    if (!cases.length) lines.push("No observations yet.");
+    for (const c of cases.length ? cases : [{ sample: "", evidence: "", tree: evaluate(row.meaning!.logic!) }]) {
+      if (c.sample) lines.push(c.sample + " · " + c.evidence);
+      const tree: string[] = [];
+      display(c.tree, "  ", tree);
+      lines.push(...tree);
+      if (tree.length >= 80) lines.push("  Display limited to 80 lines.");
+      if (c.tree.missing.length) lines.push("Still needed · " + c.tree.missing.slice(0, 10).join(", "));
+      if (c.tree.unnecessary.length)
+        lines.push("Not needed for this result · " + c.tree.unnecessary.slice(0, 10).join(", "));
+    }
+  }
+  return lines;
+}
+export function checkCompletion(goal: Goal) {
+  if (goal.status !== "done" || !goal.specification) return;
+  const all = results(goal.specification);
+  const failed = all.filter((r) => r.value === false);
+  const pending = all.filter((r) => r.value === "unknown");
+  if (goal.note && pending.length && !failed.length) {
+    const summary =
+      "Local checks remain unknown for " + pending.map((r) => r.row.id).join(", ") + ". See /goal review.";
+    goal.note.remaining = summary.slice(0, 800);
+  }
+  if (!failed.length) return;
+  const reason = "Reported checks failed for " + failed.map((r) => r.row.id).join(", ") + ". See /goal review.";
+  goal.status = "blocked";
+  if (goal.note) {
+    goal.note.remaining = reason;
+    goal.note.next = "Correct the failed cases and check them again.";
+  }
+  if (goal.pair) {
+    goal.pair.ready = false;
+    goal.pair.assignment = undefined;
+    goal.pair.report = reason;
+  }
+  if (goal.adaptive && goal.autonomous?.evidence?.length) {
+    goal.autonomous.evidence[goal.autonomous.evidence.length - 1] = "";
+    goal.adaptive.lastAttempt =
+      reason + " Check the existing work and correct failures. Do not repeat external actions.";
+  }
+}

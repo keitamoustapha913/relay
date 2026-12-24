@@ -74,16 +74,20 @@ export function checkedGroups(groups: Group[], quote: string, id: string) {
         fail("A comparison, quantity or unit does not match the quote.");
     }
     // A simple A or B cannot be strengthened into a requirement for both.
-    if (g.terms.length === 2 && g.terms.every((t) => t.operator === "is")) {
+    if (g.terms.length >= 2 && g.terms.every((t) => t.operator === "is")) {
       const normalize = (text: string) =>
         text
           .toLowerCase()
           .replace(/\b(?:a|an|the)\s+/g, "")
           .replace(/\s+/g, " ");
-      const [a, b] = g.terms.map((t) => normalize(t.value));
+      const options = g.terms.map((t) => normalize(t.value));
+      const [a, b] = options;
       const wording = normalize(g.quote);
       const joined = (word: string) =>
-        wording.includes(a + " " + word + " " + b) || wording.includes(b + " " + word + " " + a);
+        options.length > 2
+          ? wording.includes(options.join(" " + word + " ")) ||
+            wording.includes(options.slice(0, -1).join(", ") + ", " + word + " " + options.at(-1))
+          : wording.includes(a + " " + word + " " + b) || wording.includes(b + " " + word + " " + a);
       const exclusive = /\b(?:exactly one|only one|one and only one|not both|exclusive(?:ly)?)\b/i.test(quote);
       if (g.join === "exactly one" && !exclusive && joined("or"))
         fail("The original does not explicitly require exactly one choice.");

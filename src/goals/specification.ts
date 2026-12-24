@@ -1,3 +1,4 @@
+import { checks, ruleText, type Observation } from "./observations.ts";
 import { policyLines, stateLabel, type Register } from "./authority.ts";
 import { history, type Registry } from "./registry.ts";
 import { readinessLines } from "./readiness.ts";
@@ -34,6 +35,8 @@ export type Specification = {
   reading?: Reading;
   registry?: Registry;
   choices?: Register;
+  observations?: Observation[];
+  observationGaps?: string[];
   requirements?: Requirement[];
   unmatched?: number;
   review?: Review;
@@ -134,6 +137,7 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
     record,
     row?.meaning ? stateLabel(row.meaning) : "",
     ...policyLines(goal.specification, true, id),
+    ...checks(goal.specification, id, true),
     row?.citation ? describeCitation(row.source, row.citation) : "",
     row?.meaning?.groups ? ruleReport(goal.specification, id) : "",
   ]
@@ -340,6 +344,7 @@ export function requirementList(goal: Goal, details = false) {
       ...(revisions(goal).map((_, i) => "V" + (i + 1) + " · Change " + (i + 1)) ?? []),
     );
   }
+  if (details) lines.push(...checks(spec, undefined, true));
   lines.push(...policyLines(spec, details));
   if (details && spec.registry) {
     const closed = spec.registry.entries.filter((e) => e.closed);
@@ -360,6 +365,7 @@ export function requirementList(goal: Goal, details = false) {
         (r.meaning?.state ? " · " + stateLabel(r.meaning) : ""),
     );
     if (r.meaning) lines.push(describeMeaning(r.meaning, spec.requirements));
+    if (r.meaning?.logic) lines.push("  " + ruleText(r));
     for (const group of r.meaning?.groups ?? []) {
       lines.push("  " + describeGroup(group, r.meaning?.kind));
       if (details)

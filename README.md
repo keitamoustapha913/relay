@@ -213,6 +213,22 @@ During the existing final review, Relay compares hypothetical behavior against t
 
 These checks use the model’s judgment about each example. They can miss mistakes and do not run the finished application. Earlier saved reviews and minimal Adaptive edits retain their previous behavior.
 
+### Evaluating reported observations
+
+During the existing review, Relay can turn a binding requirement into a rule it evaluates locally. For example, “If size > 10 MB, then background processing” allows either processing method at exactly 10 MB. Relay preserves the original words. Subjective or unsupported requirements stay in the text review.
+
+Use `/goal review` for the overall results. Use `/goal review R002` to see the individual cases, the observations still needed and the checks that would make no difference to that result.
+
+- **Confirmed** means the reported observations satisfy the expression in those cases. A model reports the observations, so this alone cannot establish that the implementation is correct in every situation.
+- **Failed** means a reported case violates the rule. Relay blocks completion until the failure is addressed. A new observation for the same case and revision replaces the old one.
+- **Unknown** means evidence is missing, incomplete or incompatible. Work can finish with checks explicitly marked unknown. Relay keeps different cases separate and ignores observations from earlier requirement revisions.
+
+The evaluator supports nested all, any, exactly one, negation and one-way conditions. It compares exact decimal quantities with matching units. For “every” and “at least one,” a partial list can establish a violation or a qualifying example respectively. A known complete empty list satisfies “every” and fails “at least one.”
+
+Before and after are strict. Within includes the deadline and uses elapsed milliseconds on one timeline. Until needs continuous coverage from the start up to the event, excluding the event itself. An isolated reading cannot establish continuous coverage.
+
+No separate model call is required. Rule extraction and observations add data to the existing calls. Goals without local expressions retain the previous response format.
+
 ### Reviewing the meaning of your request
 
 When Relay runs two readings, `/goal review` shows their comparison. For example, “Corrected · A1 + B3 → R002” means the first item from reading A and the third from reading B were checked against the source and corrected in requirement R002. A rule found by just one reading can be kept. The review can also recover a rule missed by both. Rejected proposals stay out of the requirements, and unresolved questions pause work.

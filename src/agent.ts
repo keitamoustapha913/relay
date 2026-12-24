@@ -1,3 +1,4 @@
+import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
@@ -22,7 +23,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { workspace } from "./codex/workspace.ts";
 import { compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
-import { clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
+import { checkpointSchema, clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
 import { approve, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
@@ -602,6 +603,8 @@ relay --version        Show the installed version`);
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
+        const guide=observationGuide(goal,planning);
+        if(guide)input.push({type:"text",text:guide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
@@ -626,8 +629,8 @@ relay --version        Show the installed version`);
         const progress = liveProgress(goal, messages);
         let turn;
         try {
-          const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? builderSchema(!!goal.autonomous)
-            : goal.autonomous ? workSchema : undefined;
+          const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
+            : withObservations(goal,goal.autonomous ? workSchema : checkpointSchema);
           turn = await goalTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
             messages, id => {
               if (isolated) linkBuilder(home, thread.id!, id);
@@ -671,11 +674,13 @@ relay --version        Show the installed version`);
               }
             }
             goal = next;
+            observe(goal,JSON.parse(turn.response).observations);
             if (pair) {
               builderResult(goal, turn.response);
               if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");
             }
           }
+          checkCompletion(goal);
           conversation.goal = goal;
           feed.checkpoint(goal, planning);
           failures = 0;
