@@ -1,3 +1,5 @@
+import { accepted } from "./adequacy.ts";
+import { binding } from "./methods.ts";
 import { runtimeGraph } from "./discovery.ts";
 import type { Goal } from "./goal.ts";
 import type { Specification, Requirement } from "./specification.ts";
@@ -236,7 +238,16 @@ export function reuseMeasurements(
       if (value === "unknown" || evaluate(a.logic!, facts).value === "unknown") continue;
       check.status = value ? "Valid" : "Failed";
       check.reason = proof.reason;
-      saved.push({ ...old, revision: d.to, stale: false, reusedFrom: d.from });
+      const sample = { ...old, revision: d.to, stale: false, reusedFrom: d.from };
+      // Only a numeric boundary changed. Reuse an independently checked
+      // measurement, never the truth value computed under the old boundary.
+      const checks = spec.verification?.checks.filter((c) => c.requirement === d.id && c.level === "F3");
+      const from = checks?.find((c) => c.revision === d.from && old.audit?.binding === binding(c, old));
+      const to = checks?.find((c) => !c.retired && c.revision === d.to);
+      if (from && to && old.audit && accepted(old.audit))
+        sample.audit = { ...old.audit, binding: binding(to, sample) };
+      else delete sample.audit;
+      saved.push(sample);
     }
   }
 }

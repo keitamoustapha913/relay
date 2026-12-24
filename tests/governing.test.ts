@@ -11,6 +11,7 @@ import type { Goal } from "../src/goals/goal.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-closure-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification, observe } = await import("./reviewed.ts");
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal } = await import("../src/goals/goal.ts");
@@ -249,7 +250,7 @@ test("a task follows implements to its checks while original sources stay inform
   assert.equal(c.entries[2].action, "Verify");
 });
 test("sample-specific summaries are isolated from the saved plan and other samples", async () => {
-  const { observe, checks } = await import("../src/goals/observations.ts");
+  const { checks } = await import("../src/goals/observations.ts");
   const g = goal([
     { ...row("If admin require a code.", [dep(2)]), logic: '["implies",["fact","admin"],["fact","code"]]' },
     row("Validate the confirmation code."),
@@ -302,7 +303,7 @@ test("planner, original and lean builders reconstruct the selected step on resta
 });
 
 const { checkCompletion } = await import("../src/goals/observations.ts");
-const { assessment, recordVerification } = await import("../src/goals/verification.ts");
+const { assessment } = await import("../src/goals/verification.ts");
 function reportAll(g: Goal) {
   recordVerification(
     g,

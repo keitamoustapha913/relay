@@ -372,11 +372,25 @@ If every administrative endpoint needs a second sign-in check, a new settings en
 
 A builder’s explanation alone cannot remove a check. For example, calling an export public does not prove it has no administrative function. Relay looks for an exact result from the same builder’s tools during that turn, such as `results.md | Findings | chart=false`. This covers only the chart rule for that feature. It says nothing about tables or other features. The test must actually examine the feature. Relay checks the reported result but cannot prove the test itself is correct.
 
-Use short, focused checks. Relay keeps up to eight tool results per turn. If that limit is exceeded, or the cited result failed, was cut short (over 1,600 characters), or conflicts with another result, the exclusion stays open for investigation. Relay also rechecks saved exclusions when reopening goals.
+Use short, focused checks. For exclusions Relay keeps up to eight tool results per turn. If that limit is exceeded, or the cited result failed, was cut short (over 1,600 characters), or conflicts with another result, the exclusion stays open for investigation. Relay also rechecks saved exclusions when reopening goals.
 
 Relay marks these connections as “Found during work” and follows the same definitions, exceptions and prerequisites as the original rules. For example, an administrative export brings the sign-in rule and its definition into the reporting service’s instructions, even after resuming. Changing that definition flags the service for another check. Discoveries stay separate from the approved requirements.
 
 Use `/goal review` for the list and `/goal review R001` for the supporting details. The approved plan and permissions stay the same.
+
+### Does the check prove the requirement?
+
+A backup file can exist and still be corrupt. For a recovery requirement, Relay asks how the builder restored it and compared the restored contents with the originals. A file listing leaves recovery unverified. For a rule about administrator access, checking the spelling of an address leaves the actual permissions unverified.
+
+Default, Autonomous, Pair, Lean and Adaptive goals with reviewed requirements share this check. Before work, Relay supplies the original wording, relevant definitions, conditions, exceptions and what the check needs to establish. During work it compares the builder’s quoted result with the tools that worker actually ran. A human assessment must quote the user’s own message. The builder cannot approve its own evidence.
+
+Relay checks failures, missing results, measured conditions and coverage locally. It asks the lightweight Luna inspector to review new methods in batches, including proposed exclusions. Luna looks for an example where a test could succeed while the requirement is violated. Relay keeps a mandatory check open if that example survives, coverage is incomplete, evidence is missing or the review is unavailable. A failed test needs correction. A weak test needs a better method. Access limits stay in force and independent work can continue.
+
+Use `/goal review` for the overall status and `/goal review R001` for the details. You can see whether the test ran, whether Relay observed the result, what the method tested, how much it covered and why the conclusion is supported or still uncertain. Method review tokens are included in **Inspector**. Saved goals with earlier unreviewed passes can reopen.
+
+Relay keeps the most recent 32 eligible text results in memory per turn for ordinary checks. A quote must identify a single complete result of up to 1,600 characters. For large deliverables, use focused checks that report their method and coverage. A screenshot alone cannot establish a text result. Relay saves the verdict and fingerprints for reuse. The underlying builder report, quoted findings and review explanations remain part of the goal record. Changes to tracked files or expectations can require another review. Repeating an equivalent rejected search with the same output cannot produce a pass. The usual one focused recovery per check version still applies.
+
+The inspector can miss flaws, especially when a test hides its inner workings or uses the wrong source data. See the [verification benchmark](docs/verification-benchmark.md) for what was tested and what remains uncertain.
 
 ### Independent checks with Luna
 

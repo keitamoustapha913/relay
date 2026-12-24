@@ -1,3 +1,4 @@
+import { methodFiles } from "./adequacy.ts";
 import { runtimeGraph } from "./discovery.ts";
 import { createHash } from "node:crypto";
 import { constants, openSync, closeSync, readSync, fstatSync, lstatSync, realpathSync } from "node:fs";
@@ -96,6 +97,8 @@ export function inspect(goal: Goal, root = process.cwd()) {
     if (!d.absent.length || !direct.has(d.requirement)) continue;
     d.absent = [];
     delete d.observedBy;
+    delete d.audit;
+    delete d.proposed;
     reconsider = true;
   }
   if (reconsider) reconcileChecks(spec);
@@ -158,14 +161,21 @@ function track(goal: Goal, raw: unknown, root: string) {
     w.ids = [...new Set([...w.ids, ...ids])];
   }
   if (Array.isArray(raw)) for (const item of raw) add(item?.file, item?.requirements);
-  for (const d of spec.discoveries ?? []) add(d.artifact, [d.requirement]);
+  for (const d of spec.discoveries ?? []) {
+    add(d.artifact, [d.requirement]);
+    for (const file of methodFiles(d)) add(file, [d.requirement]);
+  }
+  for (const sample of spec.observations ?? [])
+    if (!sample.stale) for (const file of methodFiles(sample)) add(file, [sample.id]);
   plan?.stepRoots?.forEach((ids, i) => {
     for (const file of [...(goal.autonomous?.files?.[i + 1] ?? []), ...(plan.schedule?.jobs[i]?.files ?? [])])
       add(file, ids);
   });
   for (const c of spec.verification!.checks) {
+    if (c.retired) continue;
+    for (const file of methodFiles(c.reports.at(-1))) add(file, participants(c));
     const artifact = c.reports.at(-1)?.artifact;
-    if (!c.retired && artifact && !/\s/.test(artifact)) add(artifact, participants(c));
+    if (artifact && !/\s/.test(artifact)) add(artifact, participants(c));
   }
 }
 

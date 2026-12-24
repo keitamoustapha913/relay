@@ -51,6 +51,7 @@ export type Specification = {
   verification?:Verification;
   discoveries?: Discovery[];
   inspection?: Inspection;
+  reviews?: import("./adequacy.ts").Reviews;
   changes?: ChangeRecord[];
   earlierChecks?: Observation[];
   registry?: Registry;

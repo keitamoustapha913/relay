@@ -9,11 +9,12 @@ import type { Specification, Requirement } from "../src/goals/specification.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-relationships-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification, observe } = await import("./reviewed.ts");
 const { preserve, reviewRequest, requirementList } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal, handoff } = await import("../src/goals/goal.ts");
 const { approve, approvedDocument } = await import("../src/goals/autonomous.ts");
-const { observe, checks } = await import("../src/goals/observations.ts");
+const { checks } = await import("../src/goals/observations.ts");
 const review = { allowed: "Export", forbidden: "Leak", questions: [], findings: [], limitations: [] };
 const row = (text: string, links: Link[] = []) => ({
   text,
@@ -341,7 +342,6 @@ test("category matches never widen conditional restrictions supplied on the feat
 });
 
 const { checkCompletion } = await import("../src/goals/observations.ts");
-const { recordVerification } = await import("../src/goals/verification.ts");
 const { inspectSaved } = await import("../src/goals/completion.ts");
 function verifiedPair() {
   const rows = [

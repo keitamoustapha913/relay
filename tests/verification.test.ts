@@ -8,12 +8,13 @@ import type { Link } from "../src/goals/relationships.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-verification-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification, observe } = await import("./reviewed.ts");
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal, checkpointSchema } = await import("../src/goals/goal.ts");
 const { approve, approvedDocument } = await import("../src/goals/autonomous.ts");
-const { observe, checkCompletion } = await import("../src/goals/observations.ts");
-const { assessment, counts, ensureChecks, recordVerification, verificationGuide, withVerification } = await import(
+const { checkCompletion } = await import("../src/goals/observations.ts");
+const { assessment, counts, ensureChecks, verificationGuide, withVerification } = await import(
   "../src/goals/verification.ts"
 );
 const review = { questions: [], findings: [], limitations: [], allowed: "Use it", forbidden: "Break it" };

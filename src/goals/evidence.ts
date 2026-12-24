@@ -16,6 +16,9 @@ import { safeFile } from "../adaptive/schedule.ts";
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 export type Evidence = {
+  method?: string;
+  failed?: boolean;
+  incomplete?: boolean;
   ineligibleForExclusion?: boolean;
   artifact: string;
   text: string;
@@ -26,7 +29,7 @@ const privatePath =
   /(^|\/)(?:\.|terminal-(?:builders|goals)(?:\/|$)|node_modules(?:\/|$)|vendor(?:\/|$)|coverage(?:\/|$)|.*(?:credentials?|secrets?|tokens?|passwords?|api[_-]?key)|auth\.json|id_rsa|id_ed25519|.*\.(?:p12|pfx|lock|log)$)/i;
 const secret =
   /-----BEGIN .*PRIVATE KEY|\b(?:sk-[\w-]{12,}|gh[pousr]_\w{12,}|AKIA[A-Z\d]{16}|Bearer\s+\S+)|(?:api[_-]?key|password|secret|token|authorization)["']?\s*[:=]\s*\S|:\/\/[^/\s]+:[^/\s]+@/i;
-function safeText(value: string) {
+export function safeText(value: string) {
   return !/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(value) && !secret.test(value);
 }
 
@@ -41,7 +44,7 @@ type ToolItem = {
   tool?: string;
   server?: string;
   aggregatedOutput?: string;
-  result?: { content?: { text?: string }[] };
+  result?: { isError?: boolean; content?: { text?: string }[] };
   contentItems?: { text?: string }[];
 };
 export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined {
@@ -66,7 +69,17 @@ export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined 
       ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
       : "";
   if (typeof data !== "string" || !safeText(data) || data.trim().length < 8) return;
+  const method = command ? item.command : [item.server, item.tool].filter(Boolean).join(".");
+  const failed =
+    !!item.error ||
+    item.result?.isError === true ||
+    item.success === false ||
+    !!(item.status && item.status !== "completed") ||
+    (command && item.exitCode != null && item.exitCode !== 0);
   return {
+    ...(method && method.length <= 1600 && safeText(method) ? { method } : {}),
+    ...(failed ? { failed: true } : {}),
+    ...(data.trim().length > 1600 || (command && item.exitCode == null) ? { incomplete: true } : {}),
     artifact:
       (command ? "Command output" : "Tool result") +
       " " +
@@ -75,9 +88,7 @@ export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined 
     // Keep diagnostic output available to the inspector. It cannot establish
     // absence if the test failed, the row was printed literally or data was cut.
     ...(data.trim().length > 1600 ||
-    item.error ||
-    item.success === false ||
-    (item.status && item.status !== "completed") ||
+    failed ||
     (command && (item.exitCode !== 0 || !item.command || /(?:=false|\b(?:echo|printf)\b)/i.test(item.command)))
       ? { ineligibleForExclusion: true }
       : {}),

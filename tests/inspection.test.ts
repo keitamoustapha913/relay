@@ -11,6 +11,7 @@ import { toolEvidence, snapshot } from "../src/goals/evidence.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-independent-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification } = await import("./reviewed.ts");
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { independentInspection } = await import("../src/goals/inspection.ts");
@@ -222,7 +223,6 @@ test("private files, ignored files, symlinks, agent replies and sensitive output
 
 test("a confirmed contradiction reopens a passed check without changing its requirement", async () => {
   const { goal, session, file, spec } = project(false);
-  const { recordVerification } = await import("../src/goals/verification.ts");
   recordVerification(goal, [
     {
       id: "VER-0001",

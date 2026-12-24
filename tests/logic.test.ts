@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { parseLogic, evaluate, type Expression, type Truth } from "../src/goals/logic.ts";
 import {
-  observe,
   checks,
   checkCompletion,
   observationGuide,
@@ -15,6 +14,7 @@ import type { Goal } from "../src/goals/goal.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-logic-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification, observe } = await import("./reviewed.ts");
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { approve, approvedDocument } = await import("../src/goals/autonomous.ts");
@@ -273,7 +273,7 @@ test("a false input to a successful prohibition is not labeled as a failed check
   assert.doesNotMatch(report, /Failed · edited/);
 });
 
-const { assessment, recordVerification } = await import("../src/goals/verification.ts");
+const { assessment } = await import("../src/goals/verification.ts");
 const { inspectSaved } = await import("../src/goals/completion.ts");
 const admin: Expression = ["implies", ["fact", "admin"], ["fact", "mfa"]];
 const endpoints: Expression = ["forall", "endpoints", admin];

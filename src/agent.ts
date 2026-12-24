@@ -1,3 +1,4 @@
+import {linkTools} from "./goals/adequacy.ts";
 import {authorityConflicts} from "./goals/source-authority.ts";
 import {savedLogicIssues} from "./goals/governing.ts";
 import {guardResume,inspectSaved} from "./goals/completion.ts";
@@ -828,6 +829,8 @@ relay --version        Show the installed version`);
             const report=JSON.parse(turn.response);
             linkFiles(goal,report.artifacts);
             inspect(goal);
+            linkTools(report.verification,turn.receipts);
+            linkTools(report.observations,turn.receipts);
             observe(goal,report.observations);
             recordVerification(goal,report.verification);
             recordDiscoveries(goal,report.discoveries,undefined,turn.observations);

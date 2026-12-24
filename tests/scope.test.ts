@@ -11,6 +11,7 @@ import type { Goal } from "../src/goals/goal.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-scope-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification } = await import("./reviewed.ts");
 const { preserve, reviewRequest, requirementList } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal, handoff } = await import("../src/goals/goal.ts");
@@ -298,11 +299,20 @@ test("an out-of-scope sample cannot establish or fail the behavior of covered ca
   assert.match(checks(g.specification!, "R001", true).join(" "), /Confirmed.*Applies to this case · Yes/);
 });
 
-const { recordDiscoveries, assessment, verificationGuide, recordVerification, withVerification } = await import(
+const { recordDiscoveries, assessment, verificationGuide, withVerification } = await import(
   "../src/goals/verification.ts"
 );
 const { toolEvidence } = await import("../src/goals/evidence.ts");
-function verifiedExclusion(g: Goal, report: typeof discovered) {
+const { reviewMethods } = await import("../src/goals/methods.ts");
+async function reviewExclusion(g: Goal) {
+  const { supported } = await import("./reviewed.ts");
+  await reviewMethods(
+    g.specification!,
+    async () => ({ response: JSON.stringify({ reviews: [{ id: 0, ...supported }] }), tokens: 1 }),
+    new AbortController().signal,
+  );
+}
+async function verifiedExclusion(g: Goal, report: typeof discovered) {
   const evidence = report.artifact + " | " + report.feature + " | " + report.absent[0] + "=false";
   const result = toolEvidence({
     type: "commandExecution",
@@ -311,6 +321,7 @@ function verifiedExclusion(g: Goal, report: typeof discovered) {
     aggregatedOutput: evidence,
   })!;
   recordDiscoveries(g, [{ ...report, evidence }], undefined, [result]);
+  await reviewExclusion(g);
 }
 const discovered: import("../src/goals/discovery.ts").Discovery = {
   requirement: "R001",
@@ -410,7 +421,7 @@ test("unknown membership requires evidence and is reassessed without weakening k
   assert.equal(assessment(g.specification!).items.filter((i) => i.check.discovery).length, 2);
 });
 
-test("a supported exclusion is revisited after an artifact changes", () => {
+test("a supported exclusion is revisited after an artifact changes", async () => {
   const g = make([page, auth]);
   const dir = mkdtempSync(join(home, "artifact-"));
   writeFileSync(join(dir, "preview.ts"), "public");
@@ -420,7 +431,7 @@ test("a supported exclusion is revisited after an artifact changes", () => {
     assessment(g.specification!).items.some((i) => i.check.uncertainScope),
     true,
   );
-  verifiedExclusion(g, report);
+  await verifiedExclusion(g, report);
   assert.match(reviewRequest(g, "review R002")!, /Invoice preview.*outside/);
   assert.equal(
     assessment(g.specification!).items.some((i) => i.check.discovery),
@@ -463,9 +474,9 @@ test("a conditional rule applies even when it is itself the only approved requir
   assert.match(reviewRequest(g, "review R001")!, /Settings.*conditional/);
 });
 
-test("broadening a rule also covers an earlier discovery without a second report", () => {
+test("broadening a rule also covers an earlier discovery without a second report", async () => {
   const g = make([page, auth, ...definitions]);
-  verifiedExclusion(g, { ...discovered, categories: ["page"], absent: ["admin page"] });
+  await verifiedExclusion(g, { ...discovered, categories: ["page"], absent: ["admin page"] });
   assert.ok(!assessment(g.specification!).items.some((i) => i.check.discovery));
   const update = item("All pages require authentication.", undefined, ["page"]);
   g.specification!.clarifications = [update.quote];
@@ -592,13 +603,13 @@ test("discovered paths follow prerequisites and evaluate only the named exceptio
   assert.equal(state(true, "R006"), "always");
 });
 
-test("a missing label stays open for verification and an exclusion applies to only that feature", () => {
+test("a missing label stays open for verification and an exclusion applies to only that feature", async () => {
   const g = make([service, mfa, meaning]);
   const view = () => collect(g.specification!, ["R001"]).entries.find((e) => e.row.id === "R002");
   recordDiscoveries(g, [{ ...endpoint, categories: [] }]);
   assert.equal(view()?.state, "unknown");
   assert.equal(completion(g).state, "checks");
-  verifiedExclusion(g, { ...endpoint, categories: [], absent: ["admin"] });
+  await verifiedExclusion(g, { ...endpoint, categories: [], absent: ["admin"] });
   assert.equal(view(), undefined);
   recordDiscoveries(g, [
     { ...endpoint, feature: "Admin import" },
@@ -678,10 +689,10 @@ test("irrelevant, tentative and conflicting evidence cannot establish an exclusi
   }
 });
 
-test("later conflicting evidence reopens an exclusion even when the reported labels stay the same", () => {
+test("later conflicting evidence reopens an exclusion even when the reported labels stay the same", async () => {
   const g = make([service, mfa, meaning]);
   const report = { ...endpoint, categories: [], absent: ["admin"] };
-  verifiedExclusion(g, report);
+  await verifiedExclusion(g, report);
   assert.ok(!assessment(g.specification!).items.some((i) => i.check.discovery));
   recordDiscoveries(g, [{ ...report, evidence: "This is an administrative endpoint." }]);
   assert.ok(assessment(g.specification!).items.some((i) => i.check.uncertainScope));
@@ -753,6 +764,7 @@ test("a measured exclusion is tied to the exact feature, artifact and category, 
     assert.deepEqual(g.specification!.discoveries![0].absent, []);
   }
   record(observe(evidence));
+  await reviewExclusion(g);
   assert.deepEqual(g.specification!.discoveries![0].absent, ["chart"]);
   assert.deepEqual(states(), [
     ["R001", "always"],

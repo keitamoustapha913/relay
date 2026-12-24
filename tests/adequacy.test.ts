@@ -1,0 +1,493 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import type { Goal } from "../src/goals/goal.ts";
+import type { Inspector } from "../src/goals/inspection.ts";
+import type { Verdict } from "../src/goals/adequacy.ts";
+const home = mkdtempSync(join(tmpdir(), "relay-adequacy-"));
+process.env.CODEX_HOME = home;
+test.after(() => rmSync(home, { recursive: true, force: true }));
+const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
+const { applyReview } = await import("../src/goals/coverage.ts");
+const { verificationGuide, assessment, recordDiscoveries, recordVerification, withVerification } = await import(
+  "../src/goals/verification.ts"
+);
+const { observe, checkCompletion } = await import("../src/goals/observations.ts");
+const { completion, inspectSaved } = await import("../src/goals/completion.ts");
+const { capture, inspect } = await import("../src/goals/regression.ts");
+const { loadGoal, saveGoal, checkpointSchema } = await import("../src/goals/goal.ts");
+const { linkTools } = await import("../src/goals/adequacy.ts");
+const { toolEvidence } = await import("../src/goals/evidence.ts");
+const { reviewMethods } = await import("../src/goals/methods.ts");
+const { independentInspection } = await import("../src/goals/inspection.ts");
+const signal = new AbortController().signal;
+const rule = (text: string) => ({
+  text,
+  quote: text,
+  state: "specified",
+  kind: "required",
+  source: "P",
+  condition: "",
+  exception: "",
+  groups: [],
+  links: [],
+});
+function goal(...items: { text: string; [key: string]: unknown }[]) {
+  const g: Goal = { objective: items.map((r) => r.text).join("\n"), references: [], status: "paused", step: 0 };
+  preserve(g);
+  applyReview(g, items, {
+    questions: [],
+    findings: [],
+    limitations: [],
+    allowed: "Use it",
+    forbidden: "Break it",
+  });
+  return g;
+}
+const backup = () => goal(rule("The backup must restore the original records."));
+const yes: Verdict = {
+  relevance: "yes",
+  adequacy: "adequate",
+  coverage: "complete",
+  conclusion: "supported",
+  reason: "The observed comparison covers the original records.",
+  missing: "",
+  counterexample: "",
+  recommendation: "",
+};
+const no: Verdict = {
+  relevance: "no",
+  adequacy: "insufficient",
+  coverage: "unknown",
+  conclusion: "unsupported",
+  reason: "Only a name was inspected.",
+  counterexample: "the file were corrupted.",
+  missing: "Recovery evidence.",
+  recommendation: "Restore in isolation and compare.",
+};
+const answer = (...reviews: Verdict[]) => ({
+  response: JSON.stringify({ reviews: reviews.map((v, id) => ({ id, ...v })) }),
+  tokens: 18,
+  usage: { input: 12, output: 6, cached: 0, reasoning: 1 },
+});
+const read: Inspector = async () => answer(yes);
+const tool = (text: string, command = "node restore-test.mjs", exitCode = 0) =>
+  toolEvidence({ type: "commandExecution", command, aggregatedOutput: text, exitCode })!;
+const result = "Recovered 32 of 32 records, zero differences.";
+function report(observed = result, id = "VER-0001") {
+  return {
+    id,
+    version: 1,
+    method: "Restored and compared all records",
+    artifact: "backup.bin",
+    observed,
+    receipt: observed,
+    result: "passed",
+    implementation: "implemented",
+    limitation: "",
+  };
+}
+function submit(g: Goal, tools = [tool(result)], raw = report()) {
+  linkTools([raw], tools);
+  recordVerification(g, [raw]);
+}
+test("a real command can succeed but answer the wrong question; the counterexample survives restart and steers recovery", async () => {
+  const g = backup(),
+    s = g.specification!;
+  independentInspection(home).start(g);
+  writeFileSync(join(home, "backup.bin"), "corrupt");
+  const output = execFileSync("node", ["-e", "console.log('exists:',require('fs').existsSync('backup.bin'))"], {
+    cwd: home,
+    encoding: "utf8",
+  }).trim();
+  const weak = report(output);
+  weak.method = "Checked the name of the backup";
+  submit(g, [tool(output, "node -e \"fs.existsSync('backup.bin')\"")], weak);
+  assert.equal(completion(g).state, "checks");
+  await reviewMethods(
+    s,
+    async (prompt, _, schema) => {
+      assert.match(prompt, /existsSync/);
+      assert.match(prompt, /original records/);
+      assert.match(JSON.stringify(schema), /counterexample/);
+      return answer(no);
+    },
+    signal,
+  );
+  assert.equal(s.inspection!.tokens, 18);
+  assert.equal(s.inspection!.usage!.reasoning, 1);
+  assert.match(
+    reviewRequest(g, "review R001")!,
+    /Execution succeeded.*Evidence observed.*Relevant no.*Method insufficient.*Coverage unknown.*Conclusion unsupported/,
+  );
+  g.note = { current: "Backup", decisions: "", verified: "Found file", remaining: "", next: "" };
+  g.status = "done";
+  checkCompletion(g);
+  assert.equal(g.status, "continue");
+  saveGoal("weak", g);
+  const next = loadGoal("weak")!;
+  assert.match(verificationGuide(next), /corrupted.*Restore in isolation/);
+  submit(next, [tool(output, "node -e \"fs.existsSync('backup.bin')\"")], weak);
+  await reviewMethods(next.specification!, read, signal);
+  assert.equal(next.specification!.reviews!.calls, 1);
+  next.status = "done";
+  checkCompletion(next);
+  assert.equal(next.status, "blocked");
+  submit(next);
+  await reviewMethods(next.specification!, read, signal);
+  assert.equal(next.specification!.reviews!.calls, 2);
+  assert.equal(completion(next).state, "clear");
+  saveGoal("verified", next);
+  const restored = loadGoal("verified")!;
+  assert.equal(completion(restored).state, "clear");
+  restored.specification!.verification!.checks[0].reports.at(-1)!.observed = "Different observation";
+  assert.equal(completion(restored).state, "checks");
+});
+test("no receipt, copied verdict, unrelated worker, truncated, printed, missing or failed output never calls Luna or certifies", async () => {
+  for (const tools of [
+    [],
+    [tool("unrelated result")],
+    [tool(result, "node test", 1)],
+    [tool(result + "x".repeat(1650))],
+    [tool(result, "echo fixed-answer")],
+  ]) {
+    const g = backup(),
+      s = g.specification!;
+    const invented = { ...report(), audit: { verdict: yes } };
+    linkTools([report()], [tool(result)]);
+    submit(g, tools, invented);
+    await reviewMethods(s, read, signal);
+    assert.equal(s.reviews!.calls, 0);
+    assert.equal(completion(g).state, "checks");
+  }
+  for (const status of ["blocked", "failed", "unknown", "in progress"]) {
+    const g = backup();
+    submit(g, [tool(result)], { ...report(), result: status, limitation: "Access denied." });
+    await reviewMethods(g.specification!, read, signal);
+    assert.equal(g.specification!.reviews, undefined);
+    assert.notEqual(completion(g).state, "clear");
+  }
+});
+test("batch independent workers, preserve separate results and reject partial, unsupported or contradictory verdicts", async () => {
+  const g = goal(rule("Restore all records."), rule("Preserve all files.")),
+    s = g.specification!;
+  const duplicate = { ...yes, coverage: "partial" as const, missing: "Inspect every file." };
+  const second = report("All 42 paths and content hashes match", "VER-0002");
+  submit(g);
+  submit(g, [tool(second.observed, "node compare.mjs")], second);
+  let seen = "";
+  await reviewMethods(
+    s,
+    async (p) => {
+      seen = p;
+      return answer(yes, duplicate);
+    },
+    signal,
+  );
+  assert.match(seen, /Preserve all files/);
+  assert.match(seen, /Restore all records/);
+  assert.equal(s.reviews!.calls, 1);
+  assert.equal(assessment(s).passed, 1);
+  assert.match(verificationGuide(g), /Inspect every file/);
+  for (const verdict of [
+    { ...yes, conclusion: "unsupported" as const },
+    { ...yes, relevance: "uncertain" as const },
+    { ...yes, counterexample: "It can omit a file." },
+    { ...yes, adequacy: "partial" as const },
+  ]) {
+    const x = backup();
+    submit(x);
+    await reviewMethods(x.specification!, async () => answer(verdict), signal);
+    assert.equal(completion(x).state, "checks");
+  }
+});
+test("invalid or unavailable review fails closed, avoids repeated calls and does not lose unrelated work", async () => {
+  for (const response of [
+    "bad",
+    JSON.stringify({ reviews: [] }),
+    answer(yes, yes).response,
+    JSON.stringify({ reviews: [{ id: 0, adequacy: "adequate" }] }),
+    "",
+  ]) {
+    const g = backup();
+    submit(g);
+    await reviewMethods(
+      g.specification!,
+      async () => {
+        if (!response) throw Error("offline");
+        return { response, tokens: 12 };
+      },
+      signal,
+    );
+    await reviewMethods(g.specification!, read, signal);
+    assert.equal(g.specification!.reviews!.calls, 1);
+    assert.equal(completion(g).state, "checks");
+  }
+});
+test("measured facts need observed evidence; deterministic failure and uncovered conditions do not call a model", async () => {
+  const row = { ...rule("Respond in at most 500 ms."), logic: '["lte","latency","500","ms"]' };
+  for (const value of ["400", "600", ""]) {
+    const g = goal(row),
+      s = g.specification!;
+    const receipt = "Measured response time " + value + " ms";
+    const sample = {
+      id: "R001",
+      revision: 1,
+      sample: "first request",
+      evidence: "Measured the actual response time.",
+      receipt,
+      facts: value ? JSON.stringify({ latency: { value, unit: "ms" } }) : "{}",
+    };
+    linkTools([sample], [tool(receipt)]);
+    observe(g, [sample]);
+    assert.notEqual(completion(g).state, "clear");
+    await reviewMethods(s, read, signal);
+    assert.equal(s.reviews?.calls ?? 0, value === "400" ? 1 : 0);
+    assert.equal(completion(g).state === "clear", value === "400");
+  }
+});
+test("a weak exclusion never removes a rule, definitions travel with it, equivalent searches are rejected locally and improved methods can pass", async () => {
+  const g = goal(
+    rule("Build a reporting service."),
+    {
+      ...rule("Every administrative endpoint requires MFA."),
+      governs: ["admin"],
+      scope: { feature: false, allOf: [], definitions: [] },
+      links: [{ relation: "defined_by", target: 3 }],
+    },
+    { ...rule("MFA means a password plus a second factor."), kind: "definition" },
+  );
+  const s = g.specification!;
+  const evidence = "routes.ts | Export | admin=false";
+  const row = {
+    feature: "Export",
+    artifact: "routes.ts",
+    requirement: "R001",
+    categories: [],
+    absent: ["admin"],
+    evidence,
+  };
+  const record = (cmd: string) => recordDiscoveries(g, [row], undefined, [tool(evidence, cmd)]);
+  record("node -e \"endpoint.includes('/admin')\"");
+  assert.deepEqual(s.discoveries![0].absent, []);
+  await reviewMethods(
+    s,
+    async (p) => {
+      assert.match(p, /second factor/);
+      assert.match(p, /endpoint.includes/);
+      return answer({
+        ...no,
+        counterexample: "an admin operation has a public-looking address.",
+        recommendation: "Inspect the actual privileges.",
+      });
+    },
+    signal,
+  );
+  assert.deepEqual(s.discoveries![0].absent, []);
+  assert.match(verificationGuide(g), /actual privileges/);
+  record("node -e \"endpoint.includes('admin/')\"");
+  await reviewMethods(s, read, signal);
+  assert.equal(s.reviews!.calls, 1);
+  assert.equal(s.reviews!.reused, 1);
+  assert.ok(assessment(s).gaps.some((i) => i.check.uncertainScope));
+  record("node check-privileges.mjs");
+  await reviewMethods(s, read, signal);
+  assert.equal(s.reviews!.calls, 2);
+  assert.deepEqual(s.discoveries![0].absent, ["admin"]);
+  assert.ok(!assessment(s).gaps.some((i) => i.check.discovery));
+  delete s.discoveries![0].audit;
+  inspectSaved(g);
+  assert.ok(assessment(s).gaps.some((i) => i.check.uncertainScope));
+});
+test("tracked edits invalidate a cached review, old unreviewed checkpoints reopen, and builder schema asks for the receipt", async () => {
+  const g = backup(),
+    s = g.specification!;
+  assert.match(JSON.stringify(withVerification(g, checkpointSchema)), /receipt/);
+  writeFileSync(join(home, "backup.bin"), "version one");
+  submit(g);
+  capture(g, [], home);
+  await reviewMethods(s, read, signal);
+  assert.equal(completion(g).state, "clear");
+  writeFileSync(join(home, "backup.bin"), "version two");
+  inspect(g, home);
+  assert.equal(completion(g).state, "checks");
+  submit(g);
+  await reviewMethods(s, read, signal);
+  assert.equal(s.reviews!.calls, 2);
+  delete s.verification!.checks[0].reports[0].audit;
+  delete s.verification!.checks[0].reports.at(-1)!.audit;
+  g.status = "done";
+  inspectSaved(g);
+  assert.equal(g.status, "paused");
+});
+test("repeating rejected methods stops a verification loop while other independent work stays runnable", async () => {
+  for (const g of [backup(), goal(rule("Restore all records."), rule("Publish the guide."))]) {
+    const s = g.specification!;
+    g.status = "continue";
+    g.note = { current: "Backup", decisions: "", verified: "Found file", remaining: "", next: "" };
+    submit(g);
+    await reviewMethods(s, async () => answer(no), signal);
+    checkCompletion(g);
+    assert.equal(g.status, "continue");
+    submit(g);
+    await reviewMethods(s, read, signal);
+    checkCompletion(g);
+    assert.equal(g.status, "continue");
+    assert.equal(!!s.verification!.checks[0].retried, s.requirements!.length === 1);
+    submit(g);
+    await reviewMethods(s, read, signal);
+    checkCompletion(g);
+    assert.equal(g.status, s.requirements!.length === 1 ? "blocked" : "continue");
+    assert.equal(s.reviews!.calls, 1);
+  }
+});
+test("shared inspector reviews a small incremental turn, then skips unchanged evidence on the next turn", async () => {
+  const isolated = mkdtempSync(join(home, "session-")),
+    g = backup(),
+    s = g.specification!;
+  const session = independentInspection(isolated);
+  session.start(g);
+  submit(g);
+  await session.review(g, [], false, read, signal);
+  assert.equal(completion(g).state, "clear");
+  await session.review(g, [], true, read, signal);
+  assert.equal(s.inspection!.calls, 1);
+});
+test("an edited verification script reopens its result even when the reported artifact and command are unchanged", async () => {
+  const root = mkdtempSync(join(home, "scripts-"));
+  const g = backup(),
+    s = g.specification!;
+  writeFileSync(join(root, "restore-test.mjs"), "restoreAndCompare()");
+  submit(g);
+  capture(g, [], root);
+  await reviewMethods(s, read, signal);
+  assert.equal(assessment(s).passed, 1);
+  writeFileSync(join(root, "restore-test.mjs"), "checkFileName()");
+  inspect(g, root);
+  assert.equal(assessment(s).passed, 0);
+  submit(g);
+  capture(g, [], root);
+  await reviewMethods(s, async () => answer(no), signal);
+  assert.equal(s.reviews!.calls, 2);
+  assert.equal(assessment(s).passed, 0);
+});
+const model = { model: "fixture", modelReasoningEffort: "low" as const };
+const { approve, workSchema, approvedDocument } = await import("../src/goals/autonomous.ts");
+const { defaultGoalSchema } = await import("../src/goals/goal.ts");
+const { builderSchema } = await import("../src/pair/pair.ts");
+test("Default, Autonomous, Pair and Lean retain the same evidence gate, one approval and focused recovery", async () => {
+  for (const mode of ["Default", "Autonomous", "Pair", "Lean"]) {
+    const g = backup(),
+      s = g.specification!;
+    if (mode !== "Default") {
+      g.autonomous = {
+        revisions: [],
+        plan: { understanding: g.objective, steps: ["Restore and compare"], needs: [] },
+      };
+      if (mode === "Pair" || mode === "Lean")
+        g.pair = { planner: model, builder: model, optimized: mode === "Lean" };
+      approve(g);
+      g.autonomous.evidence = [result];
+    }
+    const before = g.autonomous ? approvedDocument(g) : "";
+    const schema = withVerification(
+      g,
+      g.pair ? builderSchema(true) : g.autonomous ? workSchema : defaultGoalSchema,
+    );
+    assert.match(JSON.stringify(schema), /receipt/);
+    g.note = { current: "Backup", decisions: "", verified: "Found file", remaining: "", next: "" };
+    submit(g, [tool("Only checked file path", "node exists.mjs")], report("Only checked file path"));
+    await reviewMethods(s, async () => answer(no), signal);
+    g.status = "done";
+    checkCompletion(g);
+    assert.equal(g.status, "continue", mode);
+    assert.match(verificationGuide(g, !!g.pair), /Restore in isolation/);
+    submit(g);
+    await reviewMethods(s, read, signal);
+    g.status = "done";
+    checkCompletion(g);
+    assert.equal(g.status, "done", mode);
+    if (g.autonomous) assert.equal(approvedDocument(g), before);
+  }
+});
+test("Adaptive takes the final tool result after many reads and improves a weak method once without a new approval", async () => {
+  const { execute } = await import("../src/adaptive/run.ts");
+  const g = backup(),
+    s = g.specification!;
+  g.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: g.objective,
+      steps: ["Restore and compare"],
+      needs: [],
+      schedule: { strategy: "solo", reason: "One step", jobs: [{ after: [], brief: "Inspect", files: [] }] },
+    },
+  };
+  g.adaptive = {
+    planner: model,
+    builder: model,
+    calls: 0,
+    planningMs: 0,
+    executionMs: 0,
+    overlapMs: 0,
+    plannerTokens: 0,
+    builderTokens: 0,
+  };
+  approve(g);
+  const before = approvedDocument(g);
+  const cli = join(home, "adaptive-review.mjs");
+  writeFileSync(
+    cli,
+    `
+ import {createInterface} from "node:readline";
+ const send=message=>console.log(JSON.stringify(message));
+ for await(const line of createInterface({input:process.stdin})){
+  const {id,params}=JSON.parse(line);
+  if(id===1)send({id,result:{}});
+  if(id===2)send({id,result:{thread:{id:"test-thread"}}});
+  if(id===3){
+   if(!JSON.stringify(params.outputSchema).includes("receipt"))process.exit(1);
+   send({id,result:{turn:{id:"turn"}}});
+   const event=(method,values)=>send({method,params:{threadId:params.threadId,...values}});
+   const corrected=params.input[0].text.includes("Restore in isolation");
+   const v=corrected?${JSON.stringify(report())}:${JSON.stringify({ ...report("Only checked file path"), method: "Check path" })};
+   for(let i=0;i<12;i++)event("item/completed",{item:{type:"commandExecution",command:"cat page"+i,aggregatedOutput:"Another page "+i,exitCode:0}});
+   event("item/completed",{item:{type:"commandExecution",command:corrected?"node restore.mjs":"node exists.mjs",aggregatedOutput:v.observed,exitCode:0}});
+   const text=JSON.stringify({results:[{step:1,action:v.method,evidence:v.observed}],verification:[v],trackedFiles:[],blocker:""});
+   event("item/completed",{item:{type:"agentMessage",text}});
+   event("turn/completed",{turn:{status:"completed"}});
+  }
+ }
+ `,
+  );
+  const calls: string[] = [];
+  await execute(g, {
+    cli,
+    home,
+    thread: "test-thread",
+    options: { sandboxMode: "read-only" },
+    signal: AbortSignal.timeout(6000),
+    previousTokens: 0,
+    messages: { chat: [], draft: "", notice: "", pending: [] },
+    save() {},
+    async inspectChanges() {
+      await reviewMethods(
+        s,
+        async (p) => {
+          calls.push(p);
+          return answer(p.includes("node restore.mjs") ? yes : no);
+        },
+        signal,
+      );
+    },
+  });
+  assert.equal(g.status, "done");
+  assert.equal(g.adaptive.calls, 2);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /exists.mjs/);
+  assert.match(calls[1], /restore.mjs/);
+  assert.equal(approvedDocument(g), before);
+});

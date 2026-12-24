@@ -1,3 +1,4 @@
+import { reviewMethods } from "./methods.ts";
 import type { Thread, ThreadOptions } from "@openai/codex-sdk";
 import type { Goal } from "./goal.ts";
 import type { Specification } from "./specification.ts";
@@ -25,6 +26,7 @@ export type Inspection = {
 export type Inspector = (
   prompt: string,
   signal: AbortSignal,
+  outputSchema?: object,
 ) => Promise<{ response: string; tokens: number; usage?: Inspection["usage"] }>;
 const text = { type: "string" };
 const fields = {
@@ -53,7 +55,7 @@ export function lunaReader(
   parent: string,
   model: () => string,
 ): Inspector {
-  return async (prompt, signal) => {
+  return async (prompt, signal, outputSchema = schema) => {
     const name = model();
     if (!/(^|-)luna($|-)/i.test(name)) throw Error("Luna is unavailable");
     const thread = open({
@@ -67,7 +69,7 @@ export function lunaReader(
       webSearchMode: "disabled",
     });
     if (thread.id) throw Error("Expected a fresh inspection.");
-    const { events } = await thread.runStreamed(prompt, { signal, outputSchema: schema });
+    const { events } = await thread.runStreamed(prompt, { signal, outputSchema });
     let response = "";
     const usage = { input: 0, cached: 0, output: 0, reasoning: 0 };
     for await (const e of events) {
@@ -198,6 +200,9 @@ export function independentInspection(root = process.cwd()) {
       s = spec?.inspection;
     if (failed || !spec || !s || !spec.requirements?.length || !spec.verification) return;
     signal.throwIfAborted();
+    // Includes worker-local results even on small incremental turns that
+    // do not need a separate inspection of changed files yet.
+    await reviewMethods(spec, read, signal);
     const allowed = verificationScope(goal),
       ids = new Set([...eligibleRows(spec).keys()].filter((id) => !allowed || allowed.has(id)));
     if (!ids.size || goal.autonomous?.execution?.hold) return;
@@ -276,7 +281,7 @@ export function independentInspection(root = process.cwd()) {
     for (const e of sources) {
       const text = e.text.slice(0, Math.min(6000, budget));
       if (text.length < e.text.length) s.limited = true;
-      if (text) excerpts.push({ ...e, text });
+      if (text) excerpts.push({ kind: e.kind, artifact: e.artifact, text });
       budget -= text.length;
       if (excerpts.length === 40) {
         s.limited = true;

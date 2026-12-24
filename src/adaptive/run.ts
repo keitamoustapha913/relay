@@ -1,3 +1,4 @@
+import {linkTools} from "../goals/adequacy.ts";
 import {inspect,capture,regressionGuide} from "../goals/regression.ts";
 import {verificationGuide,withVerification,recordDiscoveries,recordVerification,verificationScope} from "../goals/verification.ts";
 import {linkFiles} from "../goals/changes.ts";
@@ -224,7 +225,7 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, assigned, observed:turn.observations, discoveries:response.discoveries, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, assigned, receipts:turn.receipts, observed:turn.observations, discoveries:response.discoveries, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -254,6 +255,10 @@ export async function execute(goal: Goal, ctx: Context) {
       linkFiles(goal,outputs.flatMap(output=>output.artifacts??[]));
       // Merge the reports before evaluating them so the last worker cannot
       // overwrite a failed check reported by a sibling in the same batch.
+      for(const output of outputs){
+        linkTools(output.verification,output.receipts);
+        linkTools(output.observations,output.receipts);
+      }
       recordVerification(goal,outputs.flatMap(output=>{
         if(!isolated)return output.verification??[];
         const allowed=verificationScope(goal,output.assigned);
@@ -267,8 +272,8 @@ export async function execute(goal: Goal, ctx: Context) {
         return (output.observations??[]).filter((o:{id:string})=>!allowed||allowed.has(o.id));
       }));
       for(const output of outputs)recordDiscoveries(goal,output.discoveries,isolated?output.assigned:undefined,output.observed);
-      await ctx.inspectChanges?.(outputs.flatMap(output=>output.observed),false);
       capture(goal,outputs.flatMap(output=>output.trackedFiles??[]));
+      await ctx.inspectChanges?.(outputs.flatMap(output=>output.observed),false);
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {
         evidence[r.step - 1] = r.evidence.slice(0, 800);

@@ -8,9 +8,10 @@ import type { Link } from "../src/goals/relationships.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-changes-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification, observe } = await import("./reviewed.ts");
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
-const { observe, checks, checkCompletion } = await import("../src/goals/observations.ts");
+const { checks, checkCompletion } = await import("../src/goals/observations.ts");
 const { reuseMeasurements, linkFiles, affectedSteps } = await import("../src/goals/changes.ts");
 const { reviseApproved } = await import("../src/goals/revision.ts");
 const { approve, approvedDocument, stepDocument } = await import("../src/goals/autonomous.ts");
@@ -238,7 +239,6 @@ test("missing evidence triggers one recovery and cannot be accepted after a rest
   checkCompletion(restored);
   assert.equal(restored.status, "blocked");
   // Step summaries alone no longer prove the three nonnumeric requirements.
-  const { recordVerification } = await import("../src/goals/verification.ts");
   const observed = new Map([
     ["R002", "Theme changed to dark"],
     ["R003", "Display showed 180 ms"],

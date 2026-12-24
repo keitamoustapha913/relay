@@ -1,0 +1,138 @@
+import { repeated, accepted, evaluateMethods, exclusionBinding, hash, type Request } from "./adequacy.ts";
+import { discoveredScopes, eligibleRows, identity } from "./discovery.ts";
+import { collect } from "./governing.ts";
+import { assessment, candidatesForReview, reconcileChecks, type Check, type Evidence } from "./verification.ts";
+import type { Observation } from "./observations.ts";
+import type { Specification } from "./specification.ts";
+import type { Inspector } from "./inspection.ts";
+
+export function proofs(spec: Specification, c: Check): (Observation | Evidence)[] {
+  if (c.level === "F3")
+    return (spec.observations ?? []).filter(
+      (o) => !o.stale && o.id === c.requirement && o.revision === c.revision,
+    );
+  return c.reports.slice(-1);
+}
+function claim(p: Observation | Evidence) {
+  if ("facts" in p) return { sample: p.sample, facts: p.facts, measurement: p.evidence };
+  return { artifact: p.artifact, method: p.method, observed: p.observed, workflow: p.workflow, probe: p.probe };
+}
+export function binding(c: Check, p: Observation | Evidence) {
+  return hash([
+    c.id,
+    c.version,
+    c.requirement,
+    c.revision,
+    c.effective,
+    c.expected,
+    c.workflow,
+    c.challenge,
+    c.discovery,
+    claim(p),
+  ]);
+}
+
+function context(spec: Specification, roots: string[]) {
+  return collect(spec, roots)
+    .entries.filter((e) => e.state !== "excluded")
+    .map(({ row: r }) => ({
+      id: r.id,
+      original: r.quote,
+      interpretation: r.text !== r.quote ? r.text : undefined,
+      when: r.meaning?.condition || undefined,
+      except: r.meaning?.exception || undefined,
+    }));
+}
+export function expectation(spec: Specification, c: Check) {
+  const ids = c.workflow?.map((p) => p.id) ?? [c.requirement];
+  const property = c.expected;
+  const rules = context(spec, ids);
+  const targets = [
+    c.level === "F3"
+      ? "Measure the stated facts directly."
+      : c.method === "human"
+        ? "Obtain the user's explicit assessment."
+        : "Show the actual outcome and how a violation would be detected.",
+  ];
+  if (c.workflow) targets.push("Establish every named outcome in one integrated case.");
+  if (c.challenge) targets.push("Try the reviewed counterexample and explain the result.");
+  if (
+    c.discovery ||
+    ids.some((id) => spec.requirements?.find((r) => r.id === id)?.meaning?.governs?.length) ||
+    /\b(all|each|every|none|never|no)\b/i.test(property)
+  )
+    targets.push(
+      "Identify the population, justify membership and show complete applicable coverage for this target.",
+    );
+  return { property, rules, targets, challenge: c.challenge };
+}
+
+// Do not consume a repeat flag on a planner-only turn, or while another
+// independent check still needs real work.
+export function exhaustedMethods(spec: Specification) {
+  const gaps = assessment(spec).gaps;
+  const attempts = gaps
+    .filter((i) => i.status !== "blocked")
+    .map(({ check }) => {
+      if (check.uncertainScope)
+        return repeated(spec.discoveries?.find((d) => identity(d) === check.discovery)?.audit);
+      return proofs(spec, check).some((p) => repeated(p.audit));
+    });
+  return attempts.length > 0 && attempts.every(Boolean);
+}
+
+export async function reviewMethods(spec: Specification, read: Inspector, signal: AbortSignal) {
+  if (!spec.verification || !spec.requirements?.length) return;
+  const requests: Request[] = [];
+  function changes(ids: string[]) {
+    return (
+      spec.regression?.watches
+        .filter((w) => w.ids.some((id) => ids.includes(id)))
+        .map((w) => [w.file, w.digest]) ?? []
+    );
+  }
+  const pending = spec.discoveries?.filter((d) => d.proposed?.length) ?? [];
+  if (pending.length) {
+    const scopes = discoveredScopes(spec, eligibleRows(spec));
+    for (const d of pending) {
+      const rules = scopes.filter((s) => s.feature === d && s.state === "unknown").map((s) => s.rule);
+      if (!rules.length) continue;
+      const ids = [d.requirement, ...rules];
+      requests.push({
+        target: d,
+        binding: exclusionBinding(spec, d, d.proposed!),
+        revision: ids.map((id) => spec.requirements?.find((r) => r.id === id)?.revision),
+        changed: changes(ids),
+        scope: { exclude: d.proposed, feature: d.feature, artifact: d.artifact, rules: context(spec, ids) },
+        claim: d.evidence,
+      });
+    }
+  }
+  for (const { check: c } of candidatesForReview(spec)) {
+    for (const p of proofs(spec, c)) {
+      const stamp = binding(c, p);
+      if (p.audit?.binding === stamp) continue;
+      const scope = expectation(spec, c);
+      requests.push({
+        target: p,
+        binding: stamp,
+        scope,
+        claim: claim(p),
+        revision: [c.version, c.revision, c.effective, c.workflow],
+        changed: changes(scope.rules.map((r) => r.id)),
+      });
+    }
+  }
+  await evaluateMethods(spec, requests, read, signal);
+  let changed = false;
+  for (const d of pending) {
+    const labels = d.proposed!;
+    if (accepted(d.audit) && d.audit?.binding === exclusionBinding(spec, d, labels)) {
+      d.absent = labels;
+      d.rejectedAbsences = d.rejectedAbsences?.filter((label) => !labels.includes(label));
+      changed = true;
+    }
+    delete d.proposed;
+  }
+  if (changed) reconcileChecks(spec);
+}

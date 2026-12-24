@@ -40,6 +40,9 @@ export async function goalTurn(
 ) {
   let response = "";
   const observations: Evidence[] = [];
+  // A turn can start with many reads. Keep recent verification output
+  // separately so it does not increase the feature inspector’s prompt.
+  const receipts: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
   let request = 10;
@@ -110,6 +113,10 @@ export async function goalTurn(
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
             const observed = toolEvidence(item);
+            if (observed) {
+              receipts.push(observed);
+              if (receipts.length > 32) receipts.shift();
+            }
             if (observed && observations.length < 8) observations.push(observed);
             else if (observed) {
               // An omitted result could contradict an earlier exclusion.
@@ -128,7 +135,7 @@ export async function goalTurn(
         } else if (method === "turn/completed") {
           if (params.turn.status !== "completed") throw new Error(params.turn.error?.message ?? "Step interrupted.");
           messages.send = undefined;
-          return { response, included, observations, unsent: [...waiting.values()] };
+          return { response, included, observations, receipts, unsent: [...waiting.values()] };
         }
       }
     }

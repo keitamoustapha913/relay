@@ -1,3 +1,4 @@
+import { accepted, advice, attach, exclusionBinding, type Audit } from "./adequacy.ts";
 import type { Evidence } from "./evidence.ts";
 import { current } from "./conflicts.ts";
 import { authorityConflicts } from "./source-authority.ts";
@@ -17,6 +18,8 @@ export type Discovery = {
   rejectedAbsences?: string[];
   // Set by Relay from a matching tool event, never copied from model JSON.
   observedBy?: string;
+  proposed?: string[];
+  audit?: Audit;
 };
 
 const text = { type: "string" };
@@ -62,7 +65,7 @@ function supportsAbsence(d: Discovery, label: string) {
 function corroborate(d: Discovery, tools: Evidence[]) {
   const prefix = d.artifact + " | " + d.feature + " | ";
   if (!d.absent.length || d.feature.includes("|") || d.artifact.includes("|")) return;
-  let source: string | undefined;
+  let source: Evidence | undefined;
   for (const tool of tools) {
     if (tool.kind !== "observed") continue;
     for (const line of tool.text.split(/\r?\n/)) {
@@ -72,15 +75,18 @@ function corroborate(d: Discovery, tools: Evidence[]) {
         d.absent = [];
         return;
       }
-      source = tool.artifact;
+      source = tool;
     }
   }
   return source;
 }
 
-function validateAbsences(d: Discovery) {
+function approved(spec: Specification, d: Discovery) {
+  return accepted(d.audit) && d.audit?.binding === exclusionBinding(spec, d, d.absent);
+}
+function validateAbsences(spec: Specification, d: Discovery) {
   const claimed = categories(d.absent);
-  d.absent = claimed.filter((label) => supportsAbsence(d, label));
+  d.absent = approved(spec, d) ? claimed.filter((label) => supportsAbsence(d, label)) : [];
   const rejected = categories([...(d.rejectedAbsences ?? []), ...claimed]).filter(
     (label) => !d.categories.includes(label) && !d.absent.includes(label),
   );
@@ -94,7 +100,7 @@ export function recheckExclusions(spec: Specification) {
   for (const d of spec.discoveries ?? []) {
     if (!d.absent.length) continue;
     const count = d.absent.length;
-    validateAbsences(d);
+    validateAbsences(spec, d);
     if (count !== d.absent.length) changed = true;
   }
   return changed;
@@ -136,9 +142,24 @@ export function mergeDiscoveries(
     // or let yesterday's negative observation override a new contradiction.
     if (old) d.categories = categories([...old.categories, ...d.categories]);
     const source = corroborate(d, tools);
-    if (source) d.observedBy = source;
-    validateAbsences(d);
-    if (old && JSON.stringify(old) === JSON.stringify(d)) continue;
+    if (source) {
+      d.observedBy = source.artifact;
+      const matcher =
+        spec.review && scopeMatcher(spec.requirements!, { ...spec.review, limitations: [], recheck: [] });
+      const relevant = new Set<string>();
+      if (matcher)
+        for (const { any, all } of matcher.rules.values())
+          for (const label of [...any, ...all]) relevant.add(matcher.root(label));
+      const proposed = d.absent.filter(
+        (label) => matcher && relevant.has(matcher.root(label)) && supportsAbsence(d, label),
+      );
+      if (proposed.length) {
+        d.proposed = proposed;
+        attach(d, entry, d.evidence, tools);
+      }
+    }
+    validateAbsences(spec, d);
+    if (!d.proposed && old && JSON.stringify(old) === JSON.stringify(d)) continue;
     known.set(key, d);
     changed = true;
   }
@@ -161,7 +182,9 @@ export function discoveredScopes(spec: Specification, eligible: Map<string, Requ
     if (!eligible.has(d.requirement)) continue;
     const matches = matcher.membership(d.categories);
     // Revalidate here too. A saved or directly supplied record can bypass intake.
-    const absent = new Set(d.absent.filter((label) => supportsAbsence(d, label)).map(matcher.root));
+    const absent = new Set(
+      approved(spec, d) ? d.absent.filter((label) => supportsAbsence(d, label)).map(matcher.root) : [],
+    );
     const missing = (name: string) => !matches(name) && absent.has(matcher.root(name));
     for (const [i, { any, all }] of matcher.rules) {
       const rule = rows[i],
@@ -207,14 +230,17 @@ export function discoveryGuide(spec: Specification) {
     spec.discoveries?.length
       ? "Already found: " +
         JSON.stringify(
-          spec.discoveries.map(({ requirement, feature, artifact, categories, absent, rejectedAbsences }) => [
-            requirement,
-            feature,
-            artifact,
-            categories,
-            absent,
-            ...(rejectedAbsences ? [{ investigate: rejectedAbsences }] : []),
-          ]),
+          spec.discoveries.map(
+            ({ requirement, feature, artifact, categories, absent, rejectedAbsences, audit }) => [
+              requirement,
+              feature,
+              artifact,
+              categories,
+              absent,
+              audit && !accepted(audit) ? advice(audit) : "",
+              ...(rejectedAbsences ? [{ investigate: rejectedAbsences }] : []),
+            ],
+          ),
         )
       : "",
   ]

@@ -1,3 +1,5 @@
+import { exhaustedMethods } from "./methods.ts";
+import { attach, replayed, type Audit } from "./adequacy.ts";
 import { relationshipIssue } from "./relationships.ts";
 import { inspect, capture } from "./regression.ts";
 import { ensureChecks, saveStates, verificationScope } from "./verification.ts";
@@ -11,6 +13,7 @@ import type { Specification, Requirement } from "./specification.ts";
 import type { Goal } from "./goal.ts";
 
 export type Observation = {
+  audit?: Audit;
   stale?: boolean;
   reusedFrom?: number;
   id: string;
@@ -25,8 +28,15 @@ const observationField = {
   items: {
     type: "object",
     additionalProperties: false,
-    required: ["id", "revision", "sample", "facts", "evidence"],
-    properties: { id: string, revision: { type: "integer" }, sample: string, facts: string, evidence: string },
+    required: ["id", "revision", "sample", "facts", "evidence", "receipt"],
+    properties: {
+      id: string,
+      revision: { type: "integer" },
+      sample: string,
+      facts: string,
+      evidence: string,
+      receipt: string,
+    },
   },
 };
 const label = (t: Truth) => (t === "unknown" ? "Unknown" : t ? "Confirmed" : "Failed");
@@ -121,11 +131,13 @@ export function observe(goal: Goal, observations: unknown, steps?: number[]) {
     }
     seen.add(caseKey);
     const index = saved.findIndex((x) => x.id === id && x.revision === revision && x.sample === sample);
-    const value = { id, revision, sample, facts, evidence };
+    const value: Observation = { id, revision, sample, facts, evidence };
+    attach(value, item, item.receipt ?? evidence);
     if (index >= 0) {
       const prior = saved[index];
       if (prior.stale || prior.reusedFrom || prior.facts !== facts || prior.evidence !== evidence)
         (spec.earlierChecks ??= []).push(prior);
+      else if (replayed(prior, value)) continue;
       saved[index] = value;
     } else if (saved.filter((o) => !o.stale).length < 256) saved.push(value);
     else gaps.add(key);
@@ -219,7 +231,16 @@ export function checks(spec: Specification, id?: string, details = false) {
   return lines;
 }
 export function checkCompletion(goal: Goal) {
-  if (goal.status !== "done") return;
+  // If the builder keeps saying "continue" while repeating only rejected
+  // checks, use the same one-recovery budget as an attempted completion.
+  const repeating =
+    goal.status === "continue" &&
+    goal.specification?.verification &&
+    !goal.autonomous?.evidence?.some((v) => !v) &&
+    !goal.autonomous?.execution?.hold &&
+    !goal.autonomous?.execution?.finding &&
+    exhaustedMethods(goal.specification);
+  if (goal.status !== "done" && !repeating) return;
   const run = goal.autonomous?.execution;
   if (!goal.specification && (run?.hold || run?.finding || run?.change)) {
     goal.status = "blocked";
