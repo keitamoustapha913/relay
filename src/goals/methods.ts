@@ -29,6 +29,11 @@ export function binding(c: Check, p: Observation | Evidence) {
   return hash([
     c.id,
     c.version,
+    c.level,
+    c.method,
+    c.quote,
+    c.uncertainScope,
+    "result" in p ? [p.result, p.implementation] : [p.id, p.revision, p.reusedFrom],
     c.requirement,
     c.revision,
     c.effective,

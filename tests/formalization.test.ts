@@ -257,6 +257,8 @@ test("older approved documents keep their previous rendering and never acquire g
   const g = goal();
   g.autonomous = { revisions: [], plan: { understanding: "Dashboard", steps: ["Design"], needs: [] } };
   applyReview(g, [mixed], review);
+  // Legacy records predate the reviewed requirement checksum.
+  delete g.specification!.registry!.reviewedDigest;
   delete g.specification!.requirements![0].meaning!.formalization;
   delete g.specification!.registry!.entries[0].versions[0].requirement.meaning!.formalization;
   approve(g);

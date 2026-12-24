@@ -358,6 +358,16 @@ Relay checks the rules behind mandatory work before approval and again before co
 
 Use `/goal review` or `/goal status` to see why completion is pending or on hold. During an approved goal, Relay keeps working on steps it can establish are independent. Clarify a held rule in live chat or with `/goal resume` followed by your answer. Relay checks the clarification against the original approval. Material changes still need review.
 
+### Reopening saved goals
+
+Relay saves a checksum (a fingerprint of the saved data) with each goal and recovery checkpoint. It binds that fingerprint to the session or recovery slot. A separate fingerprint records the reviewed requirements and their history. Saving progress cannot refresh that review.
+
+When Relay opens a record it checks the saved request and source copies, the document outline, approved plan when present, requirement versions, relationships and expected checks. It reassesses the recorded evidence against those checks and inspects tracked project files. A previously completed goal can reopen if its proof is stale. Loading performs these checks locally without calling a model.
+
+If a record is incomplete or its fingerprint disagrees, Relay stops using it. Restore the matching goal, original snapshots and approval document from a known good backup. Keep the damaged file for investigation. Older records without a checksum keep their reports for context but require fresh verification before those passes count again.
+
+These checks detect accidental changes. Someone with permission to rewrite both the data and its checksum could replace them together. Restoring an entire older valid snapshot can also go undetected.
+
 ### Testing edge cases
 
 During a full review, Relay looks for examples that could expose a mistake in the requirements. It uses confirmed examples of prohibited behavior, boundaries, exceptions, alternatives and interactions to check the finished work. For example, an export can contain all requested names and still leak email addresses. The builder can export a fictional contact and inspect the resulting file to check for that leak.

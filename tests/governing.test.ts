@@ -394,6 +394,7 @@ test("an earlier approval with an unresolved rule keeps only independent mapped 
   v.scope = "Does privacy cover this export?";
   // Simulate a coherent older record. Changing just the graph is corruption.
   delete g.specification!.graph!.digest;
+  delete g.specification!.registry!.reviewedDigest;
   delete v.review;
   Object.assign(g.specification!.requirements![0].meaning!.links[0], { applies: v.applies, scope: v.scope });
   guardResume(g);

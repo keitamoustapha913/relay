@@ -42,6 +42,7 @@ export type Requirement = {
   match: "exact" | "visual" | "unchecked";
 };
 export type Specification = {
+  integrityIssue?:string;
   id: string;
   files: Source[];
   indexDigest?: string;
@@ -150,6 +151,7 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   const match = /^review(?:\s+(R\d+|(?:P|[FV]\d+)(?::[A-Z]\d+)?))?$/i.exec(command);
   if (!match) return;
   if (!goal?.specification) return "No saved requirements for this goal.";
+  if(goal.specification.integrityIssue)return "Completion on hold · "+goal.specification.integrityIssue;
   const integrity=inspectSaved(goal);
   if(integrity)return "Completion on hold · "+integrity+" Restore the reviewed goal record before continuing.";
   const id = match[1]?.toUpperCase();
@@ -237,7 +239,7 @@ export function showStructure(goal: Goal, query = "") {
 }
 
 export function forgetSpecification(goal?: Goal) {
-  if (goal?.specification) rmSync(folder(goal.specification.id), { recursive: true, force: true });
+  if (goal?.specification && !goal.specification.integrityIssue) rmSync(folder(goal.specification.id), { recursive: true, force: true });
 }
 
 export function sourcePath(spec: Specification, file: Source) {
@@ -247,6 +249,7 @@ export function sourcePath(spec: Specification, file: Source) {
 }
 
 export function checkOriginal(goal: Goal) {
+  if(goal.specification?.integrityIssue)throw Error(goal.specification.integrityIssue);
   const spec = goal.specification;
   if (!spec) return;
   if (readFileSync(join(folder(spec.id), "request.txt"), "utf8") !== goal.objective)

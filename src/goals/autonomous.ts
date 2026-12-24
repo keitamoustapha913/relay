@@ -1,3 +1,4 @@
+import {historyIssue} from "./registry.ts";
 import {changeGuide} from "./changes.ts";
 import {readySteps,runtimeLines,type Execution} from "./execution.ts";
 import {mandatoryIssues} from "./governing.ts";
@@ -18,7 +19,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Thread } from "@openai/codex-sdk";
-import { checkpointSchema, directory, referenceInputs, type Goal } from "./goal.ts";
+import {checkpointSchema} from "./checkpoint-schema.ts";
+import { directory, referenceInputs, type Goal } from "./goal.ts";
 
 export type Plan = {
   stepTargets?: number[][];
@@ -226,6 +228,7 @@ export function documentText(goal: Goal, focused?:string) {
 
 export function approve(goal: Goal) {
   checkRelationships(goal.specification);
+  if(goal.specification?.registry?.reviewedDigest&&historyIssue(goal.specification))throw Error("This plan is not ready for approval. Restore the reviewed requirements.");
   const draft = goal.autonomous!;
   if ((goal.specification && mandatoryIssues(goal.specification).length) || reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });

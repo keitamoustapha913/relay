@@ -256,6 +256,7 @@ function digest(edges: Edge[]) {
 // Never resolve an old version by its current position or silently repair a
 // missing endpoint by substituting the latest version.
 export function relationshipIssue(spec?: Specification): string | undefined {
+  if(spec?.integrityIssue)return spec.integrityIssue;
   const rows = spec?.requirements;
   if (!spec) return;
   if (!rows || rows.some((r) => !r.revision)) {

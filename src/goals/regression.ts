@@ -1,3 +1,4 @@
+import { historyIssue } from "./registry.ts";
 import { methodFiles } from "./adequacy.ts";
 import { runtimeGraph } from "./discovery.ts";
 import { createHash } from "node:crypto";
@@ -247,13 +248,9 @@ export function capture(goal: Goal, raw?: unknown, root = process.cwd()) {
 export function consistency(spec: Specification) {
   const rows = new Map(spec.requirements?.map((r) => [r.id, r]));
   if (rows.size !== spec.requirements?.length) return "Duplicate requirement IDs";
-  for (const e of spec.registry?.entries ?? []) {
-    if (!e.closed && rows.get(e.id)?.revision !== e.versions.at(-1)?.revision)
-      return "Review the current version of " + e.id;
-  }
-  const integrity = relationshipIssue(spec);
+  const integrity = relationshipIssue(spec) ?? historyIssue(spec);
   if (integrity) return integrity;
-  if (spec.review?.workflows || spec.discoveries?.length || spec.review?.scenarios?.length) {
+  if (spec.verification) {
     const rebuilt = { ...spec, verification: undefined } as Specification;
     reconcileChecks(rebuilt);
     const signature = (s: Specification) =>
@@ -263,6 +260,8 @@ export function consistency(spec: Specification) {
           .map((c) =>
             JSON.stringify([
               c.requirement,
+              c.revision,
+              c.effective,
               c.level,
               c.method,
               c.expected,
@@ -278,7 +277,18 @@ export function consistency(spec: Specification) {
       return "The current checks do not match the reviewed requirements.";
   }
   const seen = new Set<string>();
+  const versions = new Set<string>();
   for (const c of spec.verification?.checks ?? []) {
+    const key = c.id + "@" + c.version;
+    if (
+      !c.id ||
+      !Number.isSafeInteger(c.version) ||
+      c.version < 1 ||
+      versions.has(key) ||
+      !Array.isArray(c.reports)
+    )
+      return "Invalid verification history for " + key;
+    versions.add(key);
     if (c.retired) continue;
     if (seen.has(c.id) || !rows.has(c.requirement)) return "Check the evidence links for " + c.id;
     seen.add(c.id);

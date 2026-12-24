@@ -954,6 +954,7 @@ relay --version        Show the installed version`);
     // Planning can pause before Codex assigns a thread.
     const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
     const saved = loadGoal(thread.id) ?? pending;
+    if(saved?.specification?.integrityIssue && command!=="clear")return terminalOutput.error(saved.specification.integrityIssue);
     if(saved&&(command==="status"||/^resume(?:\s|$)/.test(command)))inspectSaved(saved);
     const report = reviewRequest(saved, command);
     if (report !== undefined) {
@@ -1057,7 +1058,7 @@ relay --version        Show the installed version`);
     const savedGoal = loadGoal(thread.id);
     if (savedGoal && savedGoal.status !== "done") {
       showGoal(savedGoal);
-      terminalOutput.log("Use /goal resume to continue.");
+      if(!savedGoal.specification?.integrityIssue)terminalOutput.log("Use /goal resume to continue.");
     }
   }
 

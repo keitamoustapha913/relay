@@ -1,3 +1,4 @@
+import { historyIssue } from "./registry.ts";
 import type { Goal } from "./goal.ts";
 import { checkRelationships, relationshipIssue } from "./relationships.ts";
 import { decide } from "./execution.ts";
@@ -15,6 +16,7 @@ export function completion(goal: Goal) {
     run = state?.execution;
   const checks = assessment(spec);
   const reasons = new Set<string>();
+  if (spec.integrityIssue) reasons.add(spec.integrityIssue);
   if (spec.inspection?.pending) reasons.add(spec.inspection.pending);
   for (const issue of spec.inspection?.issues ?? []) {
     // Let the usual focused recovery run once. A repeated assertion of
@@ -34,7 +36,7 @@ export function completion(goal: Goal) {
   else {
     const issue = consistency(spec);
     if (issue) reasons.add(issue);
-    else for (const issue of mandatoryIssues(spec)) reasons.add(issue);
+    if (!issue || !relationshipIssue(spec)) for (const issue of mandatoryIssues(spec)) reasons.add(issue);
   }
   if (reviewBlocked(spec.review)) {
     for (const question of spec.review!.questions) reasons.add(question);
@@ -88,6 +90,10 @@ export function completionLine(goal: Goal) {
 // approved text unchanged and isolate only steps we can prove independent.
 export function guardResume(goal: Goal) {
   checkRelationships(goal.specification);
+  if (goal.specification?.registry?.reviewedDigest) {
+    const issue = historyIssue(goal.specification);
+    if (issue) throw Error(issue + " Restore the reviewed goal record before continuing.");
+  }
   const spec = goal.specification,
     state = goal.autonomous;
   if (
