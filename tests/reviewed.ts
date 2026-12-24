@@ -34,7 +34,7 @@ function reviewed(goal: Goal, ingest: () => void) {
         execution: "succeeded",
         authenticity: "observed",
         binding: binding(c, p),
-        verdict: supported,
+        verdict: c.challenge ? { ...supported, edge: "confirmed" } : supported,
       };
     }
 }

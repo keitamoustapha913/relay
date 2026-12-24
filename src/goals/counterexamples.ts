@@ -1,3 +1,4 @@
+import { compare } from "./logic.ts";
 import { combinations, type Term } from "./rules.ts";
 import type { Specification } from "./specification.ts";
 
@@ -32,19 +33,57 @@ function quantities(row: Row) {
     .filter((t) => t.operator !== "is" && t.operator !== "is not");
 }
 
-// Check the actual quantity in an example before crediting its boundary label.
-// Compare decimal strings exactly, including cutoffs beyond JS integer precision.
-export function numericExample(c: Pick<Scenario, "example" | "focus">, t: Term) {
-  const parts = (v: string) => v.split(".")[1]?.length ?? 0;
-  for (const m of c.example.matchAll(/(?<![\p{L}\d.,+-])-?\d+(?:\.\d+)?(?!\d|[.,]\d)/gu)) {
-    const rest = c.example.slice(m.index! + m[0].length).trimStart();
-    if (t.unit && (!rest.startsWith(t.unit) || /[\p{L}\d]/u.test(rest[t.unit.length] ?? ""))) continue;
-    const scale = Math.max(parts(m[0]), parts(t.value));
-    const integer = (s: string) => BigInt(s.replace(".", "") + "0".repeat(scale - parts(s)));
-    const delta = integer(m[0]) - integer(t.value);
-    if (c.focus === (delta < 0n ? "below" : delta > 0n ? "above" : "equal")) return true;
+// Examples choose a test. They can never establish what was actually tested.
+function* quantitiesIn(text: string, unit: string) {
+  for (const m of text.matchAll(/(?<![\p{L}\d.,+-])-?\d+(?:\.\d+)?(?!\d|[.,]\d)/gu)) {
+    const rest = text.slice(m.index! + m[0].length).trimStart();
+    if (unit && (!rest.startsWith(unit) || /[\p{L}\d]/u.test(rest[unit.length] ?? ""))) continue;
+    yield m[0];
   }
-  return false;
+}
+function matchesBoundary(focus: Scenario["focus"], value: string, threshold: string) {
+  const op = focus === "above" ? "gt" : focus === "below" ? "lt" : focus === "equal" ? "eq" : undefined;
+  return !!op && /^-?\d+(?:\.\d+)?$/.test(threshold) && compare(op, value, threshold);
+}
+export function numericExample(c: Pick<Scenario, "example" | "focus">, t: Term) {
+  return [...quantitiesIn(c.example, t.unit)].some((value) => matchesBoundary(c.focus, value, t.value));
+}
+
+export type Measurement = Pick<Term, "field" | "value" | "unit">;
+export function measurementGap({ focus, limits }: Challenge, inputs: Measurement[] | undefined, attempt: string) {
+  const fields = new Map(limits.map((t) => [JSON.stringify([t.field, t.unit]), t]));
+  if (!fields.size) return;
+  if (!Array.isArray(inputs) || inputs.length !== fields.size)
+    return "Record one actual measurement per tested field with the original unit.";
+  for (const t of limits) {
+    const hits = inputs.filter((m) => m?.field === t.field && m.unit === t.unit);
+    const value = hits[0]?.value;
+    if (
+      hits.length !== 1 ||
+      typeof value !== "string" ||
+      value.length > 800 ||
+      !/^-?\d+(?:\.\d+)?$/.test(value) ||
+      !matchesBoundary(focus, value, t.value)
+    )
+      return (
+        "Record the actual " +
+        t.field +
+        " value " +
+        focus +
+        " " +
+        t.value +
+        " " +
+        t.unit +
+        " using the original unit."
+      );
+  }
+  // Prose can expose a conflict, never supply a missing measurement.
+  for (const unit of new Set(limits.map((t) => t.unit))) {
+    for (const n of quantitiesIn(attempt, unit)) {
+      if (!inputs.some((m) => m.unit === unit && compare("eq", n, m.value)))
+        return "The attempt and measurements disagree. Report only the inputs actually tested.";
+    }
+  }
 }
 
 function classifyExample(c: Scenario, targets: Row[]) {

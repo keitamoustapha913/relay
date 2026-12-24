@@ -4,7 +4,9 @@ import type { Specification } from "./specification.ts";
 import type { Discovery } from "./discovery.ts";
 import type { Inspector } from "./inspection.ts";
 
+const edgeResults = ["confirmed", "violation", "unclear", "ordinary"] as const;
 export type Verdict = {
+  edge?: (typeof edgeResults)[number];
   concern: "none" | "evidence" | "coverage" | "ambiguity" | "speculation";
   rule: string;
   basis: "primary" | "alternative" | "both" | "neither";
@@ -40,6 +42,7 @@ export function accepted(a?: Audit) {
     a.authenticity === "observed" &&
     (a.confidence === "high" || a.confidence === "supported") &&
     !!v &&
+    (!v.edge || v.edge === "ordinary" || v.edge === "confirmed") &&
     ["primary", "alternative", "both"].includes(v.basis) &&
     (!v.concern || v.concern === "none" || v.concern === "speculation") &&
     v.assumptions === "" &&
@@ -77,6 +80,7 @@ export function describe(a: Audit) {
     (a.independent?.length ? a.independent.join(" · ") + " · " : "") +
     "Execution " +
     a.execution +
+    (v.edge ? " · Edge case " + v.edge : "") +
     " · Evidence " +
     a.authenticity +
     " · Relevant " +
@@ -190,6 +194,7 @@ function sourceKey(source: Source) {
   });
 }
 function sameEvidence(a: Target, b: Target) {
+  if ("probe" in a && a.probe && a.audit && !a.audit.verdict.edge && accepted(a.audit)) return false;
   if (a.audit && (!a.audit.confidence || (!a.audit.verdict.concern && !accepted(a.audit)))) return false;
   const fresh = sources.get(b);
   if (fresh && a.audit?.confidence && a.audit.sourceKey) return a.audit.sourceKey === sourceKey(fresh);
@@ -225,7 +230,8 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[]) {
+function reviewSchema(ids: string[], edge: boolean) {
+  const properties = { ...fields, rule: options("", ...ids), ...(edge ? { edge: options(...edgeResults) } : {}) };
   return {
     type: "object",
     additionalProperties: false,
@@ -236,8 +242,8 @@ function reviewSchema(ids: string[]) {
         items: {
           type: "object",
           additionalProperties: false,
-          required: Object.keys(fields),
-          properties: { ...fields, rule: options("", ...ids) },
+          required: Object.keys(properties),
+          properties,
         },
       },
     },
@@ -248,12 +254,14 @@ Use original rules, conditions, definitions and exceptions to bound the focused 
 Choose concern and put one exact governing rules[].id in rule for any objection. evidence = method or result leaves a concrete violation possible for this target. coverage = required population incomplete. ambiguity = materially different readings grounded in the wording, after consulting context. For these explain why the rule requires the missing proof, give a concrete counterexample and suggest one safe check. speculation = only imagined scope expansion; optionally record it in counterexample, exclude it from scoring and follow-up. Otherwise none with empty rule. Do not invent concerns.
 Inspect actual methods, helpers, filters, inputs and outputs. Check for proxies, hidden exclusions, overrides, ignored failures, side effects and contradictions. Printed claims, opaque scripts, file presence or success codes alone cannot establish behavior. Static source can prove contents, never runtime behavior alone. For exclusion verify membership itself using the defining criterion, including observed behavior for runtime access. For measurements verify how facts were obtained; Relay evaluates logic. Human decisions need explicit approval.
 Support only directly proven targets where a violation would be detected. basis primary or alternative identifies sufficient proof, both if independently sufficient, neither otherwise. A reported primary limitation needs a separate sufficient alternative. Score the selected basis. Put only unresolved material gaps in assumptions. For supported leave assumptions, missing and recommendation empty. For any rejection use evidence, coverage or ambiguity. Explain briefly in reason.\n`;
+const edgePrompt = `For a challenge, independently derive edge from the original rule, applicable exceptions and actual tool evidence. The example is hypothetical. Confirm the test actually exercised the specified case and measured inputs. Compare the observed outcome, workflow, explanation and finding against that evidence. Never trust a claimed pass. Set edge=confirmed only if all agree and establish compliance, violation if actual evidence breaks the rule, unclear if conflicting or incomplete, ordinary for non-challenges. For violation or unclear reject and explain the mismatch.\n`;
 function parse(response: string, count: number) {
   const rows = JSON.parse(response).reviews;
   if (!Array.isArray(rows) || rows.length !== count) throw Error("Incomplete reviews");
   const result = new Map<number, Verdict>();
   for (const row of rows) {
-    const { id, ...v } = row;
+    const { id, edge, ...v } = row;
+    if (edgeResults.includes(edge)) v.edge = edge;
     if (!Number.isInteger(id) || id < 0 || id >= count || result.has(id)) throw Error("Bad review id");
     for (const [name, field] of Object.entries(fields)) {
       if (name === "id") continue;
@@ -360,7 +368,7 @@ export async function evaluateMethods(
     audit.confidence = v.basis === "alternative" || v.basis === "both" ? "high" : "supported";
     if (!accepted(audit)) audit.confidence = "limited";
   }
-  type Job = { key: string; family: string; data: string; targets: Audit[] };
+  type Job = { edge: boolean; key: string; family: string; data: string; targets: Audit[] };
   const jobs = new Map<string, Job>();
   for (const r of requests) {
     const source = sources.get(r.target);
@@ -455,9 +463,11 @@ export async function evaluateMethods(
     // A helper added to file tracking after the first review already has
     // its complete fingerprint in inputs. Do not charge for it again.
     const changed = r.changed?.filter(([path]) => !audit.files?.includes(path));
-    const key = hash(["4AP", r.revision, changed, inputs, data]);
+    const edge = !!(r.scope as { challenge?: unknown })?.challenge;
+    const version = edge ? "edge-2" : "4AP";
+    const key = hash([version, r.revision, changed, inputs, data]);
     const pattern = hash([
-      "4AP",
+      version,
       r.revision,
       changed,
       inputs,
@@ -486,7 +496,7 @@ export async function evaluateMethods(
       state.reused++;
       continue;
     }
-    jobs.set(key, { data, key, family: pattern, targets: [audit] });
+    jobs.set(key, { edge, data, key, family: pattern, targets: [audit] });
   }
   const queue = [...jobs.values()];
   while (queue.length) {
@@ -504,10 +514,11 @@ export async function evaluateMethods(
       const rules = batch.map(
         ({ data }) => (JSON.parse(data).target?.rules ?? []).map((r: { id: string }) => r.id) as string[],
       );
+      const edge = batch.some((job) => job.edge);
       const result = await read(
-        prompt + pack(batch),
+        prompt + (edge ? edgePrompt : "") + pack(batch),
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-        reviewSchema([...new Set(rules.flat())]),
+        reviewSchema([...new Set(rules.flat())], edge),
       );
       state.tokens += result.tokens;
       if (s) {
@@ -520,7 +531,7 @@ export async function evaluateMethods(
       signal.throwIfAborted();
       const verdicts = parse(result.response, batch.length);
       batch.forEach(({ targets, key, family }, i) => {
-        const verdict = verdicts.get(i)!;
+        let verdict = verdicts.get(i)!;
         // Never send the builder chasing a rule from another case. A bad
         // citation is inconclusive, never a reason to grant a pass.
         const objection = ["coverage", "ambiguity", "evidence"].includes(verdict.concern);
@@ -528,12 +539,20 @@ export async function evaluateMethods(
           ((verdict.rule || verdict.concern !== "none") && !rules[i].includes(verdict.rule)) ||
           (!objection && verdict.conclusion !== "supported")
         ) {
-          const invalid = uncertain(
-            "The review did not identify a governing requirement. Check the original target.",
-          );
-          for (const t of targets) t.verdict = invalid;
-          state.cache.push({ key, family, verdict: invalid });
-          return;
+          verdict = uncertain("The review did not identify a governing requirement. Check the original target.");
+        } else if (!batch[i].edge) delete verdict.edge;
+        else if (!verdict.edge || verdict.edge === "ordinary") {
+          verdict = {
+            ...uncertain("The edge case needs an independent comparison with the actual outcome."),
+            edge: "unclear",
+          };
+        } else if (verdict.edge !== "confirmed" && verdict.conclusion === "supported") {
+          verdict = {
+            ...uncertain(
+              "The edge case conflicts with the claimed pass. Check the actual result and explanation.",
+            ),
+            edge: "unclear",
+          };
         }
         for (const t of targets) apply(t, verdict);
         state.cache.push({ key, family, verdict });

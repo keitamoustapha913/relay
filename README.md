@@ -364,6 +364,10 @@ During a full review, Relay looks for examples that could expose a mistake in th
 
 Use `/goal review` to see **Edge cases** and `/goal review R001` to see what the builder tried, what happened and why it matters. An example alone cannot pass a check. A reported violation keeps the goal open even if the builder also marked it passed. A check blocked by permissions stays blocked. Existing approvals stay valid, but older goals with reviewed examples may need additional evidence when resumed.
 
+For numeric boundaries Relay records the actual field, decimal value and unit separately. It compares them directly to the reviewed limit. An upload of 9 MB cannot establish what happens above 10 MB, even if the description mentions a planned 11 MB upload. Missing measurements, mismatched units and conflicting input descriptions leave the check open.
+
+Relay checks for direct contradictions in simple prohibitions. In the existing review request, Luna also compares the original rule, actual tool result, observation, finding and explanation. A claimed pass requires independent confirmation. A verified violation fails the check. Conflicting or incomplete evidence needs clarification from the builder. Run `node scripts/benchmark-edge-cases.mjs` for a metered review of five synthetic reports, or `node --test tests/verification.test.ts` for offline tests.
+
 These checks depend on the examples identified during review and the builder's observations. They cannot establish that every possible failure has been tested. Optional choices remain optional.
 
 ### Features found during work

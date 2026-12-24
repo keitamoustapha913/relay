@@ -362,6 +362,28 @@ test("an observed violation overrides a claimed pass, survives restart and can b
   assert.match(reviewRequest(restored, "review")!, /Edge cases · 1\/1/);
   assert.match(reviewRequest(restored, "review R001")!, /Only the name field was serialized/);
 });
+test("a claimed pass cannot conceal a disclosure in the observation or explanation", () => {
+  for (const [observed, reason] of [
+    ["The report revealed an email address", "The private address appeared in the output"],
+    ["The report revealed an email address", "Only the name appeared in the output"],
+    ["Only Sam was shown", "The private address appeared in the output"],
+  ]) {
+    const rule = { ...row("Do not disclose email addresses."), kind: "prohibited" };
+    const g = start([rule]);
+    applyReview(g, [rule], { ...review, scenarios: [leak] });
+    const good = exportProof();
+    recordVerification(g, [
+      {
+        ...good,
+        observed,
+        probe: { ...good.probe, attempt: "Exported a contact containing an email address", reason },
+      },
+    ]);
+    const edge = assessment(g.specification!).items.find((i) => i.check.challenge)!;
+    assert.notEqual(edge.status, "passed");
+    assert.match(edge.needed!, /contradict/i);
+  }
+});
 test("hypothetical, inconclusive, missing and repeated evidence leave the edge case open", () => {
   const good = exportProof();
   for (const probe of [
@@ -501,7 +523,27 @@ test("an above-limit challenge needs a real input on the right side with matchin
     recordVerification(g, [report(input)]);
     assert.equal(assessment(g.specification!).passed, 0);
   }
-  recordVerification(g, [report("Sent 10.001 MB")]);
+  const mixed = report("Uploaded 9 MB instead of the planned 11 MB.");
+  recordVerification(g, [mixed]);
+  assert.equal(assessment(g.specification!).passed, 0);
+  const measured = (attempt: string, value: string, unit = "MB", field = "size") => {
+    const item = report(attempt);
+    return { ...item, probe: { ...item.probe, measurements: [{ field, value, unit }] } };
+  };
+  for (const item of [
+    measured(mixed.probe.attempt, "9"),
+    measured(mixed.probe.attempt, "11"),
+    measured("Uploaded file", "10"),
+    measured("Uploaded file", "11", "Mb"),
+    measured("Uploaded file", "11", "MB", "cost"),
+    measured("Uploaded file", "9 MB or 11"),
+    report("Sent 11 MB"),
+  ]) {
+    recordVerification(g, [item]);
+    assert.equal(assessment(g.specification!).passed, 0);
+  }
+  recordVerification(g, [measured("Sent 10.001 MB", "10.001")]);
+  assert.match(reviewRequest(g, "review R001")!, /Measured size = 10.001 MB/);
   assert.equal(assessment(g.specification!).passed, 1);
 });
 test("one inspection may rule out multiple violations with distinct explanations", () => {
@@ -529,4 +571,76 @@ test("one inspection may rule out multiple violations with distinct explanations
   assert.equal(assessment(g.specification!).passed, 1);
   recordVerification(g, [count("VER-0003", "Three words are fewer than the four-word example")]);
   assert.equal(finish(g), "done");
+});
+
+test("the independent edge result must agree with the reported finding, including after resume", async () => {
+  const { recordVerification: record } = await import("../src/goals/verification.ts");
+  const { linkTools } = await import("../src/goals/adequacy.ts");
+  const { reviewMethods } = await import("../src/goals/methods.ts");
+  const { toolEvidence, snapshot } = await import("../src/goals/evidence.ts");
+  const { supported } = await import("./reviewed.ts");
+  for (const edge of [undefined, "ordinary", "unclear", "violation", "confirmed", "conflicting"]) {
+    const g = privacyGoal(),
+      s = g.specification!;
+    const receipt =
+      edge === "violation" ? "Export included the private contact field" : "Export contained only the name";
+    const report = { ...exportProof(), receipt };
+    const evidence = toolEvidence({
+      type: "commandExecution",
+      command: "inspect-output",
+      exitCode: 0,
+      aggregatedOutput: receipt,
+    })!;
+    linkTools([report], [evidence]);
+    record(g, [report]);
+    let calls = 0;
+    await reviewMethods(
+      s,
+      async (prompt, _, schema) => {
+        calls++;
+        assert.match(prompt, /independently derive edge/);
+        assert.ok(prompt.includes(receipt));
+        assert.match(JSON.stringify(schema), /"confirmed"/);
+        const verdict =
+          edge === "violation"
+            ? {
+                ...supported,
+                rule: "R001",
+                concern: "evidence",
+                edge,
+                conclusion: "unsupported",
+                basis: "neither",
+                reason: "The output included a forbidden field.",
+              }
+            : { ...supported, edge: edge === "conflicting" ? "violation" : edge };
+        return { response: JSON.stringify({ reviews: [{ id: 0, ...verdict }] }), tokens: 13 };
+      },
+      new AbortController().signal,
+      snapshot(home),
+    );
+    assert.equal(calls, 1);
+    const item = () => assessment(s).items.find((i) => i.check.challenge)!;
+    assert.equal(item().status === "passed", edge === "confirmed");
+    assert.equal(item().status === "failed", edge === "violation");
+    if (edge === "confirmed") {
+      delete item().report!.audit!.verdict.edge;
+      assert.equal(item().status, "unknown");
+    }
+  }
+});
+
+test("boundary measurements are compared exactly and tied to the correct fields", async () => {
+  const { measurementGap } = await import("../src/goals/counterexamples.ts");
+  const size = { field: "size", operator: ">" as const, value: "9007199254740993", unit: "bytes" };
+  const limit = { example: "large file", focus: "above" as const, limits: [size] };
+  const input = { field: "size", value: "9007199254740993.00001", unit: "bytes" };
+  assert.equal(measurementGap(limit, [input], "Sent file"), undefined);
+  assert.ok(measurementGap(limit, [input, input], "Sent file"));
+  assert.ok(measurementGap(limit, [{ ...input, value: size.value }], "Sent file"));
+  assert.equal(
+    measurementGap({ ...limit, focus: "equal" }, [{ ...input, value: size.value }], "Sent file"),
+    undefined,
+  );
+  assert.equal(measurementGap({ ...limit, focus: "below" }, [{ ...input, value: "-1" }], "Measured"), undefined);
+  assert.ok(measurementGap({ ...limit, limits: [size, { ...size, field: "length" }] }, [input], "Sent file"));
 });
