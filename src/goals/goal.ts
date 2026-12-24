@@ -48,7 +48,7 @@ export function showGoal(goal: Goal) {
   const status = { continue: "Step finished", blocked: "Needs your help", done: "Goal reached", paused: "Paused" };
   terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
-  if (goal.specification) terminalOutput.log("Draft requirements ·", goal.specification.requirements?.length ?? "pending", "· /goal requirements");
+  if (goal.specification) terminalOutput.log("Draft requirements ·", goal.specification.requirements?.length ?? "pending", "· /goal review");
   if (goal.pair) {
     const { planner, builder } = goal.pair;
     terminalOutput.log(`Planner: ${planner.model} · ${planner.modelReasoningEffort}   Builder: ${builder.model} · ${builder.modelReasoningEffort}`);

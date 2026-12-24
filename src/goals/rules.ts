@@ -216,7 +216,7 @@ export function ruleReport(spec: Specification, selected = "") {
   const rows = spec.requirements ?? [];
   if (!rows.some((r) => r.meaning?.groups)) return "No structured rules saved for this goal.";
   selected = selected.trim().toUpperCase();
-  if (selected && !rows.some((r) => r.id === selected)) return "Unknown requirement. Check /goal requirements.";
+  if (selected && !rows.some((r) => r.id === selected)) return "Unknown requirement. Check /goal review.";
   const lines = [
     "Rules · Each comparison is checked on its own. All triggers must match. Any exception overrides them.",
   ];

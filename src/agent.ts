@@ -376,7 +376,7 @@ relay --version        Show the installed version`);
       showPlan(goal);
       conversation.add("Relay",documentText(goal),goal.reportRun);
       const needs = draft.plan.needs;
-      if (goal.specification?.review) terminalOutput.log("/goal review · Examples and corrections    /goal rules · Combined rules    /goal structure · Outline");
+      if (goal.specification?.review) terminalOutput.log("/goal review · View requirements, rules and sources");
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
       const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ";

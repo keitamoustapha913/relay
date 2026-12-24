@@ -83,3 +83,25 @@ test("large files keep exact line positions with a bounded index", () => {
   assert.equal(locator(text, idx)("last", 110001)?.locations[0].first, 110001);
   assert.equal(locator(text, idx)("x", 109999)?.locations[0].first, 109999);
 });
+
+test("section references skip headings, code, images and web URLs", () => {
+  const doc = structure(
+    [
+      "# Section 1",
+      "See § 2 or Section 3.2.",
+      "`Section 9`",
+      "~~~",
+      "Section 10",
+      "~~~",
+      "![image](pic.png#test) [web](https://example.com/#test) [local](#access)",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    doc.mentions?.map((m) => [m.line, m.key]),
+    [
+      [2, "2"],
+      [2, "3.2"],
+      [7, "#access"],
+    ],
+  );
+});

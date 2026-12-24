@@ -1,3 +1,4 @@
+import { mentions, type Mention } from "./references.ts";
 import MarkdownIt from "markdown-it";
 
 const parser = new MarkdownIt();
@@ -37,7 +38,7 @@ export type Passage = {
   title?: string;
   through?: number;
 };
-export type Structure = { lines: number; passages: Passage[]; limit?: string };
+export type Structure = { mentions?: Mention[]; lines: number; passages: Passage[]; limit?: string };
 export type Location = {
   first: number;
   last: number;
@@ -122,7 +123,8 @@ export function structure(raw: string, markdown = true): Structure {
   }
   gaps(count);
   closeSections(0, count);
-  return { lines: count, passages };
+  const refs = mentions(lines, passages);
+  return { lines: count, passages, ...(refs.length ? { mentions: refs } : {}) };
 }
 
 export function lineRange(first: number, last: number) {

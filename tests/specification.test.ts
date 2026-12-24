@@ -524,3 +524,67 @@ test("combined rules keep direct restrictions, scope, source IDs and preferences
   );
   assert.match(ruleReport(g.specification!, "R999"), /Unknown/);
 });
+
+test("the existing review follows references across files and reports circular dependencies after resume", async () => {
+  const file = join(home, "exports.md"),
+    policy = join(home, "privacy.md");
+  writeFileSync(file, "# Section 1 — Exports\nSee [privacy](privacy.md#privacy).");
+  writeFileSync(
+    policy,
+    "# Privacy\nHide emails. See § 2.1.\n## 2.1 Access\nRequire login. See Section “Privacy”.",
+  );
+  const g = goal([file, policy]);
+  g.objective = "Apply Section 1.";
+  preserve(g);
+  const { readingPrompt } = await import("../src/goals/coverage.ts");
+  assert.match(readingPrompt(g), /F2:S001/);
+  const item = (text: string, source: string, target: number) => ({
+    ...rule,
+    quote: text,
+    text,
+    source,
+    groups: [],
+    condition: "",
+    exception: "",
+    links: [{ relation: "requires", target, scope: "only for exports" }],
+  });
+  applyReview(
+    g,
+    [
+      item("See [privacy](privacy.md#privacy).", "F1", 2),
+      item("Hide emails.", "F2", 3),
+      item("Require login.", "F2", 2),
+    ],
+    review,
+  );
+  saveGoal("refs", g);
+  writeFileSync(policy, "changed");
+  const restored = loadGoal("refs")!;
+  const out = requirementList(restored, true);
+  assert.match(out, /4 located · 0 missing · 0 ambiguous/);
+  assert.match(out, /P line 1 · Section 1 → F1:S001/);
+  assert.match(out, /F1:S001 line 2 .*→ F2:S001 .*R002, R003/);
+  assert.match(out, /§ 2.1 → F2:S002 .*R003/);
+  assert.match(out, /Section “Privacy” .*circular reference/);
+  assert.match(out, /R001 → needs R002 \(only for exports\) · R002 → needs R003/);
+  assert.match(out, /R003 → needs R002 \(only for exports\).*circular reference/);
+  assert.match(JSON.stringify(handoff(restored)), /Section references/);
+  delete restored.specification!.references;
+  assert.doesNotMatch(requirementList(restored, true), /Section references|Circular dependencies/);
+});
+
+test("duplicate numbers stay local, missing and ambiguous references never invent dependencies", () => {
+  const a = join(home, "one.md"),
+    b = join(home, "two.md");
+  writeFileSync(a, "# 1. Start\nSee Sections 2, 3 and 4.\n# 2. End\nDone.");
+  writeFileSync(b, "# Section 2\nOther.");
+  const g = goal([a, b]);
+  g.objective = "See Section 2. See [outside](other.md#end).";
+  preserve(g);
+  extract(g, [{ text: g.objective, source: "P", quote: g.objective }]);
+  const out = requirementList(g, true);
+  assert.match(out, /1 located · 3 missing · 1 ambiguous/);
+  assert.match(out, /Section 2 → ambiguous · 2 matches/);
+  assert.match(out, /F1:S001 line 2 .*→ F1:S002/);
+  assert.doesNotMatch(out, /Together for/);
+});
