@@ -1,3 +1,4 @@
+import type { Readiness } from "./readiness.ts";
 import { focuses, verdicts, type Scenario } from "./counterexamples.ts";
 import { classifications, type Classification } from "./passages.ts";
 import { outcomes, type Decision } from "./reconciliation.ts";
@@ -24,6 +25,9 @@ export type Meaning = {
   groups?: Group[];
 };
 export type Review = {
+  readiness?: Readiness;
+  resolved?: string[];
+  recheck?: string[];
   scenarios?: Scenario[];
   scenarioSummary?: string;
   passages?: Classification[];
@@ -82,6 +86,8 @@ export const reviewFields = {
     }),
   ),
   review: object({
+    resolved: list(string),
+    recheck: list(string),
     decisions: list(
       object({
         inputs: list(string),
@@ -141,7 +147,7 @@ export function describeMeaning(m: Meaning) {
     .filter(Boolean)
     .join(" · ");
 }
-export function describeReview(r: Review, details: boolean) {
+export function describeReview(r: Review, details: boolean, showQuestions = true) {
   const findings = r.findings.length;
   const questions = r.questions.length;
   return [
@@ -154,7 +160,7 @@ export function describeReview(r: Review, details: boolean) {
         questions +
         (questions === 1 ? " open question" : " open questions"),
     ...r.limitations.map((t) => "Limit · " + t),
-    ...r.questions.map((t) => "Needs your answer · " + t),
+    ...(showQuestions ? r.questions : []).map((t) => "Needs your answer · " + t),
     ...(details
       ? [
           ...r.findings.map((f) => f.kind + " · " + f.issue + " — " + f.resolution),

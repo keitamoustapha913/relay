@@ -146,7 +146,20 @@ During the existing review, Relay accounts for headings, paragraphs, individual 
 
 `/goal review` shows passages needing attention first, including missing links, unclear meaning and conflicting labels. It shows up to 60 entries. Append the source ID, for example `/goal review F1`, for the full source list. The review prompt includes up to 180 passage IDs and points to the saved outline for more. Local checks still count every indexed passage. Files without a usable outline are reported separately. Earlier reviews and minimal Adaptive edits retain their original format.
 
-A gap warns you that a passage needs attention. Only unresolved questions or existing approval checks pause work. A classification records a review decision and cannot guarantee that every obligation was understood.
+A classification records a review decision and cannot guarantee that every obligation was understood.
+
+### When a goal is ready
+
+Before work starts, Relay checks the proposed requirements against your original words and changes. Use `/goal review` to see what Relay settled on its own, what it rechecked and what still needs attention.
+
+| Result | What happens next |
+| --- | --- |
+| Ready | Work can follow the usual approval and permission rules. |
+| Ready with notes | Work can proceed with known limits, such as a missing example or an uncertain reference. |
+| Needs your answer | Relay waits for an essential choice, source or access only you can provide. Answer in the plan screen or use `/goal resume` with your clarification. Never paste secrets. |
+| Review incomplete | Work stays paused. Inspect the remaining issue and use `/goal resume` to try the review again. |
+
+Relay makes routine choices during review. If a necessary detail can still be checked in the sources, such as a passage marked required but missing from the list, Relay makes up to one extra read-only request per review. This can use extra time and tokens. A corrected plan replaces the earlier proposal before approval. A coverage percentage alone never decides readiness. Adaptive’s minimal local check still makes no planning request and reports its limited scope.
 
 ### Reading the coverage summary
 

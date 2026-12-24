@@ -84,6 +84,8 @@ export function auditPassages(
       labels.set(id, note);
     }
   }
+  const blocking = new Map<string, string>();
+  const classified = new Set<string>();
   let examined = 0;
   const gaps: string[] = [],
     checked: string[] = [],
@@ -138,6 +140,9 @@ export function auditPassages(
       )
         issue = "Check conflicting labels";
       else if (!note && !full) issue = linked.size ? "Partly quoted" : "No review recorded";
+      if (issue === "Missing requirement link" || issue === "Check conflicting labels")
+        blocking.set(id, id + " · " + issue);
+      if (!issue) classified.add(id);
       const line = [place, issue, label, citations, linked.size && !full && note ? "Partial quote" : ""]
         .filter(Boolean)
         .join(" · ");
@@ -154,7 +159,7 @@ export function auditPassages(
     " need review · " +
     limits.length +
     (limits.length === 1 ? " source without passage tracking" : " sources without passage tracking");
-  return { summary, gaps, checked, limits, examined };
+  return { summary, gaps, checked, limits, examined, blocking, classified };
 }
 
 export function passageReport(a: ReturnType<typeof auditPassages>, source?: string) {

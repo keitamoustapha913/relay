@@ -1,5 +1,6 @@
+import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
-import {applyReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
+import {finalReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
 import { execute } from "./adaptive/run.ts";
@@ -327,7 +328,7 @@ relay --version        Show the installed version`);
         : mode === "read-only" ? "Read files only. Cannot save changes."
         : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
       if (pair) syncAccess(pair, access);
-      if (!draft.plan || revision || draft.plannedAccess !== access) {
+      if (!draft.plan || revision || draft.plannedAccess !== access || needsRecheck(goal.specification?.review)) {
         if (revision) draft.revisions.push(revision);
         if (goal.specification) {
           // A failed re-plan must never offer the old proposal for approval.
@@ -351,7 +352,7 @@ relay --version        Show the installed version`);
           if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;
           stop();
         });
-        if (!draft.plan.permissionGap) planning.report("Plan ready for review", draft.plan.understanding);
+        if (!draft.plan.permissionGap && !draft.plan.needs.length && !reviewBlocked(goal.specification?.review)) planning.report("Plan ready for review", draft.plan.understanding);
         if (planning.warning) terminalOutput.error(planning.warning);
         draft.plannedAccess = access;
         if (!planner.id && draft.plan.schedule?.depth!=="minimal") throw new Error("Could not save this planning session.");
@@ -379,6 +380,13 @@ relay --version        Show the installed version`);
       if (pair) terminalOutput.log("Planner:", describe(pair.planner), "· Builder:", describe(pair.builder));
       showPlan(goal);
       conversation.add("Relay",documentText(goal),goal.reportRun);
+      if(needsRecheck(goal.specification?.review)){
+        goal.status="paused";
+        if(thread.id) saveGoal(thread.id,goal);
+        track(goal,"paused");
+        terminalOutput.log("Use /goal review for details. Work has not started.");
+        return;
+      }
       const needs = draft.plan.needs;
       if (goal.specification?.review) terminalOutput.log("/goal review · View requirements, rules and sources");
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
@@ -421,6 +429,7 @@ relay --version        Show the installed version`);
 
   async function runGoal(goal: Goal, guidance = "") {
     checkOriginal(goal);
+    if(goal.autonomous && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
     if (!goal.reportRun) startGoal(goal);
     conversation.goal = goal;
     const ordinary = Boolean(goal.pair && !goal.autonomous);
@@ -507,9 +516,9 @@ relay --version        Show the installed version`);
     try {
       if (thread.id) saveRun(thread.id);
       const spec = goal.specification;
-      if (spec && !goal.autonomous && (!spec.requirements || spec.review?.questions.length)) {
-        if (spec.review?.questions.length && guidance) (spec.clarifications ??= []).push(guidance);
-        if (!spec.requirements || guidance) {
+      if (spec && !goal.autonomous && (!spec.requirements || reviewBlocked(spec.review))) {
+        if (reviewBlocked(spec.review) && guidance) (spec.clarifications ??= []).push(guidance);
+        if (!spec.requirements || guidance || needsRecheck(spec.review)) {
           terminalOutput.log("Reading your request and listing what you need before starting work…");
           // Live corrections stay queued for execution, separate from the source material.
           const read = async (text:string,schema:object) => {
@@ -528,11 +537,19 @@ relay --version        Show the installed version`);
           const reading = await independentReading(goal,draft.requirements,thread.id,
             readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
           terminalOutput.log("Checking for missing or changed requirements…");
-          const result = await read(prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading),reviewSchema);
-          applyReview(goal,result.requirements,result.review,reading,draft.requirements);
+          const check=prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading);
+          await finalReview(goal,draft.requirements,reading,extra=>read(check+extra,reviewSchema),
+            ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal);
         }
         terminalOutput.log(requirementList(goal));
-        goal.status = spec.review?.questions.length ? "blocked" : "continue";
+        if(needsRecheck(spec.review)){
+          goal.status="paused";
+          if(thread.id)saveGoal(thread.id,goal);
+          track(goal,"paused");
+          await refreshUsage();
+          return;
+        }
+        goal.status = reviewBlocked(spec.review) ? "blocked" : "continue";
         saveRun(thread.id!);
         if (goal.status === "blocked") {
           terminalOutput.log("Use /goal resume followed by your answer. No work has started.");

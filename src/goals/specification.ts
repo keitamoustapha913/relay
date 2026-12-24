@@ -1,3 +1,4 @@
+import { readinessLines } from "./readiness.ts";
 import { coverageReport } from "./measurements.ts";
 import { auditScenarios } from "./counterexamples.ts";
 import { auditPassages, passageReport, type Classification } from "./passages.ts";
@@ -310,6 +311,7 @@ export function requirementList(goal: Goal, details = false) {
   const scenarios =
     details && spec.review?.scenarios ? auditScenarios(spec.requirements ?? [], spec.review.scenarios) : undefined;
   const lines = ["Draft requirements · " + (spec.requirements?.length ?? "pending")];
+  if (spec.review) lines.push(...readinessLines(spec.review, details));
   if (details) {
     lines.unshift(
       ...coverageReport(spec, revisions(goal).length, index, passages, scenarios?.measures, refs.measures),
@@ -354,7 +356,8 @@ export function requirementList(goal: Goal, details = false) {
   else if (spec.review?.passageSummary) lines.push(spec.review.passageSummary);
   if (scenarios) lines.push(...scenarios.details);
   else if (spec.review?.scenarioSummary) lines.push(spec.review.scenarioSummary);
-  if (spec.review) lines.push(describeReview(spec.review, details));
+  if (spec.review)
+    lines.push(describeReview(spec.review, details, details || !goal.autonomous || !spec.review.readiness));
   if (spec.unmatched)
     lines.push(
       "Could not match " + spec.unmatched + " proposed item(s) to the source. Check the original request.",

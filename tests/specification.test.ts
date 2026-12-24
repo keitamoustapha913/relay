@@ -1338,3 +1338,175 @@ test("near-complete coverage never rounds up to a perfect score", () => {
   assert.match(out, /Passages classified .*99% +200\/201/);
   assert.match(out, /1 passage needs review/);
 });
+
+test("readiness separates clear work, review notes and essential decisions without score thresholds", async () => {
+  const { reviewBlocked } = await import("../src/goals/readiness.ts");
+  const g = goal();
+  g.objective = rule.quote;
+  preserve(g);
+  applyReview(g, [rule], { ...review, resolved: ["The preview exception applies only to processing."] });
+  assert.equal(g.specification!.review!.readiness?.state, "ready");
+  assert.match(requirementList(g, true), /Resolved by Relay · The preview/);
+  applyReview(g, [rule], { ...review, scenarios: [], limitations: ["No preferred theme."] });
+  assert.equal(g.specification!.review!.readiness?.state, "notes");
+  assert.equal(reviewBlocked(g.specification!.review), false);
+  applyReview(g, [rule], { ...review, questions: ["Which account owns these files?"] });
+  assert.equal(g.specification!.review!.readiness?.state, "input");
+  assert.equal(reviewBlocked(g.specification!.review), true);
+  assert.match(requirementList(g, true), /Specification readiness · Needs your answer/);
+});
+
+test("one read-only recheck repairs a missing link and replaces the whole plan before approval", async () => {
+  const g = goal();
+  g.objective = "Store data.\n\nExclude emails.";
+  g.autonomous = { revisions: [] };
+  preserve(g);
+  const item = (text: string) => ({ ...rule, text, quote: text, condition: "", exception: "" });
+  const first = item("Store data."),
+    second = item("Exclude emails.");
+  const keep = { inputs: ["A1"], targets: [1], outcome: "keep", reason: "Required.", source: "", quote: "" };
+  const add = { ...keep, inputs: [], outcome: "add", targets: [2], reason: "The privacy rule was missing." };
+  let calls = 0;
+  const thread = {
+    async runStreamed(input: any, options: any) {
+      calls++;
+      const repaired = calls === 3;
+      if (repaired) {
+        assert.match(input[0].text, /Final read-only recheck/);
+        assert.match(input[0].text, /P:P002 · Missing requirement link/);
+        assert.equal(g.specification!.requirements, undefined);
+      }
+      const reply = {
+        requirements: repaired ? [first, second] : [first],
+        review: {
+          ...review,
+          decisions: repaired ? [keep, add] : [keep],
+          passages: [{ ids: ["P:P002"], kind: "requirement", reason: "Email restriction." }],
+          resolved: repaired ? ["Added the missing privacy rule."] : [],
+          recheck: [],
+        },
+        understanding: "Storage",
+        steps: [repaired ? "Store without emails" : "Store records"],
+        needs: [],
+        overview: [],
+      };
+      return {
+        events: (async function* () {
+          yield { type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } };
+        })(),
+      };
+    },
+  } as unknown as Thread;
+  g.autonomous.plan = await makePlan(thread, g, "workspace");
+  assert.equal(calls, 3);
+  assert.deepEqual(g.autonomous.plan.steps, ["Store without emails"]);
+  assert.equal(g.specification!.review!.readiness?.state, "ready");
+  assert.equal(g.specification!.requirements!.length, 2);
+  approve(g);
+  saveGoal("repaired", g);
+  const restored = loadGoal("repaired")!;
+  assert.match(approvedDocument(restored), /Relay rechecked the source once/);
+  assert.doesNotMatch(approvedDocument(restored), /Store records/);
+  assert.match(requirementList(restored, true), /Rechecked · P:P002/);
+});
+
+test("unresolved rechecks stop after one retry and cannot be approved after a restart", async () => {
+  const { finalReview } = await import("../src/goals/coverage.ts");
+  const g = goal();
+  g.objective = rule.quote;
+  g.autonomous = { revisions: [], plan: { understanding: "Files", steps: ["Process files"], needs: [] } };
+  preserve(g);
+  let calls = 0;
+  const decision = {
+    inputs: ["A1"],
+    targets: [1],
+    outcome: "keep" as const,
+    reason: "Required.",
+    source: "",
+    quote: "",
+  };
+  const response = {
+    requirements: [rule],
+    review: { ...review, decisions: [decision], recheck: ["Verify the exception in the supplied text."] },
+  };
+  await finalReview(
+    g,
+    [rule],
+    undefined,
+    async () => {
+      calls++;
+      return response;
+    },
+    () => {},
+  );
+  assert.equal(calls, 2);
+  assert.equal(g.specification!.review!.readiness?.state, "retry");
+  saveGoal("paused-recheck", g);
+  assert.throws(() => approve(loadGoal("paused-recheck")!), /not ready/);
+  assert.match(requirementList(g, true), /Review incomplete/);
+  calls = 0;
+  await finalReview(
+    g,
+    [rule],
+    undefined,
+    async () => {
+      calls++;
+      return { ...response, needs: ["Provide the missing source file."] };
+    },
+    () => assert.fail(),
+  );
+  assert.equal(calls, 1);
+  assert.equal(g.specification!.review!.readiness?.state, "input");
+  assert.throws(() => approve(g), /not ready/);
+  const saved = JSON.stringify(g.specification);
+  const controller = new AbortController();
+  await assert.rejects(
+    finalReview(
+      g,
+      [rule],
+      undefined,
+      async () => {
+        controller.abort();
+        return response;
+      },
+      () => assert.fail(),
+      controller.signal,
+    ),
+    /abort/i,
+  );
+  assert.equal(JSON.stringify(g.specification), saved);
+});
+
+test("a recheck cannot erase a disputed passage by dropping its classification", async () => {
+  const { finalReview } = await import("../src/goals/coverage.ts");
+  const g = goal();
+  g.objective = rule.quote + "\n\nExclude emails.";
+  preserve(g);
+  let calls = 0;
+  const decision = {
+    inputs: ["A1"],
+    targets: [1],
+    outcome: "keep" as const,
+    reason: "Required.",
+    source: "",
+    quote: "",
+  };
+  await finalReview(
+    g,
+    [rule],
+    undefined,
+    async () => ({
+      requirements: [rule],
+      review: {
+        ...review,
+        decisions: [decision],
+        resolved: ["Checked the text."],
+        passages: ++calls === 1 ? [{ ids: ["P:P002"], kind: "requirement" as const, reason: "Privacy." }] : [],
+      },
+    }),
+    () => {},
+  );
+  assert.equal(calls, 2);
+  assert.equal(g.specification!.review!.readiness?.state, "retry");
+  assert.match(requirementList(g, true), /Still to verify · P:P002/);
+});
