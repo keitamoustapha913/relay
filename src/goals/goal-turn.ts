@@ -26,6 +26,7 @@ export type Messages = {
   draft: string;
   notice: string;
   refresh?: () => void;
+  defer?:boolean;
   send?: (message: string) => void;
 };
 
@@ -72,6 +73,12 @@ export async function goalTurn(
         signal.addEventListener("abort", interrupt, { once: true });
         if (signal.aborted) interrupt();
         messages.send = message => {
+          if(messages.defer){
+            // The original stays in pending until a read-only scope check.
+            send("turn/steer",request++,{threadId,expectedTurnId:turnId,input:[text("A message is waiting for review. Finish the current safe action, save verified progress and return a checkpoint now. Do not start another action.")]});
+            notice("Checking your message at the next safe stopping point.");
+            return;
+          }
           included++;
           const key = request++;
           waiting.set(key, message);

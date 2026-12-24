@@ -1,3 +1,4 @@
+import { runtimeLines } from "./execution.ts";
 import { disputeLines, type Register as Disputes } from "./conflicts.ts";
 import { collect, explain, stepContext } from "./governing.ts";
 import { scopeLines } from "./scope.ts";
@@ -143,6 +144,7 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   return [
     record,
     ...disputeLines(goal.specification, id),
+    ...runtimeLines(goal, id),
     ...(row?.meaning && goal.specification.graph ? explain(collect(goal.specification, [id])) : []),
     ...scopeLines(goal.specification.requirements ?? [], true, id),
     ...relationshipLines(goal.specification, id),
@@ -361,6 +363,7 @@ export function requirementList(goal: Goal, details = false) {
       "Suggested checks · F1 requires judgment, F2 checks behavior or structure, F3 evaluates rules. Check each applicable part separately. Respect scope and access.",
     );
   lines.push(...policyLines(spec, details), ...disputeLines(spec));
+  if (details) lines.push(...runtimeLines(goal));
   if (details && goal.autonomous?.partial) {
     const { original, numbers } = goal.autonomous.partial;
     lines.push("Limited approval · Original plan");

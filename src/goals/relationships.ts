@@ -443,13 +443,7 @@ export function handoffLinks(spec: Specification) {
 
 // Resolve temporary response positions to permanent IDs before approval.
 // Only unconditional build-order links can add scheduling constraints.
-export function mapSteps(
-  spec: Specification,
-  targets: number[][],
-  count: number,
-  schedule?: Schedule,
-  held?: Set<number>,
-) {
+export function mapSteps(spec: Specification, targets: number[][], count: number, schedule?: Schedule) {
   const rows = spec.requirements!,
     graph = spec.graph!;
   if (
@@ -470,12 +464,6 @@ export function mapSteps(
     const step = first.get(e.from),
       before = first.get(e.to);
     if (!step || !before || step === before) continue;
-    // A provisional plan can still be displayed while waiting for an answer.
-    // Hold misordered jobs. Full approval always retains the strict check.
-    if (before > step && held) {
-      held.add(step);
-      continue;
-    }
     if (before > step)
       throw new Error(e.to + " must come before " + e.from + ". Use /goal resume to review the step order.");
     const after = schedule?.jobs[step - 1]?.after;

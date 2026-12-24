@@ -1,4 +1,3 @@
-import { current } from "./conflicts.ts";
 import { collect } from "./governing.ts";
 import { conflicts } from "../adaptive/schedule.ts";
 import type { Specification } from "./specification.ts";
@@ -37,32 +36,16 @@ function branch(spec: Specification, plan: Plan, roots: string[]) {
   return { ...spec, graph: { ...graph, edges: graph.edges.filter((e) => !separate.has(e.id)) } };
 }
 
-// A missing mapping is never evidence of independence. Only allow questions
-// specifically accounted for by open conflicts, never access or other needs.
-export function independent(goal: Goal) {
+// A missing mapping never proves independence.
+export function safeSteps(goal: Goal, candidates: number[], waiting: Set<string>, affected: Set<number>) {
   const spec = goal.specification,
-    plan = goal.autonomous?.plan,
-    review = spec?.review;
-  if (
-    !spec?.graph ||
-    !review ||
-    !plan?.stepRoots ||
-    !plan.stepRules ||
-    !plan.independentSteps?.length ||
-    plan.permissionGap?.trim() ||
-    !review.questions.length ||
-    review.readiness?.repair.length ||
-    review.recheck?.length
-  )
-    return [];
-  const open = current(spec).filter((r) => r.status === "open");
-  if (!open.length || [...review.questions, ...plan.needs].some((q) => !open.some((r) => r.question === q)))
-    return [];
-  const waiting = new Set(open.flatMap((r) => r.ids));
+    plan = goal.autonomous?.plan;
+  if (!spec?.graph || !plan?.stepRoots || !plan.stepRules) return [];
   const jobs = plan.schedule?.jobs;
   const safe = new Set<number>();
   plan.stepRoots.forEach((roots, i) => {
-    if (!roots.length || !plan.independentSteps!.includes(i + 1) || roots.some((id) => waiting.has(id))) return;
+    if (!roots.length || affected.has(i + 1) || !candidates.includes(i + 1) || roots.some((id) => waiting.has(id)))
+      return;
     const view = collect(branch(spec, plan, roots), roots);
     if (
       view.conflicts.length ||
@@ -71,6 +54,10 @@ export function independent(goal: Goal) {
     )
       return;
     safe.add(i + 1);
+  });
+  // Verified prerequisites remain available unless the conflict affects them.
+  goal.autonomous?.evidence?.forEach((value, i) => {
+    if (value && !affected.has(i + 1) && !plan.stepRules![i].some((id) => waiting.has(id))) safe.add(i + 1);
   });
   // Propagate blocked dependencies, including shared files, until stable.
   const prerequisites = spec.graph.edges.filter(
@@ -100,31 +87,23 @@ export function independent(goal: Goal) {
   }
   return [...safe];
 }
-export function restrict(spec: Specification, plan: Plan, numbers: number[]): Plan {
-  const select = <T>(values: T[]) => numbers.map((n) => values[n - 1]);
-  const schedule = plan.schedule && {
-    ...plan.schedule,
-    jobs: select(plan.schedule.jobs).map((j) => ({ ...j, after: j.after.map((d) => numbers.indexOf(d) + 1) })),
-  };
-  return {
-    understanding: plan.understanding,
-    needs: plan.needs,
-    steps: select(plan.steps),
-    stepRules: select(plan.stepRoots!).map((roots) =>
-      collect(branch(spec, plan, roots), roots).entries.map((e) => e.row.id),
-    ),
-    stepRoots: select(plan.stepRoots!),
-    schedule,
-  };
-}
 export function resumeReview(goal: Goal) {
   const draft = goal.autonomous!;
-  if (!draft.partial) return;
+  if (!draft.plan || !draft.approved) return;
+  const previous = draft.partial ?? { original: draft.plan, numbers: draft.plan.steps.map((_, i) => i + 1) };
   draft.previous = [
     ...(draft.previous ?? []),
-    { ...draft.partial, approved: draft.approved!, evidence: draft.evidence ?? [], actions: draft.actions ?? [] },
+    {
+      ...previous,
+      execution: draft.execution,
+      approved: draft.approved!,
+      evidence: draft.evidence ?? [],
+      actions: draft.actions ?? [],
+    },
   ];
   delete draft.partial;
+  delete draft.execution;
+  delete draft.plannedAccess;
   delete draft.approved;
   delete draft.plan;
   delete draft.actions;

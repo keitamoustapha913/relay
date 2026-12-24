@@ -13,7 +13,7 @@ test.after(() => rmSync(home, { recursive: true, force: true }));
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal } = await import("../src/goals/goal.ts");
-const { approve, approvedDocument, stepDocument } = await import("../src/goals/autonomous.ts");
+const { approve, approvedDocument, stepDocument, checkPlan } = await import("../src/goals/autonomous.ts");
 const review = { allowed: "Export", forbidden: "Leak", questions: [], findings: [], limitations: [] };
 const row = (text: string, links: Link[] = []) => ({
   text,
@@ -40,7 +40,7 @@ function goal<T extends { text: string }>(items: T[], details: Review = review) 
   return g;
 }
 import { current, waived } from "../src/goals/conflicts.ts";
-import { independent, resumeReview } from "../src/goals/partial.ts";
+import { safeSteps, resumeReview } from "../src/goals/partial.ts";
 import { observe, checks, checkCompletion } from "../src/goals/observations.ts";
 const rule = (s: string, e: unknown) => ({ ...row(s), logic: JSON.stringify(e) });
 const exception = (text: string, key: string, target: number) => ({
@@ -192,7 +192,7 @@ test("reordering, an authorized retirement and session reload retain inspectable
   assert.match(active(saved)[0].reason, /V1/);
   assert.match(reviewRequest(saved, "review R001")!, /CON-0001 v2.*V1/);
 });
-test("partial approval holds affected steps, dependencies, shared files and final verification across resume", () => {
+test("pre-approval conflicts require answers and scheduling excludes dependencies and shared files", () => {
   const g = goal([high, low, row("Write dashboard"), row("Report", [dep(1)]), row("Help")]);
   const steps = ["Exports", "Dashboard", "Dependent", "Shared", "Later", "Final check"];
   const targets = [[1, 2], [3], [4], [5], [5], []];
@@ -203,7 +203,6 @@ test("partial approval holds affected steps, dependencies, shared files and fina
       understanding: "Build",
       steps,
       needs: spec.review!.questions,
-      independentSteps: [1, 2, 3, 4, 5, 6],
       stepRules: mapSteps(spec, targets, steps.length),
       stepRoots: targets.map((group) => group.map((i) => spec.requirements![i - 1].id)),
       schedule: {
@@ -213,24 +212,10 @@ test("partial approval holds affected steps, dependencies, shared files and fina
       },
     },
   };
-  assert.deepEqual(independent(g), [2]);
+  assert.deepEqual(safeSteps(g, [1, 2, 3, 4, 5, 6], new Set(["R001", "R002"]), new Set([1])), [2]);
   assert.throws(() => approve(g));
-  g.autonomous.plan!.needs = [...spec.review!.questions, "Which account?"];
-  assert.throws(() => approve(g, true));
-  g.autonomous.plan!.needs = spec.review!.questions;
-  approve(g, true);
-  saveGoal("limited", g);
-  const saved = loadGoal("limited")!;
-  assert.deepEqual(saved.autonomous!.plan!.steps, ["Dashboard"]);
-  assert.match(stepDocument(saved, [1]), /Limited approval/);
-  assert.match(approvedDocument(saved), /CON-0001/);
-  saved.status = "done";
-  saved.autonomous!.evidence = ["Dashboard works"];
-  checkCompletion(saved);
-  assert.equal(saved.status, "blocked");
-  resumeReview(saved);
-  assert.equal(saved.autonomous!.approved, undefined);
-  assert.equal(saved.autonomous!.previous![0].evidence[0], "Dashboard works");
+  g.autonomous.plan!.needs = [];
+  assert.throws(() => approve(g));
 });
 test("a waiver on one export cannot hide a failed check on another", () => {
   const g = goal([rule("Log all exports.", ["forall", "exports", ["fact", "logged"]]), demo, finance]);
@@ -322,7 +307,7 @@ test("a resolved preference removes only its own question", () => {
   );
   assert.deepEqual(g.specification!.review!.questions, ["Which account?"]);
 });
-test("a misordered provisional step stays held while unrelated steps can still run", () => {
+test("out of order plans are rejected and dependent steps wait during execution", () => {
   const g = goal([
     high,
     low,
@@ -333,21 +318,19 @@ test("a misordered provisional step stays held while unrelated steps can still r
   const spec = g.specification!,
     targets = [[3], [4], [5], [1, 2]];
   assert.throws(() => mapSteps(spec, targets, 4), /must come before/);
-  const held = new Set<number>();
-  const stepRules = mapSteps(spec, targets, 4, undefined, held);
-  assert.deepEqual([...held], [1]);
+  targets.splice(0, 2, [4], [3]);
+  const stepRules = mapSteps(spec, targets, 4);
   g.autonomous = {
     revisions: [],
     plan: {
       understanding: "Two tasks",
-      steps: ["Later", "Earlier", "Welcome", "Export"],
-      independentSteps: [1, 3],
+      steps: ["Earlier", "Later", "Welcome", "Export"],
       stepRules,
       stepRoots: targets.map((group) => group.map((i) => spec.requirements![i - 1].id)),
       needs: spec.review!.questions,
     },
   };
-  assert.deepEqual(independent(g), [3]);
+  assert.deepEqual(safeSteps(g, [2, 3], new Set(["R004"]), new Set([1])), [3]);
 });
 test("circular section priorities cannot settle a numerical conflict", () => {
   const items = [
@@ -380,16 +363,196 @@ test("two independently mapped deliverables may share a parent but not a dispute
     plan: {
       understanding: "Two answers",
       steps: ["Welcome", "Policy"],
-      independentSteps: [1],
       stepRules: mapSteps(spec, targets, 2),
       stepRoots: targets.map((group) => group.map((i) => spec.requirements![i - 1].id)),
       needs: spec.review!.questions,
     },
   };
-  assert.deepEqual(independent(g), [1]);
+  assert.deepEqual(safeSteps(g, [1], new Set(["R004", "R005"]), new Set([2])), [1]);
   const other = goal([{ ...items[0], links: [dep(4)] }, ...items.slice(1)]);
   other.autonomous = g.autonomous;
-  assert.deepEqual(independent(other), []);
-  approve(g, true);
-  assert.deepEqual(g.autonomous.plan!.stepRules, [["R001", "R003"]]);
+  assert.deepEqual(safeSteps(other, [1], new Set(["R004", "R005"]), new Set([2])), []);
+  assert.throws(() => approve(g));
+});
+
+import { decide, readySteps, reportConflict, waitForDecision, decisionPrompt } from "../src/goals/execution.ts";
+const { plannerResult } = await import("../src/pair/pair.ts");
+
+function approvedGoal() {
+  const g = goal([row("Read upload policy"), row("Welcome"), row("Deliver both", [dep(1)])]);
+  const steps = ["Read upload policy", "Welcome", "Deliver both"];
+  const targets = [[1], [2], [3]];
+  g.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: "Chat only",
+      steps,
+      needs: [],
+      stepRoots: [["R001"], ["R002"], ["R003"]],
+      stepRules: mapSteps(g.specification!, targets, 3),
+    },
+  };
+  approve(g);
+  return g;
+}
+const question = {
+  outcome: "ask" as const,
+  explanation: "Which upload limit?",
+  authority: "",
+  affected: [1],
+  requirements: ["R001"],
+  independent: [1, 2, 3],
+};
+const resolution = {
+  ...question,
+  outcome: "apply" as const,
+  authority: "10 MB",
+  explanation: "Use the selected limit.",
+  independent: [],
+};
+test("an execution conflict holds its dependents and continues after one approval and a restart", () => {
+  const g = approvedGoal(),
+    doc = approvedDocument(g);
+  reportConflict(g, "Two limits", [1]);
+  assert.match(decisionPrompt(g, doc, []), /Two limits/);
+  decide(g, doc, [], question);
+  assert.deepEqual(readySteps(g), [2]);
+  assert.equal(waitForDecision(g), false);
+  g.status = "done";
+  checkPlan(g, JSON.stringify({ actions: ["", "", ""], evidence: ["invalid", "Welcome checked", "invalid"] }));
+  assert.deepEqual(g.autonomous!.evidence, ["", "Welcome checked", ""]);
+  assert.ok(waitForDecision(g));
+  saveGoal("runtime", g);
+  const restored = loadGoal("runtime")!;
+  assert.ok(waitForDecision(restored));
+  assert.equal(approvedDocument(restored), doc);
+  assert.match(reviewRequest(restored, "review R001")!, /Which upload limit/);
+  decide(restored, doc, ["How is it going?"], { ...question, outcome: "reply" });
+  assert.ok(waitForDecision(restored));
+  decide(restored, doc, ["Use 10 MB"], resolution);
+  assert.equal(approvedDocument(restored), doc);
+  assert.deepEqual(readySteps(restored), [1, 3]);
+  assert.match(stepDocument(restored, [1]), /Use 10 MB/);
+  assert.equal(restored.autonomous!.approved, g.autonomous!.approved);
+  const evidence = JSON.stringify({ evidence: ["10 MB selected", "Welcome checked", "Both delivered"] });
+  restored.status = "done";
+  checkPlan(restored, evidence);
+  assert.equal(restored.status, "continue");
+  assert.equal(restored.autonomous!.review, true);
+  restored.status = "done";
+  checkPlan(restored, evidence);
+  assert.equal(restored.status, "done");
+});
+test("unsupported decisions cannot release work and changed scope needs a revised approval", () => {
+  const g = approvedGoal(),
+    doc = approvedDocument(g);
+  reportConflict(g, "Conflicting limits", [1]);
+  assert.throws(() => decide(g, doc, [], resolution), /confirm the source/);
+  assert.throws(() => decide(g, doc, [], { ...question, affected: [4] }), /approved steps/);
+  assert.ok(g.autonomous!.execution!.finding);
+  decide(g, doc, [], question);
+  g.status = "done";
+  checkCompletion(g);
+  assert.equal(g.status, "blocked");
+  decide(g, doc, ["Also publish online"], { ...question, outcome: "change" });
+  assert.ok(waitForDecision(g));
+  resumeReview(g);
+  assert.equal(g.autonomous!.approved, undefined);
+  assert.equal(g.autonomous!.previous![0].execution!.change, "Also publish online");
+  assert.throws(() => approvedDocument(g));
+});
+test("read-only resolution can rely on approved wording and does not request another approval", () => {
+  const g = approvedGoal(),
+    doc = approvedDocument(g);
+  reportConflict(g, "Which delivery medium?", [3]);
+  decide(g, doc, [], { ...resolution, authority: "Chat only", explanation: "Use chat.", affected: [3] });
+  assert.equal(waitForDecision(g), false);
+  assert.equal(approvedDocument(g), doc);
+  assert.match(stepDocument(g, [3]), /Use chat/);
+});
+test("a paired planner cannot dispatch a held step or carry a stale assignment", () => {
+  const g = approvedGoal(),
+    doc = approvedDocument(g);
+  const model = { model: "test", modelReasoningEffort: "medium" as const };
+  g.pair = { planner: model, builder: model, assignment: "Earlier assignment", step: 1 };
+  reportConflict(g, "Two limits", [1]);
+  decide(g, doc, [], question);
+  assert.equal(g.pair.assignment, undefined);
+  const dispatch = (step: number) =>
+    plannerResult(g, JSON.stringify({ decision: "delegate", step, assignment: "Write", summary: "Check" }));
+  assert.throws(() => dispatch(1), /waiting/);
+  dispatch(2);
+  assert.equal(g.pair.step, 2);
+});
+
+test("live chat waits for the read-only review without sending an unchecked change to a worker", async () => {
+  const { goalTurn } = await import("../src/goals/goal-turn.ts");
+  const { writeFileSync } = await import("node:fs");
+  const cli = join(home, "live.mjs");
+  writeFileSync(
+    cli,
+    `
+ import {createInterface} from "node:readline";
+ const send=message=>console.log(JSON.stringify(message));
+ for await(const line of createInterface({input:process.stdin})){
+   const {id,params}=JSON.parse(line);
+   if(id===1)send({id,result:{}});
+   if(id===2)send({id,result:{thread:{id:"live"}}});
+   if(id===3){
+     send({id,result:{turn:{id:"t"}}});
+     send({method:"item/started",params:{threadId:"live",item:{type:"agentMessage",text:"Working"}}});
+   }
+   if(id>=10){
+     send({id,result:{}});
+     send({method:"item/completed",params:{threadId:"live",item:{type:"agentMessage",text:params.input[0].text}}});
+     send({method:"turn/completed",params:{threadId:"live",turn:{status:"completed"}}});
+   }
+ }
+ `,
+  );
+  const messages: import("../src/goals/goal-turn.ts").Messages = {
+    pending: [],
+    draft: "",
+    chat: [],
+    notice: "",
+    defer: true,
+  };
+  const message = "Publish the files online.";
+  const turn = await goalTurn(
+    cli,
+    null,
+    {},
+    undefined,
+    [],
+    AbortSignal.timeout(3000),
+    messages,
+    () => {},
+    (_, complete) => {
+      if (!complete) {
+        messages.pending.push(message);
+        messages.send!(message);
+      }
+    },
+  );
+  assert.match(turn.response, /checkpoint/);
+  assert.ok(!turn.response.includes(message));
+  assert.equal(turn.included, 0);
+  assert.deepEqual(messages.pending, [message]);
+  const g = approvedGoal(),
+    doc = approvedDocument(g);
+  decide(g, doc, messages.pending, { ...question, outcome: "change" });
+  assert.equal(waitForDecision(g), true);
+  assert.equal(approvedDocument(g), doc);
+});
+
+test("a repeated finding cannot loop and a held step cannot claim work", () => {
+  const g = approvedGoal(),
+    doc = approvedDocument(g);
+  reportConflict(g, "Delivery conflict", [1]);
+  decide(g, doc, [], { ...resolution, authority: "Chat only" });
+  reportConflict(g, "Delivery conflict", [1]);
+  assert.ok(waitForDecision(g));
+  checkPlan(g, JSON.stringify({ actions: ["I did everything", "", ""], evidence: ["not allowed", "", ""] }));
+  assert.equal(g.autonomous!.actions![0], "");
+  assert.equal(g.autonomous!.evidence![0], "");
 });

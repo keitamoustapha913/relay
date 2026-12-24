@@ -1,3 +1,4 @@
+import {readySteps} from "../goals/execution.ts";
 import { boardInstructions, boardSchema, createBoard, recordResult, resultsSchema, type Board } from "./pair-board.ts";
 import { designInstructions, directionField, executionInstructions, formatDirection, requireDirection, reviewInstructions, type Direction } from "./direction.ts";
 import { accessCheck, builderAccess, gapField } from "../codex/access.ts";
@@ -182,6 +183,7 @@ export function plannerResult(goal: Goal, response: string) {
   if (!summary?.trim()) throw new Error("Missing planner summary.");
   if (decision === "delegate") {
     const count = goal.autonomous?.plan?.steps.length ?? 0;
+    if(goal.autonomous?.execution?.hold&&!readySteps(goal).includes(step))throw new Error("That step is waiting for a decision.");
     if (!assignment?.trim() || !Number.isInteger(step) || step < 0 || step > count || (count && !step && !goal.autonomous?.review && !pair.ready)) {
       throw new Error("Incomplete builder instructions.");
     }
@@ -262,7 +264,8 @@ export function builderResult(goal: Goal, response: string) {
     // The approved steps already contain the planner's implementation and test instructions.
     const advanced = plan?.review || (pair.step && plan?.evidence?.[pair.step - 1]);
     if (plan && advanced && !plan.recovery && !missing && goal.status === "continue") {
-      const unfinished = plan.evidence!.findIndex(value => !value);
+      const unfinished = (readySteps(goal)[0]??0)-1;
+      if(plan.execution?.hold&&unfinished<0){pair.assignment=undefined;return;}
       pair.checksOnly = 0;
       pair.step = plan.review ? 0 : unfinished + 1;
       pair.assignment = plan.review ? "Check the complete approved result, fix gaps and report evidence."

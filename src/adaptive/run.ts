@@ -1,3 +1,4 @@
+import {executionGuide as conflictGuide,reportConflict,withConflict} from "../goals/execution.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { describeAccess } from "../codex/access.ts";
@@ -64,6 +65,7 @@ type Context = {
   messages: Messages;
   save: () => void;
   previousTokens: number;
+  beforeWork?:()=>Promise<boolean>;
 };
 
 const executionGuide = `Respect current access and corrections. Never repeat external actions or bypass restrictions.
@@ -88,8 +90,13 @@ export async function execute(goal: Goal, ctx: Context) {
     );
   state.actions ??= evidence.map(() => "");
   goal.status = "continue";
-  while (!signal.aborted && evidence.some((v) => !v)) {
-    const batches = assignments(plan, evidence);
+  while (!signal.aborted && (evidence.some((v) => !v)||state.execution?.finding||messages.pending.length)) {
+    const priorPlannerTokens=stats.plannerTokens;
+    if(ctx.beforeWork&&!await ctx.beforeWork())return;
+    if(solo)ctx.previousTokens+=stats.plannerTokens-priorPlannerTokens;
+    if(evidence.every(Boolean))break;
+    const hold=state.execution?.hold;
+    const batches = assignments(plan, hold?evidence.map((v,i)=>hold.allowed.includes(i+1)?v:"on hold"):evidence);
     const documents = batches.map(assigned => stepDocument(goal, assigned));
     const steps = batches.flat();
     if (!steps.length) throw new Error("No step is ready. Check the dependencies.");
@@ -118,7 +125,7 @@ export async function execute(goal: Goal, ctx: Context) {
           chat: [],
           draft: "",
           notice: "",
-          pending: [],
+          pending: [], defer:messages.defer,
           refresh: messages.refresh,
           status: parallel ? undefined : messages.status,
           updateTokens(total) {
@@ -148,7 +155,7 @@ export async function execute(goal: Goal, ctx: Context) {
           parallel
             ? "The approval describes the original project. Use only your copy, even when original paths are mentioned."
             : "Current access overrides the plan: " + describeAccess(options.sandboxMode, folder),
-          executionGuide,
+          executionGuide, conflictGuide,
           ...evidence.flatMap((check, index) => (check ? [`Step ${index + 1} already checked: ${check}`] : [])),
           !parallel &&
             stats.lastAttempt &&
@@ -182,10 +189,12 @@ export async function execute(goal: Goal, ctx: Context) {
               } else if (!solo) linkBuilder(home, thread, id);
             },
             progress.update,
-            withObservations(goal,resultsSchema),
+            withConflict(withObservations(goal,resultsSchema)),
             solo ? "shared" : "isolated",
             copies[i]?.cwd,
           );
+          const problem=JSON.parse(turn.response).conflict?.trim();
+          if(problem)return {problem,assigned};
           const delivered = turn.unsent.length ? 0 : turn.included;
           // Parallel copies are discarded on failure, so their observations cannot be reused.
           const results = checked(turn.response, assigned, (note) => {
@@ -199,8 +208,14 @@ export async function execute(goal: Goal, ctx: Context) {
       // Always join both workers before closing their folders, even on failure or pause.
       const settled = await Promise.allSettled(work);
       if (signal.aborted) return;
+      const reports=settled.flatMap(r=>r.status==="fulfilled"&&r.value.problem?[r.value]:[]);
+      if(reports.length){
+        reportConflict(goal,reports.map(r=>r.problem).join("\n"),reports.flatMap(r=>r.assigned!));
+        continue;
+      }
       const outputs = settled.map((result) => {
         if (result.status === "rejected") throw result.reason;
+        if(!result.value.results)throw new Error("Missing step results.");
         return result.value;
       });
       const acknowledged = pending + Math.min(...outputs.map((output) => output.delivered));

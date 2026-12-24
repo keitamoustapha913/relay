@@ -305,7 +305,9 @@ For example, a demo-only export may be exempt from logging. If financial exports
 
 Relay checks matching fields and units, opposite actions, simple alternatives, ordering cycles and linked definitions. A mandatory rule outweighs a preference. Relay can apply an explicit priority such as “Section 8 overrides Section 3.” when both sections and their shared scope are clear. A later statement alone does not establish priority. Complex wording, uncertain definitions and unsupported comparisons still need review.
 
-When an autonomous plan has an unresolved conflict, Relay can offer **approve independent** at the approval prompt. Check the listed step numbers before typing it. Only those steps run. Relay holds disputed work, known dependencies and final integration. Missing access, unrelated questions or uncertain independence prevent this option. Use `/goal resume` followed by your answer to review the remaining plan. Prior work stays available for verification. A plain **approve** requires the full review to be clear.
+Answer essential questions before starting, then type **approve** once. If a new conflict appears during work, Relay checks the saved request, exceptions and earlier decisions in a read-only review. It can keep working on independent approved steps while the affected steps wait. If it cannot establish independence, the remaining work waits. Final verification must finish before the goal can close.
+
+Answer in live chat or use `/goal resume` followed by your answer after a pause. Relay checks messages at a safe stopping point. Clarifications within the approved scope continue automatically. Material changes to the task or access require a revised approval. Use `/goal review` for the decision history. Existing limited approvals retain their original boundaries.
 
 Run `node scripts/benchmark-closure.mjs` to measure local rule collection without any model calls.
 

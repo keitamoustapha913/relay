@@ -1,4 +1,5 @@
-import { independent, resumeReview } from "./goals/partial.ts";
+import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
+import { resumeReview } from "./goals/partial.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
@@ -26,7 +27,7 @@ import { workspace } from "./codex/workspace.ts";
 import { compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
 import { checkpointSchema, clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
-import { approve, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
+import { approve, approvedDocument, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
 import { goalTurn, type Messages } from "./goals/goal-turn.ts";
 import { liveProgress, addChat } from "./terminal/progress.ts";
@@ -321,7 +322,29 @@ relay --version        Show the installed version`);
     }
   }
 
-  async function reviewGoal(goal: Goal, revision = "") {
+  function goalAccess(goal:Goal){
+      return (goal.adaptive || goal.pair) ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
+        : mode === "read-only" ? "Read files only. Cannot save changes."
+        : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
+  }
+
+  async function reviewGoal(goal:Goal,revision=""){
+    const state=goal.autonomous!;
+    while(true){
+      if(state.approved && (state.execution?.change || state.plannedAccess && state.plannedAccess!==goalAccess(goal))){
+        approvedDocument(goal);
+        terminalOutput.log("The requested work or permissions changed. Review the updated plan before continuing.");
+        const last=state.execution?.history.at(-1);
+        if(last?.decision.outcome==="change")revision=[...last.messages,revision].filter(Boolean).join("\n");
+        resumeReview(goal);
+      }
+      await reviewAndRun(goal,revision);
+      if(!state.execution?.change)return;
+      revision="";
+    }
+  }
+
+  async function reviewAndRun(goal: Goal, revision = "") {
     const draft = goal.autonomous!;
     const pair = goal.adaptive ?? goal.pair;
     if (draft.partial && (revision || draft.evidence?.every(Boolean))) {
@@ -331,9 +354,7 @@ relay --version        Show the installed version`);
     if (draft.approved) return runGoal(goal, revision);
     checkOriginal(goal);
     while (true) {
-      const access = pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
-        : mode === "read-only" ? "Read files only. Cannot save changes."
-        : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
+      const access = goalAccess(goal);
       if (pair) syncAccess(pair, access);
       if (!draft.plan || revision || draft.plannedAccess !== access || needsRecheck(goal.specification?.review)) {
         if (goal.specification) seedRegistry(goal.specification,draft.revisions.length);
@@ -398,8 +419,6 @@ relay --version        Show the installed version`);
       const needs = draft.plan.needs;
       if (goal.specification?.review) terminalOutput.log("/goal review · View requirements, rules and sources");
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
-      const available=independent(goal);
-      if(available.length) terminalOutput.log("Type approve independent to run only steps "+available.join(", ")+". Everything else, including final verification, will wait for your answer.");
       const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ";
       let answer = await ask(approvalPrompt);
@@ -414,12 +433,9 @@ relay --version        Show the installed version`);
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
         return;
       }
-      if(answer.toLowerCase()==="approve independent"){
-        if(!available.length){ terminalOutput.log("No independent steps are ready for approval."); continue; }
-        approve(goal,true);
-        if(pair) pair.accessFixed=true;
-        if(thread.id) saveGoal(thread.id,goal);
-        return runGoal(goal);
+      if(/^approve independent$/i.test(answer)){
+        terminalOutput.log("Answer any outstanding questions, then type approve once.");
+        continue;
       }
       if (/^(?:i )?(approve|yes|ok|continue|go ahead|approved)[.!]?$/i.test(answer)) {
         if (needs.length) {
@@ -467,7 +483,7 @@ relay --version        Show the installed version`);
     track(goal,"running",pause);
     const feed = new Activity(goal.reportRun ??= randomUUID(), () => thread.id);
     const messages: Messages = {
-      share, activity: feed,
+      share, activity: feed, defer:!!goal.autonomous,
       record: (who,text) => conversation.add(who === "You" ? "You" : "Relay",text,feed.run),
       tokens: context?.total ?? (thread.id ? undefined : 0),
       chat: goal.chat ?? [], draft: "", notice: "", pending: goal.pending ?? [],
@@ -486,6 +502,49 @@ relay --version        Show the installed version`);
       try { saveRun(thread.id); }
       catch { messages.notice = "Could not save chat. Keep this window open."; }
     };
+    // Check messages and newly discovered conflicts in read-only mode. No
+    // extra turn for the usual case of uninterrupted approved work.
+    async function beforeWork(){
+      const state=goal.autonomous;
+      if(!state)return true;
+      while(state.execution?.finding||messages.pending.length){
+        if(controller.signal.aborted)return false;
+        checkOriginal(goal);
+        const approved=approvedDocument(goal);
+        const queued=messages.pending.slice();
+        messages.notice="Checking the plan and your instructions…";
+        const panel=liveProgress(goal,messages);
+        let reviewTokens=0;
+        const baseline=readContext(thread.id)?.total??0;
+        const result=await goalTurn(cli,thread.id,{...options,...(goal.adaptive??goal.pair)?.planner,sandboxMode:"read-only"},undefined,[
+          {type:"text",text:decisionPrompt(goal,approved,queued)},...referenceInputs(goal)
+        ],controller.signal,{...messages,pending:[],send:undefined,updateTokens(total){
+          reviewTokens=Math.max(0,total-baseline);
+          messages.tokens=total;
+        }},id=>{
+          if(!thread.id){thread=openThread(options,id,folder);remember();}
+        },panel.update,decisionSchema).finally(panel.stop);
+        if(controller.signal.aborted)return false;
+        if(goal.adaptive){
+          goal.adaptive.plannerTokens+=reviewTokens;
+          goal.adaptive.calls++;
+        }
+        await refreshUsage();
+        const decision=JSON.parse(result.response);
+        decide(goal,approved,queued,decision);
+        messages.pending.splice(0,queued.length);
+        addChat(messages,"Agent",decision.explanation);
+        terminalOutput.log(decision.explanation);
+        if(thread.id)saveRun(thread.id);
+        if(state.execution?.change)break;
+      }
+      if(waitForDecision(goal)){
+        if(thread.id)saveRun(thread.id);
+        terminalOutput.log(goal.note!.remaining,goal.note!.next);
+        return false;
+      }
+      return true;
+    }
     const handleKey: NonNullable<Parameters<typeof onGoalKey>[0]> = (text, key) => {
       if (key.ctrl && key.name === "c") return pause();
       if (key.ctrl && key.name === "k") return share.open("/copy");
@@ -583,7 +642,7 @@ relay --version        Show the installed version`);
         messages.tokens=stats.plannerTokens+stats.builderTokens;
         const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
-          await execute(goal,{cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
+          await execute(goal,{beforeWork,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
             started(id) {
               thread=openThread(options,id,folder);
               remember();
@@ -607,6 +666,7 @@ relay --version        Show the installed version`);
       let failures = 0;
       let stalled = 0;
       while (!controller.signal.aborted) {
+        if(!await beforeWork())return;
         const pair = goal.pair;
         const planning = Boolean(pair && !pair.assignment);
         const role = planning ? pair?.planner : pair?.builder;
@@ -617,6 +677,7 @@ relay --version        Show the installed version`);
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
+        if(goal.autonomous)input.push({type:"text",text:executionGuide});
         const guide=observationGuide(goal,planning);
         if(guide)input.push({type:"text",text:guide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
@@ -652,8 +713,21 @@ relay --version        Show the installed version`);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, schema, isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
+            }, progress.update, goal.autonomous?withConflict(schema):schema, isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
+          const problem=goal.autonomous&&JSON.parse(turn.response).conflict?.trim();
+          if(problem){
+            // Preserve a reported attempt for safe reuse without accepting it
+            // as verification of disputed work.
+            const report=JSON.parse(turn.response);
+            if(!planning&&Array.isArray(report.actions)){
+              const state=goal.autonomous!;
+              state.actions=state.plan!.steps.map((_,i)=>report.actions[i]?.trim().slice(0,800)||state.actions?.[i]||"");
+            }
+            reportConflict(goal,problem,[pair?.step||readySteps(goal)[0]||0].filter(Boolean));
+            if(thread.id)saveRun(thread.id);
+            continue;
+          }
           if (planning) {
             const gap = JSON.parse(turn.response).permissionGap?.trim();
             if (gap && !pair!.accessFixed) {
@@ -682,7 +756,7 @@ relay --version        Show the installed version`);
               const checked = next.autonomous.evidence!.filter(Boolean).length;
               const repeating = next.note?.verified === goal.note?.verified || next.autonomous.review;
               stalled = checked === previous && repeating && next.status === "continue" ? stalled + 1 : 0;
-              if (stalled >= 2) {
+              if (stalled >= 2 && !next.autonomous.execution?.hold) {
                 next.autonomous.review = true;
                 next.autonomous.recovery = "Progress stalled. Inspect what failed, try another approach and identify genuine blockers.";
               }
@@ -737,6 +811,7 @@ relay --version        Show the installed version`);
         }
         if (pair && usage && goal.status !== "continue") terminalOutput.log(splitLabel(usage.roles));
         if (!ordinary && goal.status === "blocked") terminalOutput.log("Use /goal resume [guidance] when ready.");
+        if(goal.autonomous&&messages.pending.length){goal.status="continue";continue;}
         if (goal.status !== "continue") return;
         if (stalled >= 4) {
           terminalOutput.log("Several attempts made no verifiable progress. Pausing to avoid repeating the same work.");
@@ -931,8 +1006,13 @@ relay --version        Show the installed version`);
       if (goal.autonomous && !goal.autonomous.approved) await reviewGoal(goal);
       else {
         goal.pending ??= [];
-        if (!goal.pending.includes(recoveryGuide)) goal.pending.push(recoveryGuide);
-        await runGoal(goal);
+        if(goal.autonomous){
+          goal.autonomous.recovery=recoveryGuide;
+          await reviewGoal(goal);
+        }else{
+          if (!goal.pending.includes(recoveryGuide)) goal.pending.push(recoveryGuide);
+          await runGoal(goal);
+        }
       }
       return;
     }

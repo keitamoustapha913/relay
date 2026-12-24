@@ -236,7 +236,13 @@ export function checks(spec: Specification, id?: string, details = false) {
   return lines;
 }
 export function checkCompletion(goal: Goal) {
-  if (goal.status !== "done" || !goal.specification) return;
+  if (goal.status !== "done") return;
+  const run = goal.autonomous?.execution;
+  if (run?.hold || run?.finding || run?.change) {
+    goal.status = "blocked";
+    return;
+  }
+  if (!goal.specification) return;
   const all = results(goal.specification);
   const failed = all.filter((r) => r.value === false);
   const pending = all.filter((r) => r.value === "unknown");
