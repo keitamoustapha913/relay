@@ -9,7 +9,13 @@ import type { Specification, Requirement } from "./specification.ts";
 
 const outcomes = ["passed", "failed", "blocked", "unknown", "in progress"] as const;
 const progress = ["implemented", "partial", "missing", "unknown"] as const;
+type Workflow = {
+  start: string;
+  actions: string[];
+  outcomes: { requirement: string; observed: string }[];
+};
 type Evidence = {
+  workflow?: Workflow;
   at: string;
   result: (typeof outcomes)[number];
   implementation: (typeof progress)[number];
@@ -244,6 +250,62 @@ function substantive(s: string) {
   return s.length >= 4 && !unsubstantiated.test(s);
 }
 
+function finding(value: string) {
+  return value
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\b(?:ver-\d+|r\d{3,})\b/g, "")
+    .replace(/-(?=\d)/g, " minus ")
+    .replace(/[^\p{L}\p{N}<>=+]+/gu, " ")
+    .trim();
+}
+
+function readWorkflow(value: unknown, size: number): Workflow | undefined {
+  if (!value || typeof value !== "object") return;
+  const w = value as Workflow;
+  if (
+    !Array.isArray(w.actions) ||
+    !Array.isArray(w.outcomes) ||
+    w.outcomes.length !== size ||
+    w.actions.length > 100
+  )
+    return;
+  return {
+    start: plain(w.start),
+    actions: w.actions.map(plain),
+    outcomes: w.outcomes.map((o) => ({ requirement: plain(o?.requirement), observed: plain(o?.observed) })),
+  };
+}
+
+function workflowGap(check: Check, report: Evidence) {
+  const members = check.workflow!;
+  const w = readWorkflow(report.workflow, members.length);
+  if (!w)
+    return (
+      "Show the starting state, actions and one finding for each of " + members.map((p) => p.id).join(", ") + "."
+    );
+  const specific = (value: string) =>
+    substantive(finding(value)) &&
+    !/^(?:not applicable|unknown|n a|no issues|as expected|all good|everything worked|all passed|test passed|checks passed)$/.test(
+      finding(value),
+    );
+  if (!specific(w.start)) return "Describe the starting state.";
+  if (!w.actions.length || !w.actions.every(specific)) return "List the actions actually taken in order.";
+  if (w.actions.every((a) => finding(a) === finding(w.start)))
+    return "Describe what was done after the starting state.";
+  const seen = new Set([check.expected, w.start, ...w.actions, report.method, report.artifact].map(finding));
+  if (!specific(report.observed) || seen.has(finding(report.observed)))
+    return "Explain how the final result shows the requirements working together.";
+  seen.add(finding(report.observed));
+  const byRequirement = new Map(w.outcomes.map((o) => [o.requirement, o]));
+  for (const { id } of members) {
+    const outcome = byRequirement.get(id);
+    if (!outcome || !specific(outcome.observed) || seen.has(finding(outcome.observed)))
+      return "Give a distinct observed result for " + id + " in this workflow.";
+    seen.add(finding(outcome.observed));
+  }
+}
+
 export function assessment(spec: Specification) {
   const excluded = exclusions(spec);
   const measured = new Map(results(spec).map((v) => [v.row.id, v]));
@@ -288,45 +350,73 @@ export function assessment(spec: Specification) {
           built = "unknown";
         }
         if (reason) status = "not applicable";
-        const needed =
-          check.level === "F3" && status === "unknown" ? measured.get(row.id)?.coverage.missing[0] : undefined;
+        let needed = report?.result === "unknown" && check.workflow ? report.limitation : undefined;
+        if (status === "passed" && check.workflow && report) {
+          // Reassess saved evidence too, without rewriting the original report.
+          needed = workflowGap(check, report);
+          if (needed) status = "unknown";
+        }
+        if (check.level === "F3" && status === "unknown") needed = measured.get(row.id)?.coverage.missing[0];
         return { check, status, built, report, needed };
       });
-      const all = items.length > 0 && items.every((i) => i.status === "passed");
-      const verification = reason
-        ? "not applicable"
-        : !items.length
-          ? "no checks"
-          : all
-            ? "passed"
-            : items.some((i) => i.status === "failed")
-              ? "failed"
-              : items.some((i) => i.status === "blocked")
-                ? "blocked"
-                : items.some((i) => i.status === "passed")
-                  ? "partially verified"
-                  : (items.find((i) => i.status !== "pending")?.status ?? "pending");
-      const individual = items.filter((i) => !i.check.workflow);
-      const implementation =
-        reason || !individual.length
-          ? "not applicable"
-          : individual.every((i) => i.built === "implemented")
-            ? "implemented"
-            : individual.some((i) => i.built === "partial" || i.built === "implemented")
-              ? "partial"
-              : individual.some((i) => i.built === "missing")
-                ? "missing"
-                : "unknown";
-      return { row, required, reason, assurance, items, implementation, verification };
+      return { row, required, reason, assurance, items };
     });
-  const required = rows.filter((r) => r.required);
+  // Compare only current, applicable reports. Shared methods and files are fine.
+  const candidates = rows
+    .filter((r) => r.required)
+    .flatMap((r) => r.items)
+    .filter((i) => i.status === "passed" && i.report && i.check.level !== "F3" && i.check.method !== "human");
+  const findings = new Map<string, typeof candidates>();
+  for (const item of candidates) {
+    const key = finding(item.report!.observed);
+    const group = findings.get(key) ?? [];
+    group.push(item);
+    findings.set(key, group);
+  }
+  for (const group of findings.values()) {
+    if (group.length < 2) continue;
+    for (const item of group) {
+      const other = item === group[0] ? group[1] : group[0];
+      item.status = "unknown";
+      item.needed = "Describe what this check showed separately from " + other.check.id + ".";
+    }
+  }
+  const assessed = rows.map(({ row, required, reason, assurance, items }) => {
+    const all = items.length > 0 && items.every((i) => i.status === "passed");
+    const verification = reason
+      ? "not applicable"
+      : !items.length
+        ? "no checks"
+        : all
+          ? "passed"
+          : items.some((i) => i.status === "failed")
+            ? "failed"
+            : items.some((i) => i.status === "blocked")
+              ? "blocked"
+              : items.some((i) => i.status === "passed")
+                ? "partially verified"
+                : (items.find((i) => i.status !== "pending")?.status ?? "pending");
+    const individual = items.filter((i) => !i.check.workflow);
+    const implementation =
+      reason || !individual.length
+        ? "not applicable"
+        : individual.every((i) => i.built === "implemented")
+          ? "implemented"
+          : individual.some((i) => i.built === "partial" || i.built === "implemented")
+            ? "partial"
+            : individual.some((i) => i.built === "missing")
+              ? "missing"
+              : "unknown";
+    return { row, required, reason, assurance, items, implementation, verification };
+  });
+  const required = assessed.filter((r) => r.required);
   const items = required.flatMap((r) => r.items);
   const gaps = items.filter((i) => i.status !== "passed" || i.built !== "implemented");
   const built = required.filter((r) => r.implementation === "implemented").length;
   const passed = items.length - gaps.length;
   const failed = items.filter((i) => i.status === "failed").length;
   const blocked = items.filter((i) => i.status === "blocked").length;
-  return { rows, required, items, gaps, built, passed, failed, blocked };
+  return { rows: assessed, required, items, gaps, built, passed, failed, blocked };
 }
 
 export function saveStates(spec?: Specification, summary?: Summary) {
@@ -341,6 +431,29 @@ export function saveStates(spec?: Specification, summary?: Summary) {
 }
 
 const text = { type: "string" };
+const workflowField = {
+  anyOf: [
+    { type: "null" },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["start", "actions", "outcomes"],
+      properties: {
+        start: text,
+        actions: { type: "array", items: text },
+        outcomes: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["requirement", "observed"],
+            properties: { requirement: text, observed: text },
+          },
+        },
+      },
+    },
+  ],
+};
 const fields = {
   id: text,
   version: { type: "integer" },
@@ -352,7 +465,9 @@ const fields = {
   limitation: text,
 };
 export function withVerification(goal: Goal, schema: { required: string[]; properties: object }) {
-  if (!goal.specification?.verification?.checks.some((c) => !c.retired)) return schema;
+  const checks = goal.specification?.verification?.checks.filter((c) => !c.retired);
+  if (!checks?.length) return schema;
+  const properties = checks.some((c) => c.workflow) ? { ...fields, workflow: workflowField } : fields;
   return {
     ...schema,
     required: [...schema.required, "verification", "trackedFiles"],
@@ -369,7 +484,7 @@ export function withVerification(goal: Goal, schema: { required: string[]; prope
       },
       verification: {
         type: "array",
-        items: { type: "object", additionalProperties: false, required: Object.keys(fields), properties: fields },
+        items: { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
       },
     },
   };
@@ -412,6 +527,16 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
       limitation: plain(item.limitation),
       at: new Date().toISOString(),
     };
+    if (check.workflow) {
+      report.workflow = readWorkflow(item.workflow, check.workflow.length);
+      if (report.result === "passed") {
+        const gap = workflowGap(check, report);
+        if (gap) {
+          report.result = "unknown";
+          report.limitation ||= gap;
+        }
+      }
+    }
     if (
       report.result === "passed" &&
       (!substantive(report.observed) ||
@@ -470,7 +595,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[])
         .filter(
           (i) => !(steps && i.check.workflow) && (!allowed || !i.check.workflow?.some((p) => !allowed.has(p.id))),
         )
-        .map(({ check: c, status, report }) => [
+        .map(({ check: c, status, report, needed }) => [
           c.id,
           c.version,
           c.requirement,
@@ -479,7 +604,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[])
           c.method,
           c.workflow ? "Combined workflow " + c.quote + " · " + c.expected : c.expected,
           status,
-          report?.limitation || report?.observed.slice(0, 200),
+          needed || report?.limitation || report?.observed.slice(0, 200),
         ]),
     );
   if (!items.length) return "";
@@ -488,7 +613,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[])
       JSON.stringify(items),
     planner
       ? "Have the builder address outstanding mandatory checks. Reuse passes, skip blocked attempts unless access changed, and repair regressions within scope before rechecking. Never finish with unresolved mandatory checks."
-      : `For combined workflows, inspect the actual integrated result or exercise the whole sequence and give one concrete observation across all named requirements. Individual passes cannot establish the interaction. Honor their original conditions and exceptions. Never weaken a valid test or invent an outcome. For each check you actually worked on, return one verification entry with its VER ID in id and exact check version in version. For F3 use observations with actual measured facts including a case where the trigger applies. Only use verification for F3 if you could not measure it (for example blocked). Never mark F3 passed yourself. For F1 inspect the actual result, explain your judgment and use visual inspection when applicable. For human checks quote the user's explicit assessment verbatim. For F2 exercise the applicable behavior, permissions, negative cases and exceptions. Record implementation separately from result, method used, artifact (file, screen, command, response or other item examined), observed actual outcome and limitation (empty if none). A bare pass is insufficient. Report blocked if access prevents checking. Use [] when nothing new. Never invent outcomes or turn suggestions into requirements. Combine related checks, reuse still-valid evidence and report regressions. Consider the conditions and exceptions for every feature that depends on a shared check. An exempt case cannot establish general compliance. Avoid repeating a blocked check without a change in access or conditions. Fix failures within existing permissions, then check only meaningful changes. Finish other independent work before reporting a blocker.`,
+      : `Give each check a distinct finding even when sharing one test and artifact. For a combined pass inspect the integrated result or run the entire sequence. Set workflow.start to the initial state, actions to the ordered actions taken, and outcomes to one {requirement: R ID, observed: distinct actual finding} per named requirement. In the main observed field explain how the final result demonstrates their interaction, beyond any single finding. Otherwise use null for workflow when present. Individual passes cannot establish the interaction. Honor their original conditions and exceptions. Never weaken a valid test or invent an outcome. For each check you actually worked on, return one verification entry with its VER ID in id and exact check version in version. For F3 use observations with actual measured facts including a case where the trigger applies. Only use verification for F3 if you could not measure it (for example blocked). Never mark F3 passed yourself. For F1 inspect the actual result, explain your judgment and use visual inspection when applicable. For human checks quote the user's explicit assessment verbatim. For F2 exercise the applicable behavior, permissions, negative cases and exceptions. Record implementation separately from result, method used, artifact (file, screen, command, response or other item examined), observed actual outcome and limitation (empty if none). A bare pass is insufficient. Report blocked if access prevents checking. Use [] when nothing new. Never invent outcomes or turn suggestions into requirements. Combine related checks, reuse still-valid evidence and report regressions. Consider the conditions and exceptions for every feature that depends on a shared check. An exempt case cannot establish general compliance. Avoid repeating a blocked check without a change in access or conditions. Fix failures within existing permissions, then check only meaningful changes. Finish other independent work before reporting a blocker.`,
   ].join("\n");
 }
 
@@ -537,8 +662,10 @@ export function verificationLines(spec: Specification, id?: string) {
           fraction(combined.filter((i) => i.status === "passed").length, combined.length) +
           " passed",
       );
-    for (const { check, status } of combined)
-      lines.push(check.id + " · " + check.quote + " · " + status + " · " + check.expected);
+    for (const { check, status, needed } of combined)
+      lines.push(
+        check.id + " · " + check.quote + " · " + status + " · " + check.expected + (needed ? " · " + needed : ""),
+      );
     for (const i of a.gaps)
       if (i.status === "blocked" || i.status === "failed")
         lines.push(
@@ -569,10 +696,20 @@ export function verificationLines(spec: Specification, id?: string) {
       : [];
   const ids = new Map(related.map((e) => [e.row.id, e.state]));
   for (const i of a.items)
-    if (i.check.workflow?.some((p) => p.id === id))
+    if (i.check.workflow?.some((p) => p.id === id)) {
       lines.push(
         "Combined workflow · " + i.check.id + " · " + i.check.quote + " · " + i.status + " · " + i.check.expected,
       );
+      const w = readWorkflow(i.report?.workflow, i.check.workflow.length);
+      if (w)
+        lines.push(
+          "  Started with · " + w.start,
+          ...w.actions.map((a, n) => "  " + (n + 1) + ". " + a),
+          ...w.outcomes.map((o) => "  " + o.requirement + " · " + o.observed),
+          "  Together · " + i.report!.observed,
+        );
+      if (i.needed) lines.push("  Still needed · " + i.needed);
+    }
   const unresolved = a.gaps.filter((i) => i.check.requirement !== id && ids.has(i.check.requirement));
   if (unresolved.length)
     lines.push("Still needed from linked requirements · " + unresolved.map((i) => i.check.id).join(", "));
@@ -590,7 +727,8 @@ export function verificationLines(spec: Specification, id?: string) {
     if (self && r.items.length && r.items.every((i) => i.status === "pending"))
       lines.push("No evidence recorded yet.");
     if (r.reason) lines.push("Not applicable · " + r.reason);
-    for (const { check: c, status } of r.items) {
+    for (const { check: c, status, needed } of r.items) {
+      if (needed && !c.workflow) lines.push(c.id + " · Still needed · " + needed);
       lines.push(c.id + " v" + c.version + " · " + status + " · " + names[c.method] + " · " + c.expected);
       if (self)
         lines.push(

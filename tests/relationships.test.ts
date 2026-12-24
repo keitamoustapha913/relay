@@ -357,7 +357,7 @@ function verifiedPair() {
       version: 1,
       method: "Read the exported records",
       artifact: "export.csv",
-      observed: "Only the public identifiers remained",
+      observed: n === 1 ? "The CSV contained both requested records" : "Only the public identifiers remained",
       result: "passed",
       implementation: "implemented",
       limitation: "",

@@ -358,6 +358,8 @@ Use `/goal review` or `/goal status` to see why completion is pending or on hold
 
 A full goal review can add combined checks. For example, Relay can ask the builder to create a task, rename it, refresh the page and find the new title. Passing separate checks for editing and searching leaves that whole sequence unverified. A worker in a separate project copy cannot certify a change another worker has yet to publish.
 
+One test can support several checks. Relay keeps the starting state, the actions in order, what happened for each requirement and how the final result connects them. For example, the task changed from Milk to Bread, search returned one Bread row, and the same renamed task was still searchable after a refresh. The same file or test can be reused. Copying one finding across separate required checks leaves them open. Older combined reports without these details stay in the history and need supporting evidence before they count again.
+
 - Use `/goal review` for individual and combined results, earlier passes kept, and failures found and fixed. Use `/goal review R001` to see related checks and changes.
 - A **baseline** is a saved record of the last successful evidence for each check. A **regression** means a previously passing check failed under the same requirement. A changed file alone means the result needs checking again.
 - Relay looks at linked files at work checkpoints, on review or resume, and before completion. It uses reported dependencies and plan assignments to identify affected work. Relay can try one focused recovery for a gap, within the selected permissions. Blocked checks and checks requiring a person wait for input. A restart preserves outstanding work and the retry limit.

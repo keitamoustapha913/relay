@@ -19,7 +19,9 @@ const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal } = await import("../src/goals/goal.ts");
 const { approve, approvedDocument } = await import("../src/goals/autonomous.ts");
 const { observe, checkCompletion } = await import("../src/goals/observations.ts");
-const { assessment, recordVerification, verificationGuide } = await import("../src/goals/verification.ts");
+const { assessment, recordVerification, verificationGuide, withVerification } = await import(
+  "../src/goals/verification.ts"
+);
 const review = { questions: [], findings: [], limitations: [], allowed: "Use it", forbidden: "Break it" };
 function row(text: string, links: Link[] = []) {
   return {
@@ -86,8 +88,22 @@ function todo() {
     [journey],
   );
 }
-const ok = (n: number) =>
-  proof("VER-" + String(n).padStart(4, "0"), "Observed expected saved title in search " + n);
+const workflow = {
+  start: "An empty task list",
+  actions: ["Created Milk", "Renamed Milk to Bread", "Refreshed the page", "Searched for Bread"],
+  outcomes: [
+    { requirement: "R001", observed: "The Milk row changed to Bread" },
+    { requirement: "R002", observed: "Search returned one row named Bread" },
+  ],
+};
+const ok = (n: number) => ({
+  ...proof(
+    "VER-" + String(n).padStart(4, "0"),
+    workflow.outcomes[n - 1]?.observed ??
+      (n === 3 ? "The clock showed 12:45" : "The renamed task remained searchable as Bread after a reload"),
+  ),
+  workflow: n === 4 ? workflow : null,
+});
 test("joint evidence is required, survives restart and cannot come from an isolated step", () => {
   const g = todo();
   g.autonomous = {
@@ -159,7 +175,24 @@ test("a removed configuration reopens linked and combined checks even after rest
   ]);
   writeFileSync("privacy.json", "{}");
   assert.equal(assessment(g.specification!).items.length, 4);
-  recordVerification(g, [1, 2, 3, 4].map(ok));
+  const outcomes = [
+    { requirement: "R001", observed: "The downloaded file contains both contacts" },
+    { requirement: "R002", observed: "Neither address appears in the file" },
+  ];
+  recordVerification(g, [
+    proof("VER-0001", outcomes[0].observed),
+    proof("VER-0002", outcomes[1].observed),
+    proof("VER-0003", "Help printed the supported flags"),
+    {
+      ...proof("VER-0004", "Export retained both names while removing their street addresses"),
+      workflow: {
+        start: "Two contacts with addresses",
+        actions: ["Exported the list and inspected the file"],
+        outcomes,
+      },
+    },
+  ]);
+  assert.equal(assessment(g.specification!).passed, 4);
   capture(g, [{ file: "privacy.json", requirements: ["R002"] }]);
   saveGoal("config", g);
   rmSync("privacy.json");
@@ -269,4 +302,99 @@ test("replaying a checkpoint does not create another baseline, a real edit does"
   recordVerification(restored, [ok(1)]);
   capture(restored);
   assert.equal(spec.regression!.sequence, 2);
+});
+
+test("copying the same finding across separate checks and their workflow cannot finish the goal", () => {
+  const g = todo();
+  recordVerification(
+    g,
+    [1, 2, 4].map((n) => proof("VER-000" + n, "The dashboard displayed the expected information.")),
+  );
+  recordVerification(g, [ok(3)]);
+  assert.equal(assessment(g.specification!).passed, 1);
+  assert.notEqual(finish(g), "done");
+});
+
+test("a single test can cover the whole journey and its parts, including after a restart", () => {
+  const g = todo();
+  recordVerification(g, [4, 2, 1, 3].map(ok));
+  saveGoal("journey", g);
+  const restored = loadGoal("journey")!;
+  assert.equal(finish(restored), "done");
+  for (const id of ["R001", "R002"]) {
+    const lines = reviewRequest(restored, "review " + id)!;
+    assert.match(lines, /Started with · An empty task list/);
+    assert.match(lines, /4\. Searched for Bread/);
+    assert.match(lines, /R001 · The Milk row changed to Bread/);
+    assert.match(lines, /R002 · Search returned one row named Bread/);
+    assert.match(lines, /Together · The renamed task remained searchable/);
+  }
+});
+
+test("incomplete or copied workflow details cannot certify an interaction", () => {
+  const [first, second] = workflow.outcomes;
+  for (const trace of [
+    null,
+    {},
+    { ...workflow, start: "" },
+    { ...workflow, actions: [] },
+    { ...workflow, actions: ["All checks passed"] },
+    { ...workflow, outcomes: [first] },
+    { ...workflow, outcomes: [first, second, second] },
+    { ...workflow, outcomes: [first, { ...second, requirement: "R099" }] },
+    { ...workflow, outcomes: [first, { ...second, requirement: "R001" }] },
+    { ...workflow, outcomes: [first, { ...second, observed: "R002: THE MILK ROW changed to Bread!" }] },
+    { ...workflow, outcomes: [first, { ...second, observed: "Works as expected." }] },
+    { ...workflow, outcomes: [first, { ...second, observed: ok(4).observed }] },
+  ]) {
+    const g = todo();
+    recordVerification(g, [ok(1), ok(2), ok(3), { ...ok(4), workflow: trace }]);
+    assert.equal(assessment(g.specification!).passed, 3, JSON.stringify(trace));
+    assert.equal(assessment(g.specification!).gaps[0].status, "unknown");
+    assert.ok(assessment(g.specification!).gaps[0].needed);
+    recordVerification(g, [ok(4)]);
+    assert.equal(finish(g), "done");
+  }
+});
+
+test("old unstructured workflow passes need evidence and keep their original history", () => {
+  const g = todo();
+  recordVerification(g, [1, 2, 3, 4].map(ok));
+  const check = assessment(g.specification!).items.find((i) => i.check.workflow)!.check;
+  delete check.reports[0].workflow;
+  g.note = { current: "Tasks", verified: "", next: "", decisions: "", remaining: "" };
+  saveGoal("legacy", g);
+  const restored = loadGoal("legacy")!;
+  assert.equal(assessment(restored.specification!).passed, 3);
+  assert.match(verificationGuide(restored), /Show the starting state/);
+  assert.match(reviewRequest(restored, "review R002")!, /Still needed · Show the starting state/);
+  assert.equal(finish(restored), "continue");
+  recordVerification(restored, [ok(4)]);
+  assert.equal(finish(restored), "done");
+  assert.equal(assessment(restored.specification!).items.find((i) => i.check.workflow)!.check.reports.length, 2);
+});
+
+test("duplicate findings across turns are flagged until corrected, without masking failures", () => {
+  const g = todo();
+  recordVerification(g, [ok(1), ok(3), ok(4)]);
+  recordVerification(g, [{ ...ok(2), observed: "R002: THE MILK row changed to Bread!" }]);
+  assert.equal(assessment(g.specification!).passed, 2);
+  assert.match(verificationGuide(g), /separately from VER-0001/);
+  recordVerification(g, [ok(2)]);
+  assert.equal(finish(g), "done");
+  recordVerification(g, [{ ...ok(4), workflow: null, result: "failed", observed: "The old title appeared" }]);
+  assert.equal(assessment(g.specification!).failed, 1);
+});
+
+test("only goals with combined checks request workflow details from the builder", () => {
+  function schema(g: Goal) {
+    return JSON.stringify(withVerification(g, { required: [], properties: {} }));
+  }
+  assert.doesNotMatch(schema(start([row("Print help.")])), /"workflow"/);
+  const fields = JSON.parse(schema(todo())).properties.verification.items;
+  assert.ok(fields.required.includes("workflow"));
+  const [empty, trace] = fields.properties.workflow.anyOf;
+  assert.equal(empty.type, "null");
+  assert.deepEqual(trace.required, ["start", "actions", "outcomes"]);
+  assert.deepEqual(trace.properties.outcomes.items.required, ["requirement", "observed"]);
 });

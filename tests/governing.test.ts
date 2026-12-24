@@ -313,7 +313,8 @@ function reportAll(g: Goal) {
       artifact: "Export preview",
       implementation: "implemented",
       result: "passed",
-      observed: "The columns contained names only",
+      observed:
+        check.requirement === "R001" ? "Both contacts appeared in the export" : "The columns contained names only",
       limitation: "",
     })),
   );
