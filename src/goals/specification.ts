@@ -1,3 +1,4 @@
+import { scopeLines } from "./scope.ts";
 import { relationshipLines, handoffLinks, type Graph } from "./relationships.ts";
 import { summary, partLines } from "./formalization.ts";
 import { checks, ruleText, type Observation } from "./observations.ts";
@@ -138,6 +139,7 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   const row = goal.specification.requirements?.find((r) => r.id === id);
   return [
     record,
+    ...scopeLines(goal.specification.requirements ?? [], true, id),
     ...relationshipLines(goal.specification, id),
     row?.meaning ? stateLabel(row.meaning) : "",
     ...policyLines(goal.specification, true, id),
@@ -388,7 +390,13 @@ export function requirementList(goal: Goal, details = false) {
       lines.push("  “" + r.quote + "”");
     }
   }
-  if (spec.requirements?.some((r) => r.meaning?.groups)) lines.push(...combinedText(spec.requirements, details));
+  // Scoped plans already list each link and the rule IDs for each step.
+  if (
+    spec.requirements?.some((r) => r.meaning?.groups) &&
+    (details || !spec.requirements.some((r) => r.meaning?.scope))
+  )
+    lines.push(...combinedText(spec.requirements, details));
+  lines.push(...scopeLines(spec.requirements ?? [], details));
   lines.push(...relationshipLines(spec), ...handoffLinks(spec));
   lines.push(...refs.lines);
   if (spec.review?.audit) lines.push(...(details ? spec.review.audit : spec.review.audit.slice(0, 1)));

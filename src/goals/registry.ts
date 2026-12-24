@@ -1,3 +1,4 @@
+import { scopeText } from "./scope.ts";
 import { partLines, executable } from "./formalization.ts";
 import { describeExpression } from "./logic.ts";
 import { randomUUID } from "node:crypto";
@@ -104,6 +105,7 @@ export function identityGuide(spec: Specification) {
       source,
       quote,
       categories: m?.categories?.length ? m.categories : undefined,
+      scope: m?.scope,
       governs: m?.governs?.length ? m.governs : undefined,
     };
   });
@@ -119,6 +121,7 @@ function signature(v: Version) {
     v.authority,
     m?.state,
     m?.logic,
+    m?.scope,
     m?.categories ?? [],
     m?.governs ?? [],
     m?.condition,
@@ -307,6 +310,15 @@ export function history(spec: Specification, id: string) {
     ...e.versions.flatMap((item) => [
       "Revision " + item.revision + " · " + item.requirement.text + " [" + item.requirement.source + "]",
       "  “" + item.requirement.quote + "” · " + item.reason,
+      ...(scopeText(item.requirement.meaning)
+        ? ["  Scope S-" + id + " v" + item.revision + " · " + scopeText(item.requirement.meaning)]
+        : []),
+      ...(item.requirement.meaning?.scope?.feature
+        ? ["  Feature categories · " + (item.requirement.meaning.categories?.join(", ") || "Unclassified")]
+        : []),
+      ...(item.requirement.meaning?.scope?.definitions ?? []).map(
+        (d) => "  " + d.child + (d.relation === "subset" ? " belongs to " : " means the same as ") + d.parent,
+      ),
       ...(item.requirement.meaning ? partLines(item.requirement.meaning, true) : []),
       ...(item.requirement.meaning?.formalization?.notes ?? []).map((n) => "  Note · " + n),
       ...(item.requirement.meaning?.logic

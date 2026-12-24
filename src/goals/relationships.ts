@@ -93,7 +93,7 @@ export function names(values: unknown): string[] {
     throw new Error("Invalid requirement categories.");
   return [...new Set(values.map((v) => v.trim().toLowerCase()))].sort();
 }
-export function prepare(rows: Requirement[]) {
+export function prepare(rows: Requirement[], legacy = true) {
   const members = new Map<string, number[]>();
   // An explicit restriction in the opposite direction already covers this
   // feature. Do not add a broader category path around its condition.
@@ -125,6 +125,7 @@ export function prepare(rows: Requirement[]) {
       return { ...l };
     });
   });
+  if (!legacy) return;
   rows.forEach((r, i) => {
     const m = r.meaning!;
     if (!m.governs?.length) return;

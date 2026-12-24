@@ -38,7 +38,13 @@ export function observationGuide(goal: Goal, planner = false) {
   const spec = goal.specification;
   if (!spec || !rules(spec).length) return "";
   const prior = results(spec).flatMap(({ row, cases }) =>
-    cases.map(({ sample, tree }) => [row.id, sample, label(tree.value), tree.missing, tree.unnecessary]),
+    cases.map(({ sample, tree, applies }) => [
+      row.id,
+      sample,
+      applies === false ? "Outside scope" : applies === "unknown" ? "Scope unknown" : label(tree.value),
+      applies === "unknown" ? tree.children[0].missing : tree.missing,
+      applies === "unknown" ? [] : tree.unnecessary,
+    ]),
   );
   return [
     planner
@@ -107,11 +113,19 @@ function results(spec: Specification) {
   return rules(spec).map((row) => {
     const cases = (spec.observations ?? [])
       .filter((o) => !o.stale && o.id === row.id && o.revision === row.revision)
-      .map((o) => ({ ...o, tree: evaluate(row.meaning!.logic!, parseFacts(o.facts)) }));
+      .map((o) => {
+        const expression = row.meaning!.logic!;
+        const tree = evaluate(expression, parseFacts(o.facts));
+        const applies: Truth =
+          row.meaning?.scope && expression[0] === "implies" ? (tree.children[0]?.value ?? "unknown") : true;
+        return { ...o, tree, applies };
+      });
+    // A true implication alone cannot prove that a relevant case was checked.
+    const values: Truth[] = cases.flatMap((c) =>
+      c.applies === false ? [] : [c.applies === "unknown" ? ("unknown" as const) : c.tree.value],
+    );
     const gap = spec.observationGaps?.includes(row.id + "@" + row.revision);
-    const value: Truth = cases.length
-      ? combine("all_of", gap ? [...cases.map((c) => c.tree.value), "unknown"] : cases.map((c) => c.tree.value))
-      : "unknown";
+    const value: Truth = values.length ? combine("all_of", gap ? [...values, "unknown"] : values) : "unknown";
     return { row, cases, value, gap };
   });
 }
@@ -153,6 +167,19 @@ export function checks(spec: Specification, id?: string, details = false) {
     if (!cases.length) lines.push("No observations yet.");
     for (const c of cases.length ? cases : [{ sample: "", evidence: "", tree: evaluate(row.meaning!.logic!) }]) {
       if (c.sample) lines.push(c.sample + " · " + c.evidence);
+      if (row.meaning?.scope && row.meaning.logic?.[0] === "implies") {
+        const trigger = c.tree.children[0];
+        lines.push(
+          "  Applies to this case · " +
+            (trigger?.value === true ? "Yes" : trigger?.value === false ? "No" : "Unknown") +
+            " · " +
+            describeExpression(row.meaning.logic[1]),
+        );
+        if (trigger?.value !== true) {
+          if (trigger?.missing.length) lines.push("  Needed to decide · " + trigger.missing.join(", "));
+          continue;
+        }
+      }
       const tree: string[] = [];
       display(c.tree, "  ", tree);
       lines.push(...tree);

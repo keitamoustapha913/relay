@@ -1,3 +1,4 @@
+import { scopeGuide, readScope, assignScopes } from "./scope.ts";
 import { relationshipGuide, prepare, connect, names } from "./relationships.ts";
 import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
 import { parseLogic, logicGuide, type Expression } from "./logic.ts";
@@ -47,6 +48,7 @@ ${identityGuide(goal.specification!)}
 ${counterexampleGuide}
 ${rulesGuide}
 ${relationshipGuide}
+${scopeGuide}
 ${logicGuide}
 ${formalizationGuide}
 ${passageGuide(indexes(goal))}
@@ -119,6 +121,7 @@ export function applyReview(
       condition: r.condition,
       exception: r.exception,
       links: r.links,
+      scope: readScope(r.scope, r.quote),
       categories: names(r.categories),
       governs: names(r.governs),
       ...(r.groups ? { groups } : {}),
@@ -130,7 +133,8 @@ export function applyReview(
   if (next.unmatched)
     throw new Error("Some reviewed wording did not match its source. Use /goal resume to retry.");
   next.requirements!.forEach((row, i) => (row.meaning = meanings[i]));
-  prepare(next.requirements!);
+  const scoped = meanings.some((m) => m.scope);
+  prepare(next.requirements!, !scoped);
   const questions = [...review.questions];
   const drafts = reading ?? (draft === undefined ? undefined : { first: candidates(draft), second: [] });
   if (drafts) {
@@ -147,6 +151,7 @@ export function applyReview(
   }
   next.review = { ...review, questions, limitations, recheck: [...(review.recheck ?? [])] };
   next.requirements!.forEach((row, i) => classify(row, requirements[i].parts, next.review!));
+  if (scoped) assignScopes(next.requirements!, next.review);
   if (drafts) checkPreservation(next.requirements!, next.review, drafts);
   checkPolicy(next.requirements!, next.review);
   if (!next.review.questions.length && meanings.some((m) => m.kind === "undecided"))

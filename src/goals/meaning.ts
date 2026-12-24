@@ -1,3 +1,4 @@
+import type { Scope } from "./scope.ts";
 import { relations, bases, applicability, labels as relationNames, type Link } from "./relationships.ts";
 import { levels, methods, type Formalization } from "./formalization.ts";
 import type { Expression } from "./logic.ts";
@@ -35,6 +36,7 @@ export type Meaning = {
   condition: string;
   exception: string;
   links: Link[];
+  scope?: Scope;
   categories?: string[];
   governs?: string[];
   groups?: Group[];
@@ -99,6 +101,18 @@ export const reviewFields = {
       state: { type: "string", enum: states },
       condition: string,
       exception: string,
+      scope: object({
+        feature: { type: "boolean" },
+        allOf: list(string),
+        definitions: list(
+          object({
+            child: string,
+            parent: string,
+            relation: { type: "string", enum: ["subset", "equivalent"] },
+            evidence: string,
+          }),
+        ),
+      }),
       categories: list(string),
       governs: list(string),
       links: list(
@@ -188,7 +202,7 @@ export function describeMeaning(m: Meaning, rows?: { id: string }[]) {
     "  " + m.kind,
     m.condition && "when " + m.condition,
     m.exception && "except " + m.exception,
-    !!m.governs?.length && "Governs all " + m.governs.join(", "),
+    !m.scope && !!m.governs?.length && "Governs all " + m.governs.join(", "),
     !!m.categories?.length && "Member of " + m.categories.join(", "),
     ...m.links.map(
       (l) =>

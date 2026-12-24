@@ -267,7 +267,22 @@ Use `/goal review R001` to see which rules affect R001 and why. For example, an 
 - Changes travel back through affected connections. Relay flags earlier observations for those requirements and keeps unrelated checks. Old approved plans keep their saved format.
 - An unresolved conflict needs a decision. A replacement link alone cannot retire a requirement. Unknown conditions remain open and are never permission to bypass a restriction.
 
-These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.
+These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.
+
+### Where a rule applies
+
+In a goal with scope rules, `/goal review` reports how many features Relay classified and counts decisions for each rule and feature. Use `/goal review R002` for the reasons, original wording and revisions. Scope S-R002 belongs to requirement R002 and follows its permanent ID. The review counts features described in the goal. It cannot find an undocumented feature by scanning your application.
+
+For example, a billing page can inherit the rules for administrative pages and all pages. A public help page may have an explicit exemption from authentication while still needing dark mode. Relay follows reviewed parent categories and equivalent names. If a rule requires several conditions together, such as an administrator exporting personal data in production, a match on just one is insufficient.
+
+- **Always** means the rule covers the feature without another condition.
+- **Conditional** means a trigger or exception affects when the rule applies.
+- **Excluded** records a reason for leaving the rule out of this case.
+- **Unknown** means membership or an exemption still needs investigation. Missing labels cannot establish an exemption.
+
+When a precise rule starts with an if-condition, Relay uses the reported facts to show whether the condition held for each sample. A sample outside the rule cannot confirm the covered behavior. Missing facts leave applicability unknown. Rules expressed only in words still require review.
+
+New reviews of the same goal check added features against the current scope. Changes can invalidate earlier checks on affected work. Relay includes rule references in mapped plan steps and preserves them after resuming or compacting. A separate new goal starts with its own specification.
 
 This uses the existing model review. Local checks catch common mismatches in numbers, units, English comparisons and simple alternatives. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
 
