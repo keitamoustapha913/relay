@@ -2,7 +2,7 @@ import { reconcileChecks } from "./verification.ts";
 import { recordChanges } from "./changes.ts";
 import { investigate, conflictGuide, disputeLines } from "./conflicts.ts";
 import { scopeGuide, readScope, assignScopes } from "./scope.ts";
-import { relationshipGuide, prepare, connect, names } from "./relationships.ts";
+import { checkRelationships, relationshipGuide, prepare, connect, names } from "./relationships.ts";
 import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
 import { parseLogic, logicGuide, type Expression } from "./logic.ts";
 import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
@@ -70,6 +70,7 @@ export function applyReview(
   draft?: unknown,
 ) {
   const spec = goal.specification!;
+  checkRelationships(spec);
   if (
     !Array.isArray(requirements) ||
     !nonempty(review?.allowed) ||
@@ -164,6 +165,7 @@ export function applyReview(
     next.review.questions.push("Which of the conflicting or undecided requirements should apply?");
   register(spec, next, revisions(goal));
   connect(spec, next);
+  checkRelationships(next);
   recordChoices(next, spec.registry);
   investigate(next);
   recordChanges(spec,next,revisions(goal));

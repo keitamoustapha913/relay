@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Requirement, Specification } from "./specification.ts";
 import type { Schedule } from "../adaptive/schedule.ts";
 
@@ -159,6 +160,7 @@ export function prepare(rows: Requirement[], legacy = true) {
 }
 
 type Version = {
+  review?: { at: string; state: "Supported" | "Inferred" | "Unresolved" | "Excluded" | "Retired"; reason: string };
   revision: number;
   fromVersion: number;
   toVersion: number;
@@ -170,7 +172,7 @@ type Version = {
   active: boolean;
 };
 type Edge = { id: string; from: string; to: string; type: Relation | "relates"; versions: Version[] };
-export type Graph = { edges: Edge[]; affected: string[] };
+export type Graph = { edges: Edge[]; affected: string[]; digest?: string };
 const latest = (e: Edge) => e.versions.at(-1)!;
 const active = (e: Edge) => latest(e).active;
 const key = (from: string, type: string, to: string) => [from, type, to].join("|");
@@ -211,6 +213,174 @@ export function cycle(edges: Edge[]) {
   return [...counts.keys()].filter((id) => counts.get(id));
 }
 
+function declaration(rows: Requirement[], r: Requirement, l: Link) {
+  const target = rows[l.target - 1];
+  const { type, flip } = canonical(l);
+  const reverse = flip || (["equivalent_to", "conflicts_with"].includes(type) && r.id > target.id);
+  const [a, b] = reverse ? [target, r] : [r, target];
+  const k = key(a.id, type, b.id);
+  const scope = l.scope?.trim() ?? "",
+    applies = l.applies ?? (scope ? "conditional" : "always");
+  const unique = JSON.stringify([k, scope]);
+  const evidence = l.evidence ?? r.quote;
+  const source = (r.quote.includes(evidence) ? r : target).source;
+  return { a, b, type, k, scope, applies, unique, evidence, source };
+}
+function verdict(v: Version, previous?: Version) {
+  const state = !v.active
+    ? "Retired"
+    : v.applies === "unknown"
+      ? "Unresolved"
+      : v.applies === "excluded"
+        ? "Excluded"
+        : v.basis === "explicit"
+          ? "Supported"
+          : "Inferred";
+  const reasons: string[] = [];
+  if (!v.active) reasons.push("Removed from the current review");
+  else if (!previous) reasons.push("First recorded");
+  else {
+    if (!previous.active) reasons.push("Reactivated");
+    if (previous.fromVersion !== v.fromVersion || previous.toVersion !== v.toVersion)
+      reasons.push("Requirement revision changed");
+    if (previous.scope !== v.scope || previous.applies !== v.applies) reasons.push("Applicability changed");
+    if (previous.source !== v.source || previous.evidence !== v.evidence) reasons.push("Evidence changed");
+    if (previous.basis !== v.basis) reasons.push("Basis changed");
+  }
+  return { state, reason: reasons.join(", ") } as const;
+}
+function digest(edges: Edge[]) {
+  return createHash("sha256").update(JSON.stringify(edges)).digest("hex");
+}
+// Validate the stored graph against the independently saved requirement list.
+// Never resolve an old version by its current position or silently repair a
+// missing endpoint by substituting the latest version.
+export function relationshipIssue(spec?: Specification): string | undefined {
+  const rows = spec?.requirements;
+  if (!spec) return;
+  if (!rows || rows.some((r) => !r.revision)) {
+    // Unreconciled draft positions have no permanent IDs yet.
+    if (spec.graph?.digest && spec.graph.digest !== digest(spec.graph.edges))
+      return "The saved relationship history has changed.";
+    if (spec.graph?.edges?.length && spec.review && !spec.review.recheck?.length)
+      return "This plan is not ready. A saved relationship needs its requirement revision.";
+    return;
+  }
+  const graph = spec.graph;
+  if (!graph)
+    return rows.some((r) => r.meaning?.links?.length) ? "The reviewed relationships are missing." : undefined;
+  if (!Array.isArray(graph.edges) || !Array.isArray(graph.affected)) return "Invalid relationship list.";
+  if (graph.edges.length && !Array.isArray(spec.registry?.entries))
+    return "The requirement history for these relationships is missing.";
+  const current = new Map(rows.map((r) => [r.id, r]));
+  const history = new Map(spec.registry?.entries.map((e) => [e.id, e]));
+  if (current.size !== rows.length || history.size !== (spec.registry?.entries.length ?? 0))
+    return "Duplicate requirement IDs in the relationship list.";
+  const expected = new Map<string, ReturnType<typeof declaration> & { basis: Basis }>();
+  for (const r of rows) {
+    if (!Array.isArray(r.meaning?.links)) return "Missing relationship list for " + r.id;
+    for (const link of r.meaning.links) {
+      if (
+        !Number.isInteger(link?.target) ||
+        !rows[link.target - 1] ||
+        rows[link.target - 1] === r ||
+        typeof link.relation !== "string" ||
+        (link.scope !== undefined && typeof link.scope !== "string") ||
+        (link.evidence !== undefined && typeof link.evidence !== "string")
+      )
+        return "Invalid relationship on " + r.id;
+      const d = declaration(rows, r, link);
+      // Duplicate declarations are coalesced by connect. Contradictions
+      // are sent back for source review before a plan can be approved.
+      const token = JSON.stringify([d.unique, d.applies]);
+      if (!expected.has(token)) expected.set(token, { ...d, basis: link.basis ?? "inferred" });
+    }
+  }
+  const ids = new Set<string>();
+  for (const edge of graph.edges) {
+    if (!edge || typeof edge.id !== "string" || !/^REL-\d+$/.test(edge.id) || ids.has(edge.id))
+      return "Missing or duplicate relationship ID " + edge?.id;
+    ids.add(edge.id);
+    const name = "Relationship " + edge.id + " · ";
+    if (
+      edge.from === edge.to ||
+      (!relations.includes(edge.type as Relation) && edge.type !== "relates") ||
+      !Array.isArray(edge.versions) ||
+      !edge.versions.length
+    )
+      return name + "invalid endpoints, type or history.";
+    for (const [i, v] of edge.versions.entries()) {
+      if (
+        !v ||
+        v.revision !== i + 1 ||
+        typeof v.active !== "boolean" ||
+        !applicability.includes(v.applies) ||
+        !bases.includes(v.basis) ||
+        typeof v.scope !== "string" ||
+        typeof v.evidence !== "string" ||
+        typeof v.source !== "string"
+      )
+        return name + "invalid revision " + (i + 1);
+      const live = v.active && i === edge.versions.length - 1;
+      const ends: Requirement[] = [];
+      for (const [id, n] of [
+        [edge.from, v.fromVersion],
+        [edge.to, v.toVersion],
+      ] as const) {
+        const entry = history.get(id),
+          row = current.get(id);
+        const version = entry?.versions?.[n - 1];
+        if (
+          !Number.isSafeInteger(n) ||
+          n < 1 ||
+          (spec.registry ? version?.revision !== n || version?.requirement?.id !== id : row?.revision !== n) ||
+          (live && (row?.revision !== n || entry?.closed || (entry && entry.versions.at(-1)?.revision !== n)))
+        )
+          return name + "check " + id + " revision " + n + ". This version is missing or outdated.";
+        ends.push(live ? row! : (version?.requirement ?? row!));
+      }
+      if (v.review) {
+        const expectedReview = verdict(v, edge.versions[i - 1]);
+        if (
+          v.review.state !== expectedReview.state ||
+          v.review.reason !== expectedReview.reason ||
+          !Number.isFinite(Date.parse(v.review.at))
+        )
+          return name + "invalid review record at revision " + v.revision;
+      }
+      if (!v.active) {
+        const prior = edge.versions[i - 1];
+        if (!prior?.active || prior.fromVersion !== v.fromVersion || prior.toVersion !== v.toVersion)
+          return name + "invalid retirement.";
+      }
+      // Older registry snapshots can retain the original wording after an
+      // editorial change. Current quotes always use the reviewed rows.
+      if (
+        (live || !graph.digest) &&
+        !ends.some(
+          (r) =>
+            r.source === v.source && r.quote.includes(v.evidence) && (v.evidence.trim() || r.match !== "exact"),
+        )
+      )
+        return name + "the supporting quote does not match the recorded source.";
+      if (!live) continue;
+      const unique = JSON.stringify([key(edge.from, edge.type, edge.to), v.scope]);
+      const token = JSON.stringify([unique, v.applies]);
+      const d = expected.get(token);
+      if (!d || d.basis !== v.basis || v.source !== d.source || v.evidence !== d.evidence)
+        return name + "the scope, evidence or direction differs from the reviewed requirements.";
+      expected.delete(token);
+    }
+  }
+  if (expected.size) return "A reviewed relationship is missing for " + expected.values().next().value!.a.id;
+  if (graph.digest !== undefined && graph.digest !== digest(graph.edges))
+    return "The saved relationship history has changed.";
+}
+export function checkRelationships(spec?: Specification) {
+  const issue = relationshipIssue(spec);
+  if (issue) throw new Error(issue + " Restore the reviewed goal record before continuing.");
+}
+
 export function connect(previous: Specification, next: Specification) {
   const rows = next.requirements!,
     review = next.review!;
@@ -224,29 +394,26 @@ export function connect(previous: Specification, next: Specification) {
     if (!index.has(k)) index.set(k, []);
     index.get(k)!.push(i);
   });
+  // Reserve exact scope matches first. A changed scope at the start of
+  // a reordered list must never steal a surviving relationship's ID.
+  const scopes = new Set<string>();
+  for (const r of rows) for (const l of r.meaning!.links) scopes.add(declaration(rows, r, l).unique);
   const changed = new Set<string>();
   const recorded = new Map<string, Scope>();
   for (const r of rows)
     for (const l of r.meaning!.links) {
-      const target = rows[l.target - 1];
-      const { type, flip } = canonical(l);
-      const reverse = flip || (["equivalent_to", "conflicts_with"].includes(type) && r.id > target.id);
-      const [a, b] = reverse ? [target, r] : [r, target];
-      const k = key(a.id, type, b.id);
-      const scope = l.scope?.trim() ?? "",
-        applies = l.applies ?? (scope ? "conditional" : "always");
-      const unique = JSON.stringify([k, scope]);
+      const { a, b, type, k, scope, applies, unique, evidence, source } = declaration(rows, r, l);
       const existing = recorded.get(unique);
       if (existing === applies) continue;
       if (existing)
         review.recheck!.push("Verify conflicting applicability for " + a.id + " and " + b.id + " · " + scope);
       recorded.set(unique, applies);
-      const evidence = l.evidence ?? r.quote;
-      const source = (r.quote.includes(evidence) ? r : target).source;
+
       const candidates = index.get(k) ?? [];
       const pos =
+        candidates.find((i) => !seen.has(i) && active(prior[i]) && latest(prior[i]).scope === scope) ??
         candidates.find((i) => !seen.has(i) && latest(prior[i]).scope === scope) ??
-        candidates.find((i) => !seen.has(i)) ??
+        candidates.find((i) => !seen.has(i) && !scopes.has(JSON.stringify([k, latest(prior[i]).scope]))) ??
         edges.length;
       const old = prior[pos],
         before = old && latest(old);
@@ -262,8 +429,19 @@ export function connect(previous: Specification, next: Specification) {
         active: true,
       };
       seen.add(pos);
-      if (JSON.stringify(v) !== JSON.stringify(before)) {
+      const same =
+        before &&
+        before.active &&
+        before.fromVersion === v.fromVersion &&
+        before.toVersion === v.toVersion &&
+        before.scope === v.scope &&
+        before.applies === v.applies &&
+        before.basis === v.basis &&
+        before.source === v.source &&
+        before.evidence === v.evidence;
+      if (!same) {
         if (old) v.revision++;
+        v.review = { ...verdict(v, before), at: new Date().toISOString() };
         edges[pos] = {
           id: old?.id ?? "REL-" + String(pos + 1).padStart(4, "0"),
           from: a.id,
@@ -273,7 +451,12 @@ export function connect(previous: Specification, next: Specification) {
         };
         if (
           previous.graph &&
-          (!before?.active || before.scope !== scope || before.applies !== applies || before.basis !== v.basis)
+          (!before?.active ||
+            before.scope !== scope ||
+            before.applies !== applies ||
+            before.basis !== v.basis ||
+            before.evidence !== v.evidence ||
+            before.source !== v.source)
         )
           changed.add(direction(type) === -1 ? b.id : a.id);
       }
@@ -296,7 +479,9 @@ export function connect(previous: Specification, next: Specification) {
   prior.forEach((e, i) => {
     if (!seen.has(i) && active(e)) {
       const v = latest(e);
-      edges[i] = { ...e, versions: [...e.versions, { ...v, active: false, revision: v.revision + 1 }] };
+      const retired = { ...v, active: false, revision: v.revision + 1 };
+      retired.review = { ...verdict(retired, v), at: new Date().toISOString() };
+      edges[i] = { ...e, versions: [...e.versions, retired] };
       changed.add(direction(e.type) === -1 ? e.to : e.from);
     }
   });
@@ -314,7 +499,7 @@ export function connect(previous: Specification, next: Specification) {
   const affected = rows.filter((r) => impact.has(r.id)).map((r) => r.id);
   if (affected.length && next.observations)
     next.observations = next.observations.map((o) => (impact.has(o.id) ? { ...o, stale: true } : o));
-  next.graph = { edges, affected };
+  next.graph = { edges, affected, digest: digest(edges) };
 }
 
 export function propagate(graphs: (Graph | undefined)[], roots: Iterable<string>, certainOnly = false) {
@@ -437,6 +622,9 @@ export function relationshipLines(spec: Specification, id?: string) {
           v.scope,
           v.basis,
           "[" + v.source + "] “" + v.evidence + "”",
+          v.review
+            ? v.review.state + " · " + v.review.reason + " · " + v.review.at
+            : "Earlier record without a review date",
         ]
           .filter(Boolean)
           .join(" · "),

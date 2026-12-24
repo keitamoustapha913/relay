@@ -390,6 +390,10 @@ test("an earlier approval with an unresolved rule keeps only independent mapped 
   const v = g.specification!.graph!.edges[0].versions.at(-1)!;
   v.applies = "unknown";
   v.scope = "Does privacy cover this export?";
+  // Simulate a coherent older record. Changing just the graph is corruption.
+  delete g.specification!.graph!.digest;
+  delete v.review;
+  Object.assign(g.specification!.requirements![0].meaning!.links[0], { applies: v.applies, scope: v.scope });
   guardResume(g);
   assert.deepEqual(g.autonomous!.execution!.hold!.allowed, [2, 3]);
   guardResume(g);

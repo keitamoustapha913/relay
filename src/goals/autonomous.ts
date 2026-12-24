@@ -6,7 +6,7 @@ import { independentReading, type Reader } from "./independent.ts";
 import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,reviewFields,type Review} from "./meaning.ts";
 import { briefing } from "./governing.ts";
-import { mapSteps } from "./relationships.ts";
+import { checkRelationships, mapSteps } from "./relationships.ts";
 import { originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
 import { canCopy } from "../adaptive/files.ts";
@@ -225,6 +225,7 @@ export function documentText(goal: Goal, focused?:string) {
 }
 
 export function approve(goal: Goal) {
+  checkRelationships(goal.specification);
   const draft = goal.autonomous!;
   if ((goal.specification && mandatoryIssues(goal.specification).length) || reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -247,6 +248,7 @@ export function sealRevision(goal:Goal, original:string){
   state.amendment={original:state.amendment?.original??digest(original),current:digest(documentText(goal))};
 }
 export function approvedDocument(goal: Goal) {
+  checkRelationships(goal.specification);
   const state = goal.autonomous!;
   if (!state.approved || !state.evidence) throw new Error("The plan still needs approval.");
   const document = readFileSync(state.approved, "utf8");

@@ -143,7 +143,8 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   const match = /^review(?:\s+(R\d+|(?:P|[FV]\d+)(?::[A-Z]\d+)?))?$/i.exec(command);
   if (!match) return;
   if (!goal?.specification) return "No saved requirements for this goal.";
-  inspectSaved(goal);
+  const integrity=inspectSaved(goal);
+  if(integrity)return "Completion on hold · "+integrity+" Restore the reviewed goal record before continuing.";
   const id = match[1]?.toUpperCase();
   if (!id) return requirementList(goal, true);
   if (!id.startsWith("R")) return showStructure(goal, id);

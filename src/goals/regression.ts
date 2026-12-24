@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { safeFile } from "../adaptive/schedule.ts";
 import type { Goal } from "./goal.ts";
 import type { Specification } from "./specification.ts";
-import { propagate } from "./relationships.ts";
+import { propagate, relationshipIssue } from "./relationships.ts";
 import { assessment, reconcileChecks } from "./verification.ts";
 
 type FileState = { stamp: string; digest: string };
@@ -229,9 +229,8 @@ export function consistency(spec: Specification) {
     if (!e.closed && rows.get(e.id)?.revision !== e.versions.at(-1)?.revision)
       return "Review the current version of " + e.id;
   }
-  for (const edge of spec.graph?.edges ?? [])
-    if (edge.versions.at(-1)?.active && (!rows.has(edge.from) || !rows.has(edge.to)))
-      return "Missing linked requirement";
+  const integrity = relationshipIssue(spec);
+  if (integrity) return integrity;
   if (spec.review?.workflows) {
     const rebuilt = { ...spec, verification: undefined } as Specification;
     reconcileChecks(rebuilt);

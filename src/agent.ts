@@ -468,8 +468,8 @@ relay --version        Show the installed version`);
   async function runGoal(goal: Goal, guidance = "") {
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
-    ensureChecks(goal.specification);
     guardResume(goal);
+    ensureChecks(goal.specification);
     if (!goal.reportRun) startGoal(goal);
     conversation.goal = goal;
     const ordinary = Boolean(goal.pair && !goal.autonomous);

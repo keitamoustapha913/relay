@@ -1,3 +1,4 @@
+import { relationshipIssue } from "./relationships.ts";
 import { inspect, capture } from "./regression.ts";
 import { ensureChecks, saveStates, verificationScope } from "./verification.ts";
 import { completion } from "./completion.ts";
@@ -226,6 +227,15 @@ export function checkCompletion(goal: Goal) {
   }
   if (!goal.specification) return;
   const spec = goal.specification;
+  const integrity = relationshipIssue(spec);
+  if (integrity) {
+    goal.status = "blocked";
+    if (goal.note) {
+      goal.note.remaining = integrity;
+      goal.note.next = "Restore the reviewed goal record before continuing.";
+    }
+    return;
+  }
   ensureChecks(spec);
   inspect(goal);
   capture(goal);

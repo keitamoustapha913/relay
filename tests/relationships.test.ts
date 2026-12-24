@@ -339,3 +339,174 @@ test("category matches never widen conditional restrictions supplied on the feat
     assert.equal(c.included[0].edge.versions[0].applies, "conditional");
   }
 });
+
+const { checkCompletion } = await import("../src/goals/observations.ts");
+const { recordVerification } = await import("../src/goals/verification.ts");
+const { inspectSaved } = await import("../src/goals/completion.ts");
+function verifiedPair() {
+  const rows = [
+    row(feature, [{ target: 2, relation: "constrained_by", basis: "explicit", evidence: privacy }]),
+    row(privacy),
+  ];
+  const g = goal(rows);
+  applyReview(g, rows, review);
+  recordVerification(
+    g,
+    [1, 2].map((n) => ({
+      id: "VER-000" + n,
+      version: 1,
+      method: "Read the exported records",
+      artifact: "export.csv",
+      observed: "Only the public identifiers remained",
+      result: "passed",
+      implementation: "implemented",
+      limitation: "",
+    })),
+  );
+  g.status = "done";
+  checkCompletion(g);
+  assert.equal(g.status, "done");
+  return g;
+}
+test("a missing endpoint revision blocks completion, approval and reuse after restart", () => {
+  const g = verifiedPair();
+  g.specification!.graph!.edges[0].versions[0].toVersion = 99;
+  checkCompletion(g);
+  assert.equal(g.status, "blocked");
+  g.autonomous = { revisions: [], plan: { understanding: feature, steps: ["Export"], needs: [] } };
+  assert.throws(() => approve(g), /REL-0001/);
+  g.status = "done";
+  saveGoal("invalid", g);
+  const restored = loadGoal("invalid")!;
+  inspectSaved(restored);
+  assert.equal(restored.status, "blocked");
+  assert.match(reviewRequest(restored, "review R001")!, /REL-0001.*R002.*99/);
+});
+test("duplicate IDs, altered evidence, missing links and accidental history edits cannot certify work", () => {
+  for (const fault of [
+    "duplicate",
+    "quote",
+    "scope",
+    "missing",
+    "revision",
+    "empty",
+    "source",
+    "target",
+    "type",
+    "retired",
+  ]) {
+    const g = verifiedPair(),
+      graph = g.specification!.graph!,
+      edge = graph.edges[0],
+      v = edge.versions[0];
+    switch (fault) {
+      case "duplicate":
+        graph.edges.push(structuredClone(edge));
+        break;
+      case "quote":
+        v.evidence = "Unsupported quote";
+        break;
+      case "scope":
+        v.scope = "Only on weekends";
+        break;
+      case "missing":
+        graph.edges = [];
+        break;
+      case "revision":
+        v.revision = 7;
+        break;
+      case "empty":
+        edge.versions = [];
+        break;
+      case "source":
+        v.source = "V88";
+        break;
+      case "target":
+        edge.to = edge.from;
+        break;
+      case "type":
+        edge.type = "requires_before";
+        break;
+      case "retired":
+        v.active = false;
+        break;
+    }
+    checkCompletion(g);
+    assert.equal(g.status, "blocked", fault);
+    assert.match(reviewRequest(g, "review")!, /relationship/i);
+  }
+});
+test("evidence-only corrections keep the requirement ID and reopen only the affected check", () => {
+  const g = verifiedPair(),
+    spec = g.specification!;
+  applyReview(
+    g,
+    [
+      row(feature, [{ relation: "constrained_by", target: 2, basis: "explicit", evidence: "private data" }]),
+      row(privacy),
+    ],
+    review,
+  );
+  const e = spec.graph!.edges[0];
+  assert.equal(e.versions.length, 2);
+  assert.equal(spec.requirements![0].revision, 1);
+  assert.deepEqual(spec.graph!.affected, ["R001"]);
+  assert.match(reviewRequest(g, "review R002")!, /REL-0001 v2.*Evidence changed/);
+  assert.equal(spec.verification!.checks.filter((c) => !c.retired && c.reports.length).length, 1);
+});
+test("an existing but superseded endpoint revision cannot certify the current result", () => {
+  const g = verifiedPair(),
+    s = g.specification!;
+  s.clarifications = ["Remove email and phone numbers."];
+  applyReview(
+    g,
+    [row(feature, [{ relation: "constrained_by", target: 2 }]), { ...row(s.clarifications[0]), source: "V1" }],
+    {
+      ...review,
+      changes: [
+        { action: "revise", from: ["R002"], targets: [2], source: "", quote: "", reason: "Updated privacy" },
+      ],
+    },
+  );
+  const v = s.graph!.edges[0].versions.at(-1)!;
+  assert.equal(v.toVersion, 2);
+  assert.match(reviewRequest(g, "review R002")!, /Requirement revision changed/);
+  delete s.graph!.digest;
+  v.toVersion = 1;
+  assert.match(reviewRequest(g, "review")!, /REL-0001.*R002 revision 1.*outdated/);
+});
+test("a scope edit never consumes the permanent ID of another surviving scope", () => {
+  const rows = (...scopes: string[]) => [
+    row(
+      feature,
+      scopes.map((scope) => ({ target: 2, scope, applies: "conditional", relation: "depends_on" })),
+    ),
+    row(privacy),
+  ];
+  const g = goal(rows("internal", "external"));
+  applyReview(g, rows("internal", "external"), review);
+  applyReview(g, rows("partners", "internal"), review);
+  const edges = g.specification!.graph!.edges;
+  assert.equal(edges[0].versions.at(-1)!.scope, "internal");
+  assert.equal(edges[1].versions.at(-1)!.scope, "partners");
+  assert.equal(edges[1].versions.at(-1)!.review!.reason.includes("Applicability changed"), true);
+});
+test("an unchanged review and restart retain the same history and earlier edits are detected", () => {
+  const g = verifiedPair(),
+    s = g.specification!;
+  const rows = [
+    row(feature, [
+      { relation: "constrained_by" as const, target: 2, basis: "explicit" as const, evidence: "private data" },
+    ]),
+    row(privacy),
+  ];
+  applyReview(g, rows, review);
+  const before = structuredClone(s.graph!.edges);
+  applyReview(g, rows, review);
+  saveGoal("history", g);
+  const restored = loadGoal("history")!;
+  assert.deepEqual(restored.specification!.graph!.edges, before);
+  assert.match(reviewRequest(restored, "review R001")!, /Supported.*Evidence changed/);
+  restored.specification!.graph!.edges[0].versions[0].evidence = "invented history";
+  assert.match(reviewRequest(restored, "review")!, /history has changed/);
+});

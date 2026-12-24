@@ -292,6 +292,12 @@ Use `/goal review R001` to see which rules affect R001 and why. For example, an 
 
 These checks use the saved goal and the existing review request. They require no extra agent or database.
 
+### Reviewing a relationship
+
+Use `/goal review R001` to see the history of links involving that requirement. Each new relationship revision records when it was checked and why it changed. **Supported** means the link was stated explicitly with a matching source excerpt. **Inferred** means Relay connected the requirements during review. Neither label proves the interpretation is correct. The history also identifies unresolved, excluded and retired links. Older records keep their original history without invented review dates.
+
+Before approval, resumption, handoff and completion, Relay checks the saved links against the reviewed requirements. A current link must refer to the current revision at both ends. Earlier links retain their original revision numbers. A corrected source excerpt can reopen affected checks without changing the requirement itself. If a link points to a missing version or the saved history is inconsistent, Relay stops and identifies the problem. Restore the intact goal record before continuing. A local fingerprint helps detect accidental edits to new histories. It is not a digital signature.
+
 ### Where a rule applies
 
 In a goal with scope rules, `/goal review` reports how many features Relay classified and counts decisions for each rule and feature. Use `/goal review R002` for the reasons, original wording and revisions. Scope S-R002 belongs to requirement R002 and follows its permanent ID. The review counts features described in the goal. It cannot find an undocumented feature by scanning your application.

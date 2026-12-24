@@ -1,4 +1,5 @@
 import type { Goal } from "./goal.ts";
+import { checkRelationships, relationshipIssue } from "./relationships.ts";
 import { decide } from "./execution.ts";
 import { current } from "./conflicts.ts";
 import { mandatoryIssues } from "./governing.ts";
@@ -26,7 +27,7 @@ export function completion(goal: Goal) {
   else {
     const issue = consistency(spec);
     if (issue) reasons.add(issue);
-    for (const issue of mandatoryIssues(spec)) reasons.add(issue);
+    else for (const issue of mandatoryIssues(spec)) reasons.add(issue);
   }
   if (reviewBlocked(spec.review)) {
     for (const question of spec.review!.questions) reasons.add(question);
@@ -78,6 +79,7 @@ export function completionLine(goal: Goal) {
 // Older approvals may predate mandatory relationship checks. Keep the
 // approved text unchanged and isolate only steps we can prove independent.
 export function guardResume(goal: Goal) {
+  checkRelationships(goal.specification);
   const spec = goal.specification,
     state = goal.autonomous;
   if (
@@ -118,6 +120,11 @@ export function guardResume(goal: Goal) {
 }
 
 export function inspectSaved(goal: Goal) {
+  const issue = relationshipIssue(goal.specification);
+  if (issue) {
+    goal.status = "blocked";
+    return issue;
+  }
   inspect(goal);
   if (goal.status === "done" && goal.specification?.verification && completion(goal).state !== "clear")
     goal.status = "paused";
