@@ -1,3 +1,4 @@
+import { capture } from "./regression.ts";
 import { reviewMethods } from "./methods.ts";
 import type { Thread, ThreadOptions } from "@openai/codex-sdk";
 import type { Goal } from "./goal.ts";
@@ -202,12 +203,14 @@ export function independentInspection(root = process.cwd()) {
     signal.throwIfAborted();
     // Includes worker-local results even on small incremental turns that
     // do not need a separate inspection of changed files yet.
-    await reviewMethods(spec, read, signal);
+    const now = snapshot(root, prior);
+    const before = (spec.reviews?.calls ?? 0) + (spec.reviews?.reused ?? 0);
+    await reviewMethods(spec, read, signal, now);
+    if (spec.reviews && spec.reviews.calls + spec.reviews.reused !== before) capture(goal, undefined, root);
     const allowed = verificationScope(goal),
       ids = new Set([...eligibleRows(spec).keys()].filter((id) => !allowed || allowed.has(id)));
     if (!ids.size || goal.autonomous?.execution?.hold) return;
-    const now = snapshot(root, prior),
-      old = new Map(s.files);
+    const old = new Map(s.files);
     const rules = rulesFor(spec),
       revision = digest(JSON.stringify(rules)),
       changedRules = revision !== s.rules;

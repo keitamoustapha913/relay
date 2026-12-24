@@ -8,7 +8,7 @@ import type { Goal } from "../src/goals/goal.ts";
 import type { Inspector } from "../src/goals/inspection.ts";
 import type { Verdict } from "../src/goals/adequacy.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-adequacy-"));
-process.env.CODEX_HOME = home;
+process.env.CODEX_HOME = join(home, ".codex");
 test.after(() => rmSync(home, { recursive: true, force: true }));
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
@@ -21,7 +21,13 @@ const { capture, inspect } = await import("../src/goals/regression.ts");
 const { loadGoal, saveGoal, checkpointSchema } = await import("../src/goals/goal.ts");
 const { linkTools } = await import("../src/goals/adequacy.ts");
 const { toolEvidence } = await import("../src/goals/evidence.ts");
-const { reviewMethods } = await import("../src/goals/methods.ts");
+const { reviewMethods: review } = await import("../src/goals/methods.ts");
+const { snapshot } = await import("../src/goals/evidence.ts");
+for (const file of ["restore-test.mjs", "compare.mjs", "check-privileges.mjs", "exists.mjs", "restore.mjs"])
+  writeFileSync(join(home, file), "inspectAndCompare();");
+function reviewMethods(...[spec, read, signal, project]: Parameters<typeof review>) {
+  return review(spec, read, signal, project ?? snapshot(home));
+}
 const { independentInspection } = await import("../src/goals/inspection.ts");
 const signal = new AbortController().signal;
 const rule = (text: string) => ({
@@ -49,6 +55,8 @@ function goal(...items: { text: string; [key: string]: unknown }[]) {
 }
 const backup = () => goal(rule("The backup must restore the original records."));
 const yes: Verdict = {
+  basis: "primary",
+  assumptions: "",
   relevance: "yes",
   adequacy: "adequate",
   coverage: "complete",
@@ -59,6 +67,8 @@ const yes: Verdict = {
   recommendation: "",
 };
 const no: Verdict = {
+  basis: "neither",
+  assumptions: "",
   relevance: "no",
   adequacy: "insufficient",
   coverage: "unknown",
@@ -348,6 +358,7 @@ test("shared inspector reviews a small incremental turn, then skips unchanged ev
   const isolated = mkdtempSync(join(home, "session-")),
     g = backup(),
     s = g.specification!;
+  writeFileSync(join(isolated, "restore-test.mjs"), "restoreAndCompare()");
   const session = independentInspection(isolated);
   session.start(g);
   submit(g);
@@ -363,14 +374,14 @@ test("an edited verification script reopens its result even when the reported ar
   writeFileSync(join(root, "restore-test.mjs"), "restoreAndCompare()");
   submit(g);
   capture(g, [], root);
-  await reviewMethods(s, read, signal);
+  await reviewMethods(s, read, signal, snapshot(root));
   assert.equal(assessment(s).passed, 1);
   writeFileSync(join(root, "restore-test.mjs"), "checkFileName()");
   inspect(g, root);
   assert.equal(assessment(s).passed, 0);
   submit(g);
   capture(g, [], root);
-  await reviewMethods(s, async () => answer(no), signal);
+  await reviewMethods(s, async () => answer(no), signal, snapshot(root));
   assert.equal(s.reviews!.calls, 2);
   assert.equal(assessment(s).passed, 0);
 });

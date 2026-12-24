@@ -1,5 +1,7 @@
 # Verification method benchmark
 
+The table below records the earlier benchmark. See the [updated run](transparency-benchmark.md) for the revised access, offline and privacy examples.
+
 Run `node scripts/benchmark-methods.mjs` from the repository with Node 24 and a signed-in Codex CLI. This uses metered Luna requests. Run `node --test tests/adequacy.test.ts` for offline regression checks.
 
 The benchmark sends synthetic tool events through Relay’s evidence handling, requirement checks, live lightweight Luna reviewer and final assessment. The access case tests the decision to exclude a feature. The other six test mandatory checks. It compares two methods for the same target, then replays each batch against its saved review cache. It exits unsuccessfully on an incorrect decision, a missing counterexample for a weak method, a changed replay decision or a new replay request.

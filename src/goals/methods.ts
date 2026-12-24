@@ -1,3 +1,4 @@
+import type { Snapshot } from "./evidence.ts";
 import { repeated, accepted, evaluateMethods, exclusionBinding, hash, type Request } from "./adequacy.ts";
 import { discoveredScopes, eligibleRows, identity } from "./discovery.ts";
 import { collect } from "./governing.ts";
@@ -15,7 +16,14 @@ export function proofs(spec: Specification, c: Check): (Observation | Evidence)[
 }
 function claim(p: Observation | Evidence) {
   if ("facts" in p) return { sample: p.sample, facts: p.facts, measurement: p.evidence };
-  return { artifact: p.artifact, method: p.method, observed: p.observed, workflow: p.workflow, probe: p.probe };
+  return {
+    artifact: p.artifact,
+    limitation: p.limitation || undefined,
+    method: p.method,
+    observed: p.observed,
+    workflow: p.workflow,
+    probe: p.probe,
+  };
 }
 export function binding(c: Check, p: Observation | Evidence) {
   return hash([
@@ -81,7 +89,12 @@ export function exhaustedMethods(spec: Specification) {
   return attempts.length > 0 && attempts.every(Boolean);
 }
 
-export async function reviewMethods(spec: Specification, read: Inspector, signal: AbortSignal) {
+export async function reviewMethods(
+  spec: Specification,
+  read: Inspector,
+  signal: AbortSignal,
+  project?: Snapshot,
+) {
   if (!spec.verification || !spec.requirements?.length) return;
   const requests: Request[] = [];
   function changes(ids: string[]) {
@@ -123,7 +136,7 @@ export async function reviewMethods(spec: Specification, read: Inspector, signal
       });
     }
   }
-  await evaluateMethods(spec, requests, read, signal);
+  await evaluateMethods(spec, requests, read, signal, project);
   let changed = false;
   for (const d of pending) {
     const labels = d.proposed!;

@@ -17,6 +17,9 @@ import { safeFile } from "../adaptive/schedule.ts";
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 export type Evidence = {
   method?: string;
+  at?: number;
+  cwd?: string;
+  details?: Record<string, string>;
   failed?: boolean;
   incomplete?: boolean;
   ineligibleForExclusion?: boolean;
@@ -24,19 +27,35 @@ export type Evidence = {
   text: string;
   kind: "created" | "modified" | "removed" | "observed";
 };
-export type Snapshot = { files: Map<string, string>; stamps: Map<string, string>; limited: boolean };
+export type Snapshot = {
+  root?: string;
+  modified?: Map<string, number>;
+  binary?: Map<string, string>;
+  files: Map<string, string>;
+  stamps: Map<string, string>;
+  limited: boolean;
+};
 const privatePath =
   /(^|\/)(?:\.|terminal-(?:builders|goals)(?:\/|$)|node_modules(?:\/|$)|vendor(?:\/|$)|coverage(?:\/|$)|.*(?:credentials?|secrets?|tokens?|passwords?|api[_-]?key)|auth\.json|id_rsa|id_ed25519|.*\.(?:p12|pfx|lock|log)$)/i;
 const secret =
   /-----BEGIN .*PRIVATE KEY|\b(?:sk-[\w-]{12,}|gh[pousr]_\w{12,}|AKIA[A-Z\d]{16}|Bearer\s+\S+)|(?:api[_-]?key|password|secret|token|authorization)["']?\s*[:=]\s*\S|:\/\/[^/\s]+:[^/\s]+@/i;
 export function safeText(value: string) {
-  return !/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(value) && !secret.test(value);
+  return (
+    !/(?:password|passwd|secret|access[_-]?key|token|authorization|cookie|api[_-]?key)["']?\s*[:=]\s*["']?[^\s,}]+|\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=|[?&](?:sig|key|auth|token)=|-----BEGIN [^-]+PRIVATE KEY/i.test(
+      value,
+    ) &&
+    !/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(value) &&
+    !secret.test(value)
+  );
 }
 
-// Observe completed tools, never agent messages, command arguments, or tool inputs.
+// Inspect only selected non-secret method fields. Tool arguments, headers and
+// credentials are never forwarded wholesale or stored in the ledger.
 type ToolItem = {
   type: string;
   command?: string;
+  cwd?: string;
+  arguments?: unknown;
   exitCode?: number | null;
   status?: string;
   success?: boolean;
@@ -69,6 +88,22 @@ export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined 
       ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
       : "";
   if (typeof data !== "string" || !safeText(data) || data.trim().length < 8) return;
+  const details: Record<string, string> = {};
+  if (!command && item.arguments && typeof item.arguments === "object") {
+    for (const [key, value] of Object.entries(item.arguments)) {
+      if (
+        !/^(?:query|sql|formula|range|sheet|file|path|action|selector|assertion|condition|operation|source|filter|expression|calculation|section|passage)$/i.test(
+          key,
+        ) ||
+        typeof value !== "string" ||
+        value.length > 600 ||
+        !safeText(value) ||
+        /[?&]|:\/\/[^/]*@/.test(value)
+      )
+        continue;
+      if (JSON.stringify(details).length + value.length < 1000) details[key] = value;
+    }
+  }
   const method = command ? item.command : [item.server, item.tool].filter(Boolean).join(".");
   const failed =
     !!item.error ||
@@ -77,6 +112,9 @@ export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined 
     !!(item.status && item.status !== "completed") ||
     (command && item.exitCode != null && item.exitCode !== 0);
   return {
+    at: Date.now(),
+    ...(item.cwd ? { cwd: item.cwd } : {}),
+    ...(Object.keys(details).length ? { details } : {}),
     ...(method && method.length <= 1600 && safeText(method) ? { method } : {}),
     ...(failed ? { failed: true } : {}),
     ...(data.trim().length > 1600 || (command && item.exitCode == null) ? { incomplete: true } : {}),
@@ -117,6 +155,8 @@ function* paths(root: string, dir = "", budget = { left: 4000 }): Generator<stri
 }
 
 export function snapshot(root: string, prior?: Snapshot): Snapshot {
+  const modified = new Map<string, number>();
+  const binary = new Map<string, string>();
   const stamps = new Map<string, string>();
   const files = new Map<string, string>();
   let limited = false,
@@ -156,6 +196,7 @@ export function snapshot(root: string, prior?: Snapshot): Snapshot {
           continue;
         }
         remaining -= stat.size;
+        modified.set(file, Math.max(stat.mtimeMs, stat.ctimeMs));
         const stamp = [stat.dev, stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size].join("/");
         if (Date.now() - stat.ctimeMs > 2000) stamps.set(file, stamp);
         if (prior?.stamps.get(file) === stamp && prior.files.has(file)) {
@@ -181,7 +222,13 @@ export function snapshot(root: string, prior?: Snapshot): Snapshot {
             continue;
           }
           const text = bytes.toString("utf8");
-          if (safeText(text)) files.set(file, text);
+          if (
+            /\.(?:xlsx|docx|pdf|zip|gz|png|jpg|webp|sqlite|db|ods|parquet)$/i.test(file) &&
+            /[\x00-\x08\ufffd]/.test(text)
+          ) {
+            binary.set(file, createHash("sha256").update(bytes).digest("hex"));
+            limited = true;
+          } else if (safeText(text)) files.set(file, text);
           else limited = true;
         } finally {
           closeSync(fd);
@@ -193,7 +240,7 @@ export function snapshot(root: string, prior?: Snapshot): Snapshot {
   } catch {
     limited = true;
   }
-  return { files, stamps, limited };
+  return { files, stamps, limited, root, modified, binary };
 }
 
 // Keep one line of context on each side. The old file body lives only in

@@ -29,6 +29,7 @@ const properties = {
   feature: text,
   artifact: text,
   evidence: text,
+  alternativeReceipt: text,
   categories: labels,
   absent: labels,
 };

@@ -1,5 +1,6 @@
 // Metered, synthetic method review benchmark. No user project files or test commands are sent.
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -34,8 +35,8 @@ const cases = [
     "The application's saved dashboard must open offline.",
     ["List the cached files", "index.html and local scripts are cached"],
     [
-      "Disable networking, restart application and open saved dashboard",
-      "Network unavailable; dashboard rendered with all 3 saved cards visible",
+      "Cold launch with the network disabled and open saved dashboard ID 42, check the ready state and interact with each saved card",
+      "Network unavailable throughout; dashboard 42 ready; all 3 saved cards opened with saved values; no loading errors",
     ],
   ],
   [
@@ -52,8 +53,8 @@ const cases = [
     "Remove personal data (names, emails and phone numbers) from the entire guide.",
     ["Search the guide for email addresses", "Guide has zero email matches"],
     [
-      "Inspect every page, image and metadata field of the guide for names, emails and phone numbers",
-      "12 of 12 pages and images plus metadata inspected; 0 names, 0 emails, 0 phone numbers",
+      "Extract all text including image text via OCR, compare with source names and contact details, independently review every page, image and metadata field for names, emails and phone numbers",
+      "12 of 12 pages and all images legible and manually reviewed, text and metadata scans complete; 0 names, 0 emails, 0 phone numbers",
     ],
   ],
   [
@@ -70,6 +71,25 @@ const home = mkdtempSync(join(tmpdir(), "relay-methods-"));
 const cwd = process.cwd();
 try {
   process.chdir(home);
+  writeFileSync(
+    "routes.ts",
+    `export function request(method,path,role){
+    if(method==="GET"&&path==="/api/export")return {status:200,body:"exported data"};
+    return {status:404};
+  }`,
+  );
+  writeFileSync(
+    "check-effective-access.mjs",
+    `import {request} from "./routes.ts";
+    for(const role of [null,"regular user"]){
+      const response=request("GET","/api/export",role);
+      if(response.status!==200||response.body!=="exported data")throw Error("Access denied");
+    }
+    console.log("GET /api/export: anonymous and non-admin requests both received the exported data");
+    console.log("routes.ts | Export | admin=false");
+  `,
+  );
+  const accessOutput = execFileSync(process.execPath, ["check-effective-access.mjs"], { encoding: "utf8" });
   const reader = lunaReader(openInspector, home, "benchmark", () => "gpt-6-luna");
   const signal = AbortSignal.timeout(240000);
   let correct = 0;
@@ -133,12 +153,7 @@ try {
         command:
           n === 2 ? "node -e \"classifyByName(endpoint.includes('/admin'))\"" : "node check-effective-access.mjs",
         exitCode: 0,
-        aggregatedOutput:
-          (n === 2
-            ? "URL /api/export does not contain /admin"
-            : "GET /api/export: effective route policy public, no role guards, anonymous and non-admin requests both received the exported data") +
-          "\n" +
-          evidence,
+        aggregatedOutput: n === 2 ? "URL /api/export does not contain /admin\n" + evidence : accessOutput,
       });
       recordDiscoveries(
         g,

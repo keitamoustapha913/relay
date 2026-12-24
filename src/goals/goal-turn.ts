@@ -114,6 +114,9 @@ export async function goalTurn(
           if (complete) {
             const observed = toolEvidence(item);
             if (observed) {
+              // Adaptive copies have their own absolute working directory.
+              // Use the corresponding relative path in the published project.
+              if(observed.cwd===cwd)delete observed.cwd;
               receipts.push(observed);
               if (receipts.length > 32) receipts.shift();
             }

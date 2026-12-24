@@ -390,7 +390,17 @@ Use `/goal review` for the overall status and `/goal review R001` for the detail
 
 Relay keeps the most recent 32 eligible text results in memory per turn for ordinary checks. A quote must identify a single complete result of up to 1,600 characters. For large deliverables, use focused checks that report their method and coverage. A screenshot alone cannot establish a text result. Relay saves the verdict and fingerprints for reuse. The underlying builder report, quoted findings and review explanations remain part of the goal record. Changes to tracked files or expectations can require another review. Repeating an equivalent rejected search with the same output cannot produce a pass. The usual one focused recovery per check version still applies.
 
-The inspector can miss flaws, especially when a test hides its inner workings or uses the wrong source data. See the [verification benchmark](docs/verification-benchmark.md) for what was tested and what remains uncertain.
+### How Relay checks the test itself
+
+A deletion test can report zero customers while counting only active accounts. Relay now looks for the script, its helpers and the filters they use. It includes relevant excerpts in the existing Luna review. The inspector reads permitted project snapshots and selected tool fields. It never runs those scripts itself.
+
+Each method can include up to eight files, 2,200 characters per file and 4,200 characters total. Relay follows common local references, including package scripts, imports, queries and configuration overrides. It can compare simple file reads and counts with the snapshot and recalculate simple SUM ranges in unquoted CSV or TSV files. For a service, browser or binary workbook, provide observable actions, results and relevant source values. Relay cannot see inside external systems or decode arbitrary binary formats.
+
+When the original check leaves a gap, the builder can supply a second result from a different method in the same turn. For example, read the finished guide directly to confirm the required sections. A second check is optional. Repeating the same script cannot establish independence.
+
+In `/goal review`, **supported** means the primary method covers the claim. **High** means independent evidence covers it. **Limited** means proof is missing or incomplete. **Conflicting** flags evidence such as a file that changed after the check. Only supported or high results can satisfy the method review. These labels describe evidence, without guaranteeing that Luna interpreted it correctly.
+
+Relay reuses assessments for unchanged evidence. Changes to tracked helpers or inputs can reopen a check, as can an older pass without a reliability assessment. See the [method benchmark](docs/verification-benchmark.md) and [source inspection results](docs/transparency-benchmark.md).
 
 ### Independent checks with Luna
 

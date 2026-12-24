@@ -316,7 +316,7 @@ async function verifiedExclusion(g: Goal, report: typeof discovered) {
   const evidence = report.artifact + " | " + report.feature + " | " + report.absent[0] + "=false";
   const result = toolEvidence({
     type: "commandExecution",
-    command: "node check.mjs",
+    command: 'node -e "checkCategory()"',
     exitCode: 0,
     aggregatedOutput: evidence,
   })!;
@@ -742,7 +742,7 @@ test("a measured exclusion is tied to the exact feature, artifact and category, 
     evidence,
     observedBy: "fabricated",
   };
-  const observe = (text: string, command = "node check.mjs", exitCode = 0) =>
+  const observe = (text: string, command = 'node -e "checkCategory()"', exitCode = 0) =>
     toolEvidence({ type: "commandExecution", command, exitCode, aggregatedOutput: text })!;
   const record = (...tools: ReturnType<typeof observe>[]) => recordDiscoveries(g, [report], undefined, tools);
   const states = () =>

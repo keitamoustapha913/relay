@@ -28,7 +28,7 @@ const observationField = {
   items: {
     type: "object",
     additionalProperties: false,
-    required: ["id", "revision", "sample", "facts", "evidence", "receipt"],
+    required: ["id", "revision", "sample", "facts", "evidence", "receipt", "alternativeReceipt"],
     properties: {
       id: string,
       revision: { type: "integer" },
@@ -36,6 +36,7 @@ const observationField = {
       facts: string,
       evidence: string,
       receipt: string,
+      alternativeReceipt: string,
     },
   },
 };

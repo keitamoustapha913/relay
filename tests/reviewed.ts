@@ -8,6 +8,8 @@ import type { Goal } from "../src/goals/goal.ts";
 import type { Verdict } from "../src/goals/adequacy.ts";
 
 export const supported: Verdict = {
+  basis: "primary",
+  assumptions: "",
   relevance: "yes",
   adequacy: "adequate",
   coverage: "complete",
@@ -25,7 +27,13 @@ function reviewed(goal: Goal, ingest: () => void) {
   for (const c of current())
     for (const p of proofs(s!, c)) {
       if (before.has(p) || ("result" in p && p.result !== "passed")) continue;
-      p.audit = { execution: "succeeded", authenticity: "observed", binding: binding(c, p), verdict: supported };
+      p.audit = {
+        confidence: "supported",
+        execution: "succeeded",
+        authenticity: "observed",
+        binding: binding(c, p),
+        verdict: supported,
+      };
     }
 }
 export function recordVerification(...args: Parameters<typeof record>) {
