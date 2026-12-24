@@ -95,6 +95,7 @@ export function inspect(goal: Goal, root = process.cwd()) {
   for (const d of spec.discoveries ?? []) {
     if (!d.absent.length || !direct.has(d.requirement)) continue;
     d.absent = [];
+    delete d.observedBy;
     reconsider = true;
   }
   if (reconsider) reconcileChecks(spec);

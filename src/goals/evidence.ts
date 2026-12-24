@@ -15,7 +15,12 @@ import { join, dirname } from "node:path";
 import { safeFile } from "../adaptive/schedule.ts";
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
-export type Evidence = { artifact: string; text: string; kind: "created" | "modified" | "removed" | "observed" };
+export type Evidence = {
+  ineligibleForExclusion?: boolean;
+  artifact: string;
+  text: string;
+  kind: "created" | "modified" | "removed" | "observed";
+};
 export type Snapshot = { files: Map<string, string>; stamps: Map<string, string>; limited: boolean };
 const privatePath =
   /(^|\/)(?:\.|terminal-(?:builders|goals)(?:\/|$)|node_modules(?:\/|$)|vendor(?:\/|$)|coverage(?:\/|$)|.*(?:credentials?|secrets?|tokens?|passwords?|api[_-]?key)|auth\.json|id_rsa|id_ed25519|.*\.(?:p12|pfx|lock|log)$)/i;
@@ -29,6 +34,10 @@ function safeText(value: string) {
 type ToolItem = {
   type: string;
   command?: string;
+  exitCode?: number | null;
+  status?: string;
+  success?: boolean;
+  error?: unknown;
   tool?: string;
   server?: string;
   aggregatedOutput?: string;
@@ -63,6 +72,15 @@ export function toolEvidence<T extends ToolItem>(item: T): Evidence | undefined 
       " " +
       digest(command ? (item.command ?? "") : JSON.stringify([item.server, item.tool])).slice(0, 12),
     kind: "observed",
+    // Keep diagnostic output available to the inspector. It cannot establish
+    // absence if the test failed, the row was printed literally or data was cut.
+    ...(data.trim().length > 1600 ||
+    item.error ||
+    item.success === false ||
+    (item.status && item.status !== "completed") ||
+    (command && (item.exitCode !== 0 || !item.command || /(?:=false|\b(?:echo|printf)\b)/i.test(item.command)))
+      ? { ineligibleForExclusion: true }
+      : {}),
     text: data.trim().slice(0, 1600),
   };
 }

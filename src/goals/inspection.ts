@@ -314,7 +314,7 @@ export function independentInspection(root = process.cwd()) {
       f.result !== "feature" ||
       !featureOwners.includes(f.requirement) ||
       (!reported(f) && related(f).length > 0) ||
-      f.categories.some((c) => reported(f)?.absent.includes(c));
+      f.categories.some((c) => reported(f)?.absent.includes(c) || reported(f)?.rejectedAbsences?.includes(c));
     try {
       // The first pass is blind. Only a disagreement gets a second request,
       // with the relevant claims supplied for comparison.

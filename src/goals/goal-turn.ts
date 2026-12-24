@@ -108,9 +108,13 @@ export async function goalTurn(
           const item = params.item;
           const complete = method === "item/completed";
           if (complete && item.type === "agentMessage") response = item.text;
-          if (complete && observations.length < 8) {
+          if (complete) {
             const observed = toolEvidence(item);
-            if (observed) observations.push(observed);
+            if (observed && observations.length < 8) observations.push(observed);
+            else if (observed) {
+              // An omitted result could contradict an earlier exclusion.
+              for (const prior of observations) prior.ineligibleForExclusion = true;
+            }
           }
           const types: Record<string, string> = {
             agentMessage: "agent_message", commandExecution: "command_execution",

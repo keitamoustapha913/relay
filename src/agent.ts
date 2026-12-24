@@ -830,7 +830,7 @@ relay --version        Show the installed version`);
             inspect(goal);
             observe(goal,report.observations);
             recordVerification(goal,report.verification);
-            recordDiscoveries(goal,report.discoveries);
+            recordDiscoveries(goal,report.discoveries,undefined,turn.observations);
             capture(goal,report.trackedFiles);
             if(!goal.autonomous&&goal.specification&&report.revise){
               const sent=messages.pending.slice(0,turn.included).filter(m=>!turn.unsent.includes(m));

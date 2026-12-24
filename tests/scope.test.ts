@@ -301,7 +301,18 @@ test("an out-of-scope sample cannot establish or fail the behavior of covered ca
 const { recordDiscoveries, assessment, verificationGuide, recordVerification, withVerification } = await import(
   "../src/goals/verification.ts"
 );
-const discovered = {
+const { toolEvidence } = await import("../src/goals/evidence.ts");
+function verifiedExclusion(g: Goal, report: typeof discovered) {
+  const evidence = report.artifact + " | " + report.feature + " | " + report.absent[0] + "=false";
+  const result = toolEvidence({
+    type: "commandExecution",
+    command: "node check.mjs",
+    exitCode: 0,
+    aggregatedOutput: evidence,
+  })!;
+  recordDiscoveries(g, [{ ...report, evidence }], undefined, [result]);
+}
+const discovered: import("../src/goals/discovery.ts").Discovery = {
   requirement: "R001",
   feature: "Invoice preview",
   artifact: "preview.ts",
@@ -409,7 +420,7 @@ test("a supported exclusion is revisited after an artifact changes", () => {
     assessment(g.specification!).items.some((i) => i.check.uncertainScope),
     true,
   );
-  recordDiscoveries(g, [{ ...report, evidence: "The route is registered in the public-only router" }]);
+  verifiedExclusion(g, report);
   assert.match(reviewRequest(g, "review R002")!, /Invoice preview.*outside/);
   assert.equal(
     assessment(g.specification!).items.some((i) => i.check.discovery),
@@ -454,14 +465,7 @@ test("a conditional rule applies even when it is itself the only approved requir
 
 test("broadening a rule also covers an earlier discovery without a second report", () => {
   const g = make([page, auth, ...definitions]);
-  recordDiscoveries(g, [
-    {
-      ...discovered,
-      categories: ["page"],
-      absent: ["admin page"],
-      evidence: "This preview is listed in the public router only",
-    },
-  ]);
+  verifiedExclusion(g, { ...discovered, categories: ["page"], absent: ["admin page"] });
   assert.ok(!assessment(g.specification!).items.some((i) => i.check.discovery));
   const update = item("All pages require authentication.", undefined, ["page"]);
   g.specification!.clarifications = [update.quote];
@@ -594,14 +598,7 @@ test("a missing label stays open for verification and an exclusion applies to on
   recordDiscoveries(g, [{ ...endpoint, categories: [] }]);
   assert.equal(view()?.state, "unknown");
   assert.equal(completion(g).state, "checks");
-  recordDiscoveries(g, [
-    {
-      ...endpoint,
-      categories: [],
-      absent: ["admin"],
-      evidence: "This export is registered under the public router only.",
-    },
-  ]);
+  verifiedExclusion(g, { ...endpoint, categories: [], absent: ["admin"] });
   assert.equal(view(), undefined);
   recordDiscoveries(g, [
     { ...endpoint, feature: "Admin import" },
@@ -629,4 +626,139 @@ test("a completed step cannot bypass a hold on a discovered prerequisite", async
   assert.ok(safe().includes(1));
   recordDiscoveries(g, [endpoint]);
   assert.deepEqual(safe(), [2]);
+});
+
+test("contradictory evidence cannot remove an administrative endpoint check or allow completion", () => {
+  const g = make([service, mfa, meaning]);
+  const spec = g.specification!;
+  recordVerification(g, [
+    proof("VER-0001", "The service returned a formatted report"),
+    proof("VER-0002", "The admin route requested the second factor"),
+  ]);
+  assert.equal(completion(g).state, "clear");
+  recordDiscoveries(g, [
+    {
+      ...endpoint,
+      feature: "Admin export",
+      categories: [],
+      absent: ["Admin"],
+      evidence: "This is an administrative endpoint.",
+    },
+  ]);
+  assert.equal(completion(g).state, "checks");
+  assert.deepEqual(spec.discoveries![0].absent, []);
+  const pending = assessment(spec).gaps.find((i) => i.check.discovery)!;
+  assert.equal(pending.status, "unknown");
+  assert.match(reviewRequest(g, "review R002")!, /exclusion rejected/i);
+  assert.ok(collect(spec, ["R001"]).entries.some((e) => e.row.id === "R003"));
+  recordVerification(g, [proof(pending.check.id, "The original checks already passed")]);
+  assert.equal(completion(g).state, "checks");
+  recordDiscoveries(g, [{ ...endpoint, feature: "Admin export" }]);
+  const check = assessment(spec).gaps.find((i) => i.check.discovery)!.check;
+  assert.equal(check.uncertainScope, false);
+  assert.equal(completion(g).state, "checks");
+});
+
+test("irrelevant, tentative and conflicting evidence cannot establish an exclusion", () => {
+  for (const evidence of [
+    "The export works and downloads a complete report.",
+    "This may be a public-only route.",
+    "This export is registered under the public router only.",
+    "The route is registered in the public-only router but it also serves administrators.",
+    "This is not registered in the public-only router.",
+    "No admin label was found.",
+    "This is an administrative endpoint. This export is registered under the public router only.",
+  ]) {
+    const g = make([service, mfa, meaning]);
+    recordDiscoveries(g, [{ ...endpoint, categories: [], absent: ["admin"], evidence }]);
+    assert.ok(
+      assessment(g.specification!).gaps.some((i) => i.check.uncertainScope),
+      evidence,
+    );
+  }
+});
+
+test("later conflicting evidence reopens an exclusion even when the reported labels stay the same", () => {
+  const g = make([service, mfa, meaning]);
+  const report = { ...endpoint, categories: [], absent: ["admin"] };
+  verifiedExclusion(g, report);
+  assert.ok(!assessment(g.specification!).items.some((i) => i.check.discovery));
+  recordDiscoveries(g, [{ ...report, evidence: "This is an administrative endpoint." }]);
+  assert.ok(assessment(g.specification!).items.some((i) => i.check.uncertainScope));
+  assert.deepEqual(g.specification!.discoveries![0].absent, []);
+});
+
+test("saved unsupported exclusions are checked again and reopen previously completed work", async () => {
+  const { inspectSaved } = await import("../src/goals/completion.ts");
+  const g = make([service, mfa, meaning]);
+  recordVerification(g, [
+    proof("VER-0001", "The reporting service generated a summary"),
+    proof("VER-0002", "The sign-in test prompted for both factors"),
+  ]);
+  g.specification!.discoveries = [
+    { ...endpoint, categories: [], absent: ["admin"], evidence: "This is an administrative endpoint." },
+  ];
+  g.status = "done";
+  saveGoal("old-exclusion", g);
+  const restored = loadGoal("old-exclusion")!;
+  assert.notEqual(completion(restored).state, "clear");
+  assert.equal(
+    collect(restored.specification!, ["R001"]).entries.find((e) => e.row.id === "R002")?.state,
+    "unknown",
+  );
+  inspectSaved(restored);
+  assert.equal(restored.status, "paused");
+  assert.equal(completion(restored).state, "checks");
+  assert.equal(assessment(restored.specification!).gaps.filter((i) => i.check.uncertainScope).length, 1);
+  inspectSaved(restored);
+  assert.equal(restored.specification!.verification!.checks.length, 3);
+});
+
+test("a measured exclusion is tied to the exact feature, artifact and category, never to a builder assertion alone", async () => {
+  const g = make([
+    item("Create a study report."),
+    item("Every chart has a legend.", undefined, ["chart"]),
+    item("Every table has a caption.", undefined, ["table"]),
+    global,
+  ]);
+  const evidence = "results.md | Findings | chart=false";
+  const report = {
+    requirement: "R001",
+    artifact: "results.md",
+    feature: "Findings",
+    categories: [],
+    absent: ["chart", "table", "*"],
+    evidence,
+    observedBy: "fabricated",
+  };
+  const observe = (text: string, command = "node check.mjs", exitCode = 0) =>
+    toolEvidence({ type: "commandExecution", command, exitCode, aggregatedOutput: text })!;
+  const record = (...tools: ReturnType<typeof observe>[]) => recordDiscoveries(g, [report], undefined, tools);
+  const states = () =>
+    collect(g.specification!, ["R001"])
+      .entries.map((e) => [e.row.id, e.state])
+      .sort();
+  record();
+  assert.deepEqual(g.specification!.discoveries![0].absent, []);
+  record(observe(evidence.replace("Findings", "Introduction")));
+  assert.deepEqual(g.specification!.discoveries![0].absent, []);
+  record(observe(evidence), observe(evidence.replace("false", "true")));
+  assert.deepEqual(g.specification!.discoveries![0].absent, []);
+  for (const tool of [
+    observe(evidence, "node check.mjs", 1),
+    observe(evidence, "echo " + evidence),
+    observe(evidence + "\n" + "x".repeat(1650)),
+  ]) {
+    record(tool);
+    assert.deepEqual(g.specification!.discoveries![0].absent, []);
+  }
+  record(observe(evidence));
+  assert.deepEqual(g.specification!.discoveries![0].absent, ["chart"]);
+  assert.deepEqual(states(), [
+    ["R001", "always"],
+    ["R003", "unknown"],
+    ["R004", "always"],
+  ]);
+  saveGoal("measured", g);
+  assert.match(reviewRequest(loadGoal("measured")!, "review R002")!, /outside[\s\S]*Command output/);
 });

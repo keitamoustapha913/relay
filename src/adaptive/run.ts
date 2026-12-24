@@ -266,7 +266,7 @@ export async function execute(goal: Goal, ctx: Context) {
         const allowed=verificationScope(goal,isolated?output.assigned:undefined);
         return (output.observations??[]).filter((o:{id:string})=>!allowed||allowed.has(o.id));
       }));
-      for(const output of outputs)recordDiscoveries(goal,output.discoveries,isolated?output.assigned:undefined);
+      for(const output of outputs)recordDiscoveries(goal,output.discoveries,isolated?output.assigned:undefined,output.observed);
       await ctx.inspectChanges?.(outputs.flatMap(output=>output.observed),false);
       capture(goal,outputs.flatMap(output=>output.trackedFiles??[]));
       const results = outputs.flatMap((result) => result.results);
