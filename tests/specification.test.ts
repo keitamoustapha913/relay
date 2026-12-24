@@ -942,3 +942,138 @@ test("passage totals include entries beyond the prompt and report limits", async
   assert.match(report, /Showing 60 passages/);
   assert.match(reviewRequest(g, "review P")!, /P:P185 .*No review recorded/);
 });
+
+test("counterexamples find missing privacy rules and overly strict formats without leaking into execution", () => {
+  const g = goal();
+  g.objective = "Allow CSV or JSON. Exclude personal information.";
+  preserve(g);
+  const choices = {
+    role: "outcome",
+    join: "any",
+    quote: "CSV or JSON",
+    terms: ["CSV", "JSON"].map((v) => category("format", v)),
+  };
+  const base = {
+    ...rule,
+    text: "Allow either format",
+    quote: "Allow CSV or JSON.",
+    condition: "",
+    exception: "",
+    groups: [choices],
+  };
+  const restriction = {
+    ...base,
+    kind: "prohibited",
+    text: "Exclude personal information.",
+    quote: "Exclude personal information.",
+    links: [{ relation: "limits", target: 1 }],
+    groups: [],
+  };
+  const privacy = {
+    targets: [2, 1],
+    focus: "combined",
+    example: "CSV with fictional email addresses",
+    original: "forbidden",
+    draft: "allowed",
+    final: "forbidden",
+    why: "The first list omitted privacy.",
+  } as const;
+  const alt = {
+    targets: [1, 2],
+    focus: "alternative",
+    example: "JSON with totals only",
+    original: "allowed",
+    draft: "forbidden",
+    final: "allowed",
+    why: "CSV alone is too restrictive.",
+  } as const;
+  const invalid = {
+    ...privacy,
+    targets: [1],
+    focus: "behavior" as const,
+    example: "XML with totals only",
+    draft: "forbidden" as const,
+    why: "Neither format was used.",
+  };
+  const scenarios = [{ ...privacy, targets: [2, 1] }, { ...alt, targets: [1, 2] }, invalid];
+  applyReview(g, [base, restriction], { ...review, scenarios });
+  saveGoal("examples", g);
+  const restored = loadGoal("examples")!;
+  const out = requirementList(restored, true);
+  assert.match(out, /3 scenarios · 1 too loose · 1 too strict · 0 uncertain · 0 gaps/);
+  assert.match(out, /Original forbidden · First draft allowed · Final forbidden/);
+  assert.match(out, /Original allowed · First draft forbidden · Final allowed/);
+  assert.doesNotMatch(JSON.stringify(handoff(restored)), /fictional email addresses|JSON with totals only/);
+  const saved = JSON.stringify(g.specification);
+  for (const patch of [
+    { final: "allowed" },
+    { targets: [2, 3] },
+    { targets: [2, 2] },
+    { targets: [2] },
+    { why: "" },
+    { draft: "maybe" },
+  ]) {
+    assert.throws(
+      () => applyReview(g, [base, restriction], { ...review, scenarios: [{ ...scenarios[0], ...patch }] as any }),
+      /Example review/,
+    );
+    assert.equal(JSON.stringify(g.specification), saved);
+  }
+  assert.throws(
+    () =>
+      applyReview(g, [base, restriction], {
+        ...review,
+        scenarios: [...scenarios, { ...scenarios[0], draft: "forbidden" }],
+      }),
+    /Contradictory/,
+  );
+});
+
+test("counterexample coverage distinguishes unchecked boundaries and exceptions from tested cases", () => {
+  const g = goal();
+  g.objective = rule.quote;
+  preserve(g);
+  const rows = [{ ...rule, groups: [trigger] }];
+  const equal = {
+    targets: [1],
+    focus: "equal" as const,
+    example: "A 10 MB non-preview runs immediately.",
+    original: "allowed" as const,
+    draft: "forbidden" as const,
+    final: "allowed" as const,
+    why: "Exactly 10 MB is outside the trigger.",
+  };
+  const above = {
+    ...equal,
+    focus: "above" as const,
+    example: "An 11 MB non-preview runs immediately.",
+    original: "forbidden" as const,
+    final: "forbidden" as const,
+    why: "Above the threshold.",
+  };
+  const below = {
+    ...equal,
+    focus: "below" as const,
+    example: "A 9 MB file runs immediately.",
+    draft: "allowed" as const,
+    why: "The rule does not apply.",
+  };
+  const preview = {
+    ...equal,
+    focus: "exception" as const,
+    example: "An 11 MB preview runs immediately.",
+    why: "Previews are exempt.",
+  };
+  applyReview(g, rows, { ...review, scenarios: [equal, { ...above, draft: "unclear" }] });
+  assert.match(requirementList(g, true), /Missing checks · forbidden, exception, below, above/);
+  assert.match(requirementList(g, true), /1 uncertain/);
+  applyReview(g, rows, { ...review, scenarios: [equal, above, below, preview] });
+  assert.match(requirementList(g, true), /4 scenarios .*0 gaps/);
+  for (const example of ["An 8 MB file runs immediately.", "A 10 Mb file runs immediately."]) {
+    applyReview(g, rows, { ...review, scenarios: [{ ...equal, example }, above, below, preview] });
+    assert.match(requirementList(g, true), /Check the example value or unit/);
+    assert.match(requirementList(g, true), /Missing checks · equal/);
+  }
+  applyReview(g, rows, { ...review, scenarios: [] });
+  assert.match(requirementList(g, true), /Missing checks · allowed, forbidden/);
+});

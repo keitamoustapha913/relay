@@ -148,6 +148,14 @@ During the existing review, Relay accounts for headings, paragraphs, individual 
 
 A gap warns you that a passage needs attention. Only unresolved questions or existing approval checks pause work. A classification records a review decision and cannot guarantee that every obligation was understood.
 
+### Testing the interpretation with examples
+
+During the existing final review, Relay compares hypothetical behavior against the original request, first draft and corrected requirements. For example, a UTF-8 CSV file containing a personal email address could pass a draft that forgot the privacy rule. A valid JSON report could fail a draft that wrongly demands CSV.
+
+`/goal review` shows the examples and their decisions. Relay looks for allowed and forbidden cases for each binding rule, examples around numerical limits, exceptions, alternatives and combinations of related rules. It checks numerical examples against the stated cutoff and unit. Missing or uncertain cases are shown as gaps. If a final verdict still contradicts the original, Relay stops that review before approval or execution. Only the summary goes into the plan and handoff.
+
+These checks use the model’s judgment about each example. They can miss mistakes and do not run the finished application. Earlier saved reviews and minimal Adaptive edits retain their previous behavior.
+
 ### Reviewing the meaning of your request
 
 When Relay runs two readings, `/goal review` shows their comparison. For example, “Corrected · A1 + B3 → R002” means the first item from reading A and the third from reading B were checked against the source and corrected in requirement R002. A rule found by just one reading can be kept. The review can also recover a rule missed by both. Rejected proposals stay out of the requirements, and unresolved questions pause work.

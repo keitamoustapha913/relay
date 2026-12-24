@@ -1,3 +1,4 @@
+import { focuses, verdicts, type Scenario } from "./counterexamples.ts";
 import { classifications, type Classification } from "./passages.ts";
 import { outcomes, type Decision } from "./reconciliation.ts";
 import { joins, operators, roles, type Group } from "./rules.ts";
@@ -23,6 +24,8 @@ export type Meaning = {
   groups?: Group[];
 };
 export type Review = {
+  scenarios?: Scenario[];
+  scenarioSummary?: string;
   passages?: Classification[];
   passageSummary?: string;
   decisions?: Decision[];
@@ -78,6 +81,17 @@ export const reviewFields = {
     }),
   ),
   review: object({
+    scenarios: list(
+      object({
+        targets: list({ type: "integer" }),
+        focus: { type: "string", enum: focuses },
+        example: string,
+        original: { type: "string", enum: verdicts },
+        draft: { type: "string", enum: verdicts },
+        final: { type: "string", enum: verdicts },
+        why: string,
+      }),
+    ),
     passages: list(object({ ids: list(string), kind: { type: "string", enum: classifications }, reason: string })),
     forbidden: string,
     allowed: string,

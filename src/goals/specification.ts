@@ -1,3 +1,4 @@
+import { auditScenarios } from "./counterexamples.ts";
 import { auditPassages, passageReport, type Classification } from "./passages.ts";
 import { comparisonReport } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
@@ -339,6 +340,9 @@ export function requirementList(goal: Goal, details = false) {
     lines.push(...comparisonReport(spec.reading, spec.review.decisions));
   if (details && spec.review?.passages) lines.push(...passageReport(passageAudit(goal, spec.review.passages)));
   else if (spec.review?.passageSummary) lines.push(spec.review.passageSummary);
+  if (details && spec.review?.scenarios)
+    lines.push(...auditScenarios(spec.requirements ?? [], spec.review.scenarios).details);
+  else if (spec.review?.scenarioSummary) lines.push(spec.review.scenarioSummary);
   if (spec.review) lines.push(describeReview(spec.review, details));
   if (spec.unmatched)
     lines.push(
