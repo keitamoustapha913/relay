@@ -1,3 +1,4 @@
+import { independentReading, type Reader } from "./goals/independent.ts";
 import {applyReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
@@ -304,6 +305,9 @@ relay --version        Show the installed version`);
     return true;
   }
 
+  function readerFor(goal:Goal, start:()=>void):Reader {
+    return {open:opts=>openThread(opts), options:{...options,...(goal.adaptive??goal.pair)?.planner},home,start};
+  }
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
     const overview = goal.autonomous?.plan?.overview;
@@ -331,6 +335,7 @@ relay --version        Show the installed version`);
           delete goal.specification.requirements;
           delete goal.specification.unmatched;
           delete goal.specification.review;
+          delete goal.specification.reading;
           if (thread.id) saveGoal(thread.id, goal);
         }
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
@@ -341,7 +346,8 @@ relay --version        Show the installed version`);
         const controller = new AbortController();
         track(goal,"running",()=>controller.abort());
         const startedAt=Date.now();
-        draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace").finally(()=>{
+        draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace",
+          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner"))).finally(()=>{
           if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;
           stop();
         });
@@ -519,9 +525,11 @@ relay --version        Show the installed version`);
           };
           const prompt = readingPrompt(goal);
           const draft = await read(prompt,draftSchema);
+          const reading = await independentReading(goal,draft.requirements,thread.id,
+            readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
           terminalOutput.log("Checking for missing or changed requirements…");
-          const result = await read(prompt+"\n"+reviewGuide(draft.requirements,false),reviewSchema);
-          applyReview(goal,result.requirements,result.review);
+          const result = await read(prompt+"\n"+reviewGuide(draft.requirements,false,reading),reviewSchema);
+          applyReview(goal,result.requirements,result.review,reading);
         }
         terminalOutput.log(requirementList(goal));
         goal.status = spec.review?.questions.length ? "blocked" : "continue";

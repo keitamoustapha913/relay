@@ -605,3 +605,94 @@ test("one review entry point serves saved goals without treating old shortcuts a
   assert.equal(reviewRequest(g, "review the code"), undefined);
   assert.equal(reviewRequest(g, "structure the project"), undefined);
 });
+
+test("an isolated reading receives only original sources and revisions before the joint review", async () => {
+  const g = goal();
+  g.objective = "# Exports\nApply Section 2.\n# 2. Privacy\nNever include emails.";
+  g.autonomous = { revisions: ["Use CSV."] };
+  preserve(g);
+  const first = { text: "FIRST_DRAFT_ONLY", quote: "Apply Section 2.", source: "P" };
+  const second = { text: "SECOND_DRAFT_ONLY", quote: "Never include emails.", source: "P" };
+  const final = {
+    ...rule,
+    text: "Hide emails",
+    quote: second.quote,
+    condition: "",
+    exception: "",
+    kind: "prohibited",
+  };
+  const order: string[] = [];
+  const controller = new AbortController();
+  const events = (reply: unknown) =>
+    (async function* () {
+      yield { type: "thread.started", thread_id: "child" };
+      yield { type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } };
+      yield { type: "turn.completed", usage: { input_tokens: 100, output_tokens: 8 } };
+    })();
+  const parent = {
+    id: "parent",
+    async runStreamed(input: any) {
+      if (!order.length) {
+        order.push("first");
+        return { events: events({ requirements: [first] }) };
+      }
+      order.push("review");
+      assert.match(input[0].text, /FIRST_DRAFT_ONLY/);
+      assert.match(input[0].text, /SECOND_DRAFT_ONLY/);
+      return {
+        events: events({
+          requirements: [final],
+          review,
+          understanding: "Export",
+          steps: ["Hide emails"],
+          overview: [],
+          needs: [],
+        }),
+      };
+    },
+  } as unknown as Thread;
+  const reader = {
+    home,
+    options: { model: "demo", sandboxMode: "danger-full-access" as const },
+    start: () => order.push("independent"),
+    open: (opts: import("@openai/codex-sdk").ThreadOptions) => {
+      assert.equal(opts.model, "demo");
+      assert.equal(opts.sandboxMode, "read-only");
+      assert.equal(opts.networkAccessEnabled, false);
+      assert.equal(opts.webSearchMode, "disabled");
+      return {
+        id: null,
+        async runStreamed(input: any, options: any) {
+          assert.equal(options.signal, controller.signal);
+          assert.match(input[0].text, /Never include emails/);
+          assert.match(input[0].text, /Use CSV/);
+          assert.doesNotMatch(JSON.stringify(input), /FIRST_DRAFT_ONLY/);
+          return { events: events({ requirements: [second] }) };
+        },
+      } as unknown as Thread;
+    },
+  };
+  g.autonomous.plan = await makePlan(parent, g, "workspace", undefined, controller.signal, false, reader);
+  assert.deepEqual(order, ["first", "independent", "review"]);
+  assert.equal(readFileSync(join(home, "terminal-builders", "parent.txt"), "utf8"), "child\n");
+  approve(g);
+  saveGoal("independent", g);
+  const restored = loadGoal("independent")!;
+  assert.deepEqual(restored.specification!.reading?.second, [second]);
+  assert.match(requirementList(restored, true), /108 tokens/);
+  assert.doesNotMatch(approvedDocument(restored), /DRAFT_ONLY/);
+  assert.doesNotMatch(JSON.stringify(handoff(restored)), /DRAFT_ONLY/);
+});
+test("simple goals skip the extra session and cancellation prevents a new reading", async () => {
+  const { independentReading } = await import("../src/goals/independent.ts");
+  const g = goal();
+  preserve(g);
+  const reader = { home, options: {}, start: () => assert.fail(), open: () => assert.fail() };
+  const item = { text: "Use CSV", source: "P", quote: "CSV" };
+  assert.equal(await independentReading(g, [item], "parent", reader), undefined);
+  await assert.rejects(
+    independentReading(g, Array(6).fill(item), "parent", reader, AbortSignal.abort()),
+    /abort/i,
+  );
+  assert.equal(g.specification?.reading, undefined);
+});

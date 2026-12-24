@@ -1,3 +1,4 @@
+import { independentReading, type Reader } from "./independent.ts";
 import {applyReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,reviewFields,type Review} from "./meaning.ts";
 import { originalRequest, requirementList } from "./specification.ts";
@@ -52,7 +53,7 @@ export const workSchema = {
   },
 };
 
-export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false): Promise<Plan> {
+export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false, reader?: Reader): Promise<Plan> {
   const draft = goal.autonomous!;
   const pair = goal.adaptive ?? goal.pair;
   const depth=goal.adaptive && depthFor(goal,canSplit);
@@ -139,9 +140,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     return JSON.parse(response);
   }
   const draftItems = goal.specification ? (await read(readingPrompt(goal),draftSchema)).requirements : undefined;
+  const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} =
-    await read(goal.specification ? text+"\n"+reviewGuide(draftItems) : text,schema);
+    await read(goal.specification ? text+"\n"+reviewGuide(draftItems,true,reading) : text,schema);
   if (pair && plan.permissionGap?.trim()) return plan;
   if (short && plan.schedule) plan.steps=plan.schedule.jobs.map(job=>job.brief);
   if (!plan.understanding?.trim() || !plan.steps.length || plan.steps.some(s => !s.trim()) || !Array.isArray(plan.needs)) {
@@ -159,7 +161,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     throw new Error("Missing Adaptive schedule.");
   }
   if (goal.specification && (!plan.needs.length || (Array.isArray(requirements) && requirements.length))) {
-    applyReview(goal,requirements,review);
+    applyReview(goal,requirements,review,reading);
     plan.needs = [...new Set([...plan.needs,...goal.specification.review!.questions])];
   }
   return plan;

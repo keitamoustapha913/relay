@@ -49,18 +49,22 @@ export async function renameSession(cli: string, threadId: string, name: string)
   }
 }
 
-// Some Codex versions omit threadSource from list results for app-server sessions.
+// Some Codex versions omit threadSource from list results for exec and app-server sessions.
 function isHarnessSession(session: Session & { source: string; threadSource: string; path?: string }) {
-  if (session.source === "exec" || session.source === "cli" || session.threadSource === "terminal_harness") return true;
-  if (!session.path) return false;
+  if (session.threadSource === "relay_independent_reader") return false;
+  const ordinary = session.source === "exec" || session.source === "cli";
+  if (session.threadSource === "terminal_harness") return true;
+  if (!session.path || session.threadSource) return ordinary;
   try {
     const fd = openSync(session.path, "r");
     try {
       const header = Buffer.alloc(4096);
       readSync(fd, header);
-      return header.toString().split("\n", 1)[0].includes('"thread_source":"terminal_harness"');
+      const meta = header.toString().split("\n", 1)[0];
+      if (meta.includes('"thread_source":"relay_independent_reader"')) return false;
+      return ordinary || meta.includes('"thread_source":"terminal_harness"');
     } finally { closeSync(fd); }
-  } catch { return false; }
+  } catch { return ordinary; }
 }
 
 export async function listSessions(cli: string, current: string | null) {

@@ -1,3 +1,4 @@
+import type { Reading } from "./independent.ts";
 import { referenceReport, referenceGuide, resolveReferences, type Reference } from "./references.ts";
 import { boundary, combinedText, describeGroup, ruleReport } from "./rules.ts";
 import { structure, locator, describeCitation, outline, type Citation, type Structure } from "./structure.ts";
@@ -22,6 +23,7 @@ export type Specification = {
   files: Source[];
   indexDigest?: string;
   references?: Reference[];
+  reading?: Reading;
   requirements?: Requirement[];
   unmatched?: number;
   review?: Review;
@@ -81,7 +83,7 @@ function textFile(path: string) {
 }
 
 // Store the outline separately, so a long document isn't rewritten with each progress update.
-function indexes(goal: Goal) {
+export function indexes(goal: Goal) {
   const spec = goal.specification!;
   let result: Record<string, Structure> = {};
   if (spec.indexDigest) {
@@ -306,6 +308,7 @@ export function requirementList(goal: Goal, details = false) {
   }
   if (spec.requirements?.some((r) => r.meaning?.groups)) lines.push(...combinedText(spec.requirements, details));
   lines.push(...referenceReport(spec, details));
+  if (details && spec.reading) lines.push(...readingSummary(spec.reading));
   if (spec.review) lines.push(describeReview(spec.review, details));
   if (spec.unmatched)
     lines.push(
@@ -313,4 +316,17 @@ export function requirementList(goal: Goal, details = false) {
     );
   if (details) lines.push("Saved originals · " + folder(spec.id));
   return lines.join("\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+}
+
+function readingSummary(r: Reading) {
+  return [
+    "Independent reading · " + r.reason,
+    "First reading · " + r.first.length + " items · Separate reading · " + r.second.length + " items",
+    "Extra reading · " +
+      (r.ms / 1000).toFixed(1) +
+      " s · " +
+      (r.tokens === undefined ? "token count unavailable" : r.tokens.toLocaleString("en-US") + " tokens"),
+    ...(r.unmatched ? [r.unmatched + " items could not be matched to the original text."] : []),
+    "These counts are drafts. Only the reviewed requirements guide the work.",
+  ];
 }
