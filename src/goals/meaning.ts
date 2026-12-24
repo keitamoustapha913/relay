@@ -1,3 +1,4 @@
+import { classifications, type Classification } from "./passages.ts";
 import { outcomes, type Decision } from "./reconciliation.ts";
 import { joins, operators, roles, type Group } from "./rules.ts";
 import type { Goal } from "./goal.ts";
@@ -22,6 +23,8 @@ export type Meaning = {
   groups?: Group[];
 };
 export type Review = {
+  passages?: Classification[];
+  passageSummary?: string;
   decisions?: Decision[];
   allowed: string;
   forbidden: string;
@@ -75,6 +78,7 @@ export const reviewFields = {
     }),
   ),
   review: object({
+    passages: list(object({ ids: list(string), kind: { type: "string", enum: classifications }, reason: string })),
     forbidden: string,
     allowed: string,
     findings: list(object({ kind: { type: "string", enum: problems }, issue: string, resolution: string })),

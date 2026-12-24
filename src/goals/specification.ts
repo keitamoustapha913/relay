@@ -1,3 +1,4 @@
+import { auditPassages, passageReport, type Classification } from "./passages.ts";
 import { comparisonReport } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
 import { referenceReport, referenceGuide, resolveReferences, type Reference } from "./references.ts";
@@ -120,6 +121,19 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
   return id.startsWith("R") ? ruleReport(goal.specification, id) : showStructure(goal, id);
 }
 
+function originalText(goal: Goal, selected: string) {
+  const spec = goal.specification!;
+  return selected === "P"
+    ? goal.objective
+    : selected.startsWith("V")
+      ? revisions(goal)[Number(selected.slice(1)) - 1]
+      : readFileSync(sourcePath(spec, spec.files[Number(selected.slice(1)) - 1]), "utf8");
+}
+
+export function passageAudit(goal: Goal, notes: Classification[], index = indexes(goal)) {
+  return auditPassages(goal.specification!, index, (id) => originalText(goal, id), notes);
+}
+
 export function showStructure(goal: Goal, query = "") {
   const spec = goal.specification;
   if (!spec?.indexDigest) return "No saved document outline for this goal.";
@@ -133,12 +147,7 @@ export function showStructure(goal: Goal, query = "") {
   if (passage) {
     const block = index[selected]?.passages?.find((p) => p.id === passage);
     if (!block || !names.has(selected)) return "Unknown passage. Choose one from /goal review.";
-    const text =
-      selected === "P"
-        ? goal.objective
-        : selected.startsWith("V")
-          ? revisions(goal)[Number(selected.slice(1)) - 1]
-          : readFileSync(sourcePath(spec, spec.files[Number(selected.slice(1)) - 1]), "utf8");
+    const text = originalText(goal, selected);
     const lines = text.split(/\r\n?|\n/);
     const last = block.through ?? block.last;
     const excerpt = lines
@@ -162,6 +171,8 @@ export function showStructure(goal: Goal, query = "") {
             (spec.files[Number(id.slice(1)) - 1]?.copy ? "No text outline for this file type" : "Path only"),
     );
   }
+  if (spec.review?.passages)
+    lines.push(...passageReport(passageAudit(goal, spec.review.passages, index), selected));
   if (!selected) lines.push("Use /goal review followed by a source ID to see all passages.");
   else if (index[selected]?.passages.length)
     lines.push("Read a passage with /goal review " + selected + ":" + index[selected].passages[0].id);
@@ -326,6 +337,8 @@ export function requirementList(goal: Goal, details = false) {
   if (details && spec.reading) lines.push(...readingSummary(spec.reading));
   if (details && spec.reading && spec.review?.decisions)
     lines.push(...comparisonReport(spec.reading, spec.review.decisions));
+  if (details && spec.review?.passages) lines.push(...passageReport(passageAudit(goal, spec.review.passages)));
+  else if (spec.review?.passageSummary) lines.push(spec.review.passageSummary);
   if (spec.review) lines.push(describeReview(spec.review, details));
   if (spec.unmatched)
     lines.push(

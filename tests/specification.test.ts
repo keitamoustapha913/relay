@@ -816,3 +816,129 @@ test("an unresolved comparison blocks approval, and evidence must match the save
   assert.deepEqual(g.specification!.review!.questions, [ask.reason]);
   assert.throws(() => approve(g), /not ready/);
 });
+
+test("passage review counts headings, nested list text and rows once, with gaps first", async () => {
+  const { reviewRequest } = await import("../src/goals/specification.ts");
+  const path = join(home, "passages.md");
+  writeFileSync(
+    path,
+    [
+      "# Policy",
+      "",
+      "Some background.",
+      "",
+      "- Rules",
+      "  - Hide emails.",
+      "  - Log exports.",
+      "",
+      "| Role | Access |",
+      "| --- | --- |",
+      "| Admin | Allowed |",
+      "| Guest | Denied |",
+    ].join("\r\n"),
+  );
+  const g = goal([path]);
+  g.objective = "Explain the policy.";
+  preserve(g);
+  const row = (quote: string, source = "F1") => ({
+    ...rule,
+    quote,
+    text: quote,
+    source,
+    condition: "",
+    exception: "",
+  });
+  const rows = [row(g.objective, "P"), row("Hide emails."), row("| Admin | Allowed |")];
+  const passages = [
+    { ids: ["F1:S001"], kind: "heading" as const, reason: "Names the policy." },
+    { ids: ["F1:P001", "F1:P002", "F1:R001"], kind: "background" as const, reason: "Context and labels." },
+    { ids: ["F1:I002"], kind: "requirement" as const, reason: "The remaining text is a list marker." },
+  ];
+  applyReview(g, rows, { ...review, passages });
+  const summary = requirementList(g);
+  assert.match(summary, /7 classified · 2 need review/);
+  assert.doesNotMatch(summary, /Context and labels/);
+  saveGoal("passages", g);
+  rmSync(path);
+  const saved = loadGoal("passages")!;
+  const report = requirementList(saved, true);
+  assert.match(report, /F1:I003 · Item · line 7 · in F1:L002 · No review recorded/);
+  assert.match(report, /F1:R003 · Row · line 12 · in F1:T001 · No review recorded/);
+  assert.match(report, /F1:R002 · Row · line 11 · in F1:T001 · R003 required/);
+  assert.ok(report.indexOf("No review recorded") < report.indexOf("Names the policy"));
+  assert.match(reviewRequest(saved, "review F1")!, /F1:R003 · Row/);
+  assert.equal(requirementList(saved), summary);
+  const before = JSON.stringify(g.specification);
+  for (const invalid of [
+    [...passages, passages[0]],
+    [{ ...passages[0], ids: ["F1:P900"] }],
+    [{ ...passages[0], reason: "" }],
+  ]) {
+    assert.throws(() => applyReview(g, rows, { ...review, passages: invalid }), /passage/i);
+    assert.equal(JSON.stringify(g.specification), before);
+  }
+});
+
+test("partial and repeated quotes never account for an entire passage on their own", () => {
+  const g = goal();
+  g.objective = "🌳 Save. Hide emails.\n\nLog exports.\n\nLog exports.";
+  g.autonomous = { revisions: ["Keep the timestamp."] };
+  preserve(g);
+  const row = (quote: string, source = "P") => ({
+    ...rule,
+    source,
+    quote,
+    text: quote,
+    condition: "",
+    exception: "",
+  });
+  applyReview(g, [row("🌳 Save."), row("Log exports.")], { ...review, passages: [] });
+  assert.match(requirementList(g, true), /P:P001 · Paragraph · line 1 · Partly quoted/);
+  assert.match(requirementList(g, true), /0 classified · 4 need review/);
+  applyReview(g, [row("Hide emails."), row("🌳 Save."), row("Log exports.", "P@3")], {
+    ...review,
+    passages: [
+      { ids: ["V1:P001"], kind: "requirement", reason: "Keep timestamps." },
+      { ids: ["P:P003"], kind: "unclear", reason: "Check the duplicate." },
+    ],
+  });
+  const report = requirementList(g, true);
+  assert.match(report, /2 classified · 2 need review/);
+  assert.match(report, /V1:P001 .*Missing requirement link/);
+  assert.match(report, /P:P003 .*Unclear/);
+});
+
+test("line-only, binary and path-only sources are reported separately", () => {
+  const files = ["test.json", "test.pdf", "test.bin"].map((n) => join(home, n));
+  for (const path of files) writeFileSync(path, "test");
+  const g = goal(files);
+  g.objective = "Read these.";
+  preserve(g);
+  applyReview(g, [{ ...rule, text: g.objective, quote: g.objective }], { ...review, passages: [] });
+  const report = requirementList(g, true);
+  assert.match(report, /1 classified · 0 need review · 3 sources without passage tracking/);
+  assert.match(report, /F1 · Line locations only/);
+  assert.match(report, /F2 · No text outline/);
+  assert.match(report, /F3 · Path only/);
+});
+
+test("passage totals include entries beyond the prompt and report limits", async () => {
+  const { reviewRequest } = await import("../src/goals/specification.ts");
+  const { reviewGuide } = await import("../src/goals/coverage.ts");
+  const g = goal();
+  g.objective = Array.from({ length: 185 }, (_, i) => "Save record " + i + ".").join("\n\n");
+  preserve(g);
+  const first = { ...rule, text: "Save record 0.", quote: "Save record 0.", condition: "", exception: "" };
+  const guide = reviewGuide(g, [first]);
+  assert.match(guide, /P:P180/);
+  assert.doesNotMatch(guide, /P:P181/);
+  applyReview(g, [first], {
+    ...review,
+    passages: [{ ids: ["P:P001"], kind: "example", reason: "Illustrative only." }],
+  });
+  const report = requirementList(g, true);
+  assert.match(report, /0 classified · 185 need review/);
+  assert.match(report, /Check conflicting labels/);
+  assert.match(report, /Showing 60 passages/);
+  assert.match(reviewRequest(g, "review P")!, /P:P185 .*No review recorded/);
+});

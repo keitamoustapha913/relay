@@ -528,7 +528,7 @@ relay --version        Show the installed version`);
           const reading = await independentReading(goal,draft.requirements,thread.id,
             readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
           terminalOutput.log("Checking for missing or changed requirements…");
-          const result = await read(prompt+"\n"+reviewGuide(draft.requirements,false,reading),withComparison(reviewSchema,!!reading));
+          const result = await read(prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading),withComparison(reviewSchema,!!reading));
           applyReview(goal,result.requirements,result.review,reading);
         }
         terminalOutput.log(requirementList(goal));

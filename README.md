@@ -140,6 +140,14 @@ Use the IDs shown in your own outline. For example, `F1:R002` means the second t
 
 Relay saves the request and file outline in `structure.json` beside the originals. It builds revision outlines from the saved revisions. Prompts, Markdown, TXT and RST use Markdown structure rules. Other supported plain-text files and documents above 25,000 lines or 2 million UTF-16 code units get line locations only. Images, PDF, Office, RTF and path-only references have no text outline. Earlier saved goals keep their previous format. The outline records where passages are, without claiming their meaning has been reviewed.
 
+### Checking for skipped passages
+
+During the existing review, Relay accounts for headings, paragraphs, individual list items, table rows, code blocks and other indexed text. A heading covers its title alone. Nested text is counted once. Relay uses exact, uniquely located quotations and the reviewer’s explicit classifications. A partial quotation alone leaves a gap. A passage may also be classified as background, an example, a definition, superseded wording or outside the task.
+
+`/goal review` shows passages needing attention first, including missing links, unclear meaning and conflicting labels. It shows up to 60 entries. Append the source ID, for example `/goal review F1`, for the full source list. The review prompt includes up to 180 passage IDs and points to the saved outline for more. Local checks still count every indexed passage. Files without a usable outline are reported separately. Earlier reviews and minimal Adaptive edits retain their original format.
+
+A gap warns you that a passage needs attention. Only unresolved questions or existing approval checks pause work. A classification records a review decision and cannot guarantee that every obligation was understood.
+
 ### Reviewing the meaning of your request
 
 When Relay runs two readings, `/goal review` shows their comparison. For example, “Corrected · A1 + B3 → R002” means the first item from reading A and the third from reading B were checked against the source and corrected in requirement R002. A rule found by just one reading can be kept. The review can also recover a rule missed by both. Rejected proposals stay out of the requirements, and unresolved questions pause work.
