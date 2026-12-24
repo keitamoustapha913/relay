@@ -50,7 +50,10 @@ export function completion(goal: Goal) {
       reason:
         "Required checks still open · " +
         checks.gaps
-          .map((i) => i.check.id + " (" + i.check.requirement + ", " + i.status + ")")
+          .map(
+            (i) =>
+              i.check.id + " (" + i.check.requirement + ", " + i.status + ")" + (i.needed ? " · " + i.needed : ""),
+          )
           .join(", ")
           .slice(0, 620) +
         ". See /goal review.",

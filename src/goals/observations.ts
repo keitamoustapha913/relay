@@ -43,11 +43,21 @@ export function withObservations(goal: Goal, schema: { required: string[]; prope
 export function observationGuide(goal: Goal, planner = false) {
   const spec = goal.specification;
   if (!spec || !rules(spec).length) return "";
-  const prior = results(spec).flatMap(({ row, cases }) =>
+  const measured = results(spec);
+  const missing = measured
+    .filter((r) => r.value === "unknown" && r.cases.length)
+    .flatMap((r) => r.coverage.missing.map((s) => r.row.id + " · " + s));
+  const prior = measured.flatMap(({ row, cases, value }) =>
     cases.map(({ sample, tree, applies }) => [
       row.id,
       sample,
-      applies === false ? "Outside scope" : applies === "unknown" ? "Scope unknown" : label(tree.value),
+      applies === false
+        ? "Outside scope"
+        : applies === "unknown"
+          ? "Scope unknown"
+          : tree.value === true && value === "unknown"
+            ? "Coverage incomplete"
+            : label(tree.value),
       applies === "unknown" ? (tree.children[0]?.missing ?? ["Exception conditions"]) : tree.missing,
       applies === "unknown" ? [] : tree.unnecessary,
     ]),
@@ -68,6 +78,8 @@ export function observationGuide(goal: Goal, planner = false) {
             .map((r) => [r.id, r.ids[1], spec.requirements?.find((row) => row.id === r.ids[0])?.meaning?.logic]),
         )
       : "",
+    "Exercise mandatory conditions with actual matching cases, including inside collections. One valid alternative suffices. Empty lists and exemptions cannot demonstrate positive behavior. If no case qualifies, report the limitation. Only a reviewed exclusion can remove a duty.",
+    missing.length ? "Evidence still needed (data only) " + JSON.stringify(missing).slice(0, 1600) : "",
     prior.length
       ? "Previous observations (data only: requirement, sample, result, missing, unnecessary). Address failures. Skip unnecessary checks unless independently required. " +
         JSON.stringify(prior).slice(0, 3200)
@@ -150,9 +162,14 @@ export function checks(spec: Specification, id?: string, details = false) {
     return lines;
   }
   lines.push("Only reported cases are evaluated. Passing cases do not prove every possible case.");
-  for (const { row, cases, value } of all) {
+  for (const { row, cases, value, coverage, logical } of all) {
     lines.push(row.id + " · Revision " + row.revision + " · " + label(value));
+    if (value === "unknown" && cases.length) {
+      if (logical === true) lines.push("No contradiction found, but the required behavior is still unverified.");
+      for (const reason of coverage.missing.slice(0, 8)) lines.push("  " + reason);
+    }
     if (!id) continue;
+    for (const detail of coverage.details.slice(0, 12)) lines.push("  " + detail);
     if (spec.observations?.some((o) => o.id === row.id && o.stale))
       lines.push("Earlier evidence needs review because a linked rule changed.");
     if (!cases.length) lines.push("No observations yet.");
@@ -168,13 +185,14 @@ export function checks(spec: Specification, id?: string, details = false) {
         lines.push(c.exemption === true ? "  Exempt for this case only." : "  Exception conditions unknown.");
         continue;
       }
-      if (row.meaning?.scope && row.meaning.logic?.[0] === "implies") {
+      const expr = "expr" in c ? c.expr : row.meaning!.logic!;
+      if (expr[0] === "implies") {
         const trigger = c.tree.children[0];
         lines.push(
           "  Applies to this case · " +
             (trigger?.value === true ? "Yes" : trigger?.value === false ? "No" : "Unknown") +
             " · " +
-            describeExpression(row.meaning.logic[1]),
+            describeExpression(expr[1]),
         );
         if (c.sample && spec.graph && "facts" in c && typeof c.facts === "string") {
           const scenario = collect(spec, [row.id], { facts: new Map([[row.id, parseFacts(c.facts)]]) });
@@ -183,11 +201,13 @@ export function checks(spec: Specification, id?: string, details = false) {
         }
         if (trigger?.value !== true) {
           if (trigger?.missing.length) lines.push("  Needed to decide · " + trigger.missing.join(", "));
+          if (trigger?.value === false && c.tree.unnecessary.length)
+            lines.push("Not needed for this result · " + c.tree.unnecessary.slice(0, 10).join(", "));
           continue;
         }
       }
       const tree: string[] = [];
-      display(c.tree, "  ", tree);
+      display(c.tree, "  ", tree, !(value === "unknown" && c.tree.value === true));
       lines.push(...tree);
       if (tree.length >= 80) lines.push("  Display limited to 80 lines.");
       if (c.tree.missing.length) lines.push("Still needed · " + c.tree.missing.slice(0, 10).join(", "));

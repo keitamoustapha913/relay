@@ -254,6 +254,12 @@ test("malformed observations remain unknown, can be corrected, and never leak in
   observe(g, [ok, { ...sample, facts: "invalid" }]);
   assert.match(checks(g.specification!)[0], /checks · Unknown/);
   observe(g, [ok]);
+  // The corrected 9 MB observation is valid but cannot test the over-10 MB duty.
+  assert.match(checks(g.specification!)[0], /checks · Unknown/);
+  assert.match(reviewRequest(g, "review R001")!, /No applicable case tested/);
+  observe(g, [
+    { ...sample, sample: "Actual large export", facts: '{"size":{"value":"11","unit":"MB"},"background":true}' },
+  ]);
   assert.match(checks(g.specification!)[0], /checks · Confirmed/);
   assert.match(checks(g.specification!, "R001", true).join("\n"), /Not needed for this result · background/);
 });
@@ -265,4 +271,111 @@ test("a false input to a successful prohibition is not labeled as a failed check
   const report = reviewRequest(g, "review R001")!;
   assert.match(report, /Confirmed · Not\s+False · edited/);
   assert.doesNotMatch(report, /Failed · edited/);
+});
+
+const { assessment, recordVerification } = await import("../src/goals/verification.ts");
+const { inspectSaved } = await import("../src/goals/completion.ts");
+const admin: Expression = ["implies", ["fact", "admin"], ["fact", "mfa"]];
+const endpoints: Expression = ["forall", "endpoints", admin];
+function measured(expr: Expression) {
+  const text = "Check the required behavior in every relevant case.";
+  const g: Goal = { objective: text, references: [], step: 0, status: "paused" };
+  preserve(g);
+  applyReview(g, [{ ...rule, text, quote: text, logic: JSON.stringify(expr) }], review);
+  assert.equal(assessment(g.specification!).items[0].check.level, "F3");
+  return g;
+}
+function checkCase(g: Goal, facts: unknown, name = "Inventory") {
+  observe(g, [
+    { ...sample, sample: name, facts: JSON.stringify(facts), evidence: "Inspected the recorded operations." },
+  ]);
+  g.status = "done";
+  checkCompletion(g);
+  return assessment(g.specification!).items[0].status;
+}
+const inventory = (...items: unknown[]) => ({ endpoints: { complete: true, items } });
+test("a universal rule needs actual applicable evidence without changing mathematical truth", () => {
+  const g = measured(endpoints);
+  for (const data of [inventory(), inventory({ admin: false }), inventory({ mfa: true })]) {
+    assert.equal(evaluate(endpoints, data).value, true);
+    assert.equal(checkCase(g, data), "unknown");
+    assert.notEqual(g.status, "done");
+  }
+  assert.equal(checkCase(g, inventory({ admin: false }, { admin: true, mfa: true })), "passed");
+  assert.equal(g.status, "done");
+  assert.equal(checkCase(g, inventory({ admin: true, mfa: false }, { admin: true, mfa: true })), "failed");
+});
+test("unknown applicability and incomplete lists cannot be masked by a successful member", () => {
+  const g = measured(endpoints);
+  assert.equal(checkCase(g, inventory({ admin: true, mfa: true }, { mfa: true })), "unknown");
+  assert.equal(checkCase(g, { endpoints: { complete: false, items: [{ admin: true, mfa: true }] } }), "unknown");
+  assert.equal(checkCase(g, { endpoints: { complete: false, items: [{ admin: true, mfa: false }] } }), "failed");
+});
+test("independent conditional duties each need an active case, with no facts pooled across samples", () => {
+  const g = measured(["all_of", admin, ["implies", ["fact", "export"], ["fact", "logged"]]]);
+  assert.equal(checkCase(g, { admin: true, mfa: true, export: false }, "login"), "unknown");
+  assert.match(observationGuide(g, true), /export.*logged/);
+  assert.equal(checkCase(g, { admin: false, export: true, logged: true }, "report"), "passed");
+  assert.equal(checkCase(g, { admin: true, export: false }, "login"), "unknown");
+});
+test("an inactive alternative cannot prove an OR or exclusive choice, one real alternative suffices", () => {
+  for (const op of ["any_of", "exactly_one_of"] as const) {
+    const g = measured([op, admin, ["fact", "alternative"]]);
+    assert.equal(checkCase(g, { admin: false, alternative: false }), "unknown");
+    assert.equal(checkCase(g, { admin: true, mfa: false, alternative: true }), "passed");
+  }
+});
+test("nested conditions, existential witnesses and verified absence stay distinct", () => {
+  const g = measured(["implies", ["fact", "enabled"], endpoints]);
+  assert.equal(checkCase(g, { enabled: true, ...inventory({ admin: false }) }), "unknown");
+  assert.equal(checkCase(g, { enabled: true, ...inventory({ admin: true, mfa: true }) }), "passed");
+  const exists = measured(["exists", "endpoints", admin]);
+  assert.equal(checkCase(exists, inventory({ admin: false })), "unknown");
+  assert.equal(checkCase(exists, inventory()), "failed");
+  assert.equal(
+    checkCase(exists, { endpoints: { complete: false, items: [{ admin: true, mfa: true }] } }),
+    "passed",
+  );
+  assert.equal(checkCase(measured(["not", ["exists", "endpoints", ["fact", "unsafe"]]]), inventory()), "passed");
+});
+test("saved passes are reassessed and a denied follow-up cannot use another automatic attempt", () => {
+  const g = measured(endpoints);
+  checkCase(g, inventory({ admin: false }));
+  g.status = "done";
+  saveGoal("vacuous", g);
+  const saved = loadGoal("vacuous")!;
+  inspectSaved(saved);
+  assert.equal(saved.status, "paused");
+  assert.match(reviewRequest(saved, "review R001")!, /No applicable case.*admin/i);
+  saved.note = { current: "MFA", verified: "", next: "", decisions: "", remaining: "" };
+  recordVerification(saved, [
+    {
+      id: "VER-0001",
+      version: 1,
+      implementation: "implemented",
+      result: "blocked",
+      artifact: "Admin",
+      method: "Read settings",
+      observed: "Access denied",
+      limitation: "No access",
+    },
+  ]);
+  saved.status = "done";
+  checkCompletion(saved);
+  assert.equal(saved.status, "blocked");
+  assert.equal(assessment(saved.specification!).blocked, 1);
+});
+test("an applicable member of one group cannot prove a different group's existential duty", () => {
+  const g = measured(["forall", "teams", ["exists", "endpoints", admin]]);
+  const a = inventory({ admin: true, mfa: true });
+  const b = inventory({ admin: false });
+  assert.equal(checkCase(g, { teams: { complete: true, items: [a, b] } }), "unknown");
+  assert.equal(checkCase(g, { teams: { complete: true, items: [a, a] } }), "passed");
+});
+test("an empty list and an unknown trigger never supply a mandatory nested condition", () => {
+  const g = measured(["all_of", ["fact", "online"], endpoints]);
+  assert.equal(checkCase(g, { online: true, ...inventory() }), "unknown");
+  assert.equal(checkCase(g, { online: true, ...inventory({ admin: true, mfa: true }) }), "passed");
+  assert.equal(checkCase(g, { online: true, ...inventory({ mfa: true }) }), "unknown");
+  assert.match(observationGuide(g), /whether admin applies/);
 });

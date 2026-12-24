@@ -272,11 +272,14 @@ export function assessment(spec: Specification) {
         if (check.level === "F3") {
           const result = measured.get(row.id);
           if (result?.cases.length || result?.gap) {
-            const expr = row.meaning?.logic;
-            const actual = result.cases.some(
-              (c) => c.applies === true && (expr?.[0] !== "implies" || c.tree.children[0]?.value === true),
-            );
-            status = result.value === false ? "failed" : result.value === true && actual ? "passed" : "unknown";
+            status =
+              result.value === false
+                ? "failed"
+                : result.value === true
+                  ? "passed"
+                  : report?.result === "blocked"
+                    ? "blocked"
+                    : "unknown";
             if (status === "passed" || status === "failed") built = "implemented";
           } else if (!report && spec.observations?.some((o) => o.id === row.id && o.stale)) status = "outdated";
         }
@@ -285,7 +288,9 @@ export function assessment(spec: Specification) {
           built = "unknown";
         }
         if (reason) status = "not applicable";
-        return { check, status, built, report };
+        const needed =
+          check.level === "F3" && status === "unknown" ? measured.get(row.id)?.coverage.missing[0] : undefined;
+        return { check, status, built, report, needed };
       });
       const all = items.length > 0 && items.every((i) => i.status === "passed");
       const verification = reason

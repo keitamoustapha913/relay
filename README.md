@@ -258,7 +258,11 @@ Use `/goal review` for the overall results. Use `/goal review R002` to see the i
 - **Failed** means a reported case violates the rule. Relay blocks completion until the failure is addressed. A new observation for the same case and revision replaces the active result and preserves the earlier evidence.
 - **Unknown** means evidence is missing, incomplete or incompatible. Mandatory checks need current evidence before completion. Relay keeps different cases separate.
 
-The evaluator supports nested all, any, exactly one, negation and one-way conditions. It compares exact decimal quantities with matching units. For “every” and “at least one,” a partial list can establish a violation or a qualifying example respectively. A known complete empty list satisfies “every” and fails “at least one.”
+The evaluator supports nested all, any, exactly one, negation and one-way conditions. It compares exact decimal quantities with matching units. For “every” and “at least one,” a partial list can establish a violation or a qualifying example respectively. A known complete empty list satisfies “every” in logic and fails “at least one.”
+
+Relay separately checks whether the observations actually exercise the required behavior. For example, “Every administrative endpoint requires a second sign-in check” remains **unverified** if the list is empty or contains only public endpoints. Only a reviewed exclusion can remove the duty. An empty, complete inventory can still prove an explicit absence requirement, such as “No unsafe endpoints exist.”
+
+For nested rules, each mandatory condition needs a matching case. Distinct cases can exercise independent duties. A condition and its outcome must come from the same case. If each team needs at least one qualifying member, Relay checks each team separately. Valid alternatives require only one matching choice. Use `/goal review R001` to see which conditions applied and what remains untested. Saved observations are evaluated again on review and resume.
 
 Before and after are strict. Within includes the deadline and uses elapsed milliseconds on one timeline. Until needs continuous coverage from the start up to the event, excluding the event itself. An isolated reading cannot establish continuous coverage.
 
