@@ -55,6 +55,9 @@ function goal(...items: { text: string; [key: string]: unknown }[]) {
 }
 const backup = () => goal(rule("The backup must restore the original records."));
 const yes: Verdict = {
+  outcome: "met",
+  facts: [1],
+  observed: "The fixture recorded the requested result.",
   concern: "none",
   rule: "",
   basis: "primary",
@@ -69,6 +72,9 @@ const yes: Verdict = {
   recommendation: "",
 };
 const no: Verdict = {
+  outcome: "unverified",
+  facts: [1],
+  observed: "Only the name was checked.",
   concern: "evidence",
   rule: "R001",
   basis: "neither",
@@ -188,7 +194,15 @@ test("no receipt, copied verdict, unrelated worker, truncated, printed, missing 
 test("batch independent workers, preserve separate results and reject partial, unsupported or contradictory verdicts", async () => {
   const g = goal(rule("Restore all records."), rule("Preserve all files.")),
     s = g.specification!;
-  const duplicate = { ...yes, coverage: "partial" as const, missing: "Inspect every file." };
+  const duplicate = {
+    ...yes,
+    outcome: "unverified" as const,
+    conclusion: "unsupported" as const,
+    rule: "R002",
+    concern: "coverage" as const,
+    coverage: "partial" as const,
+    missing: "Inspect every file.",
+  };
   const second = report("All 42 paths and content hashes match", "VER-0002");
   submit(g);
   submit(g, [tool(second.observed, "node compare.mjs")], second);
@@ -573,5 +587,93 @@ test("unrelated citations cannot steer recovery and speculation cannot excuse in
     await reviewMethods(g.specification!, async () => answer(v), signal);
     assert.equal(completion(g).state, "checks");
     assert.doesNotMatch(verificationGuide(g), /Invent a new project/);
+  }
+});
+
+test("witnessed facts precede the claim and distinguish repair from obtaining proof", async () => {
+  for (const outcome of ["met", "violation", "conflict", "unverified"] as const) {
+    const g = backup(),
+      s = g.specification!;
+    const text = {
+      met: "Recovery yielded all 32 rows",
+      violation: "Restored 30 of 32 source rows",
+      conflict: "Two complete reads disagree",
+      unverified: "Only the archive name was read",
+    }[outcome];
+    submit(g, [tool(text)], { ...report(), receipt: text });
+    await reviewMethods(
+      s,
+      async (prompt, _, schema) => {
+        const data = JSON.parse(prompt.split("\n").at(-1)!)[0].case;
+        assert.deepEqual(data.output, { "1": text });
+        assert.ok(Object.keys(data).indexOf("output") < Object.keys(data).indexOf("claim"));
+        assert.ok(JSON.stringify(schema).indexOf('"facts"') < JSON.stringify(schema).indexOf('"outcome"'));
+        return answer({
+          ...(outcome === "met" ? yes : no),
+          outcome,
+          observed: text,
+          reason: "Compared recovery with the snapshot.",
+          relevance: "yes",
+        });
+      },
+      signal,
+    );
+    const item = assessment(s).items[0];
+    assert.equal(item.status, outcome === "met" ? "passed" : outcome === "violation" ? "failed" : "unknown");
+    assert.ok(reviewRequest(g, "review R001")!.includes(text));
+    if (outcome === "violation") assert.match(item.needed!, /Correct the affected work/);
+    if (outcome === "unverified" || outcome === "conflict") assert.match(item.needed!, /before changing the work/);
+    submit(g, [tool(text)], { ...report(), receipt: text });
+    await reviewMethods(s, read, signal);
+    assert.equal(s.reviews!.calls, 1);
+  }
+});
+test("unsupported fact citations, missing facts and incompatible decisions cannot pass or trigger a repair", async () => {
+  for (const response of [
+    { ...yes, facts: [] },
+    { ...yes, facts: [2] },
+    { ...yes, facts: [11] },
+    { ...yes, observed: " " },
+    { ...yes, outcome: "conflict" as const },
+    { ...yes, outcome: "violation" as const },
+    { ...no, outcome: "violation" as const, rule: "R007" },
+    { ...no, outcome: "violation" as const, facts: [0] },
+  ]) {
+    const g = backup();
+    submit(g);
+    await reviewMethods(g.specification!, async () => answer(response), signal);
+    assert.equal(assessment(g.specification!).items[0].status, "unknown");
+  }
+});
+test("a previous pass without a fact assessment reopens and can be verified once", async () => {
+  const g = backup(),
+    s = g.specification!;
+  submit(g);
+  await reviewMethods(s, read, signal);
+  const audit = assessment(s).items[0].report!.audit!;
+  delete audit.verdict.outcome;
+  delete audit.verdict.facts;
+  s.reviews!.cache = [];
+  assert.equal(assessment(s).items[0].status, "unknown");
+  submit(g);
+  await reviewMethods(s, read, signal);
+  assert.equal(assessment(s).passed, 1);
+  assert.equal(s.reviews!.calls, 2);
+});
+test("an observed omission and missing inventory are distinct coverage findings", async () => {
+  for (const outcome of ["violation", "unverified"] as const) {
+    const g = goal(rule("Every approved record must be exported."));
+    const text =
+      outcome === "violation"
+        ? "Approved A and B. Export contains A only."
+        : "Export contains A. Approval list unavailable.";
+    submit(g, [tool(text)], { ...report(), receipt: text });
+    await reviewMethods(
+      g.specification!,
+      async () => answer({ ...no, outcome, concern: "coverage", observed: text, reason: text }),
+      signal,
+    );
+    const item = assessment(g.specification!).items[0];
+    assert.equal(item.status, outcome === "violation" ? "failed" : "unknown");
   }
 });

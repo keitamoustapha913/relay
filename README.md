@@ -400,6 +400,16 @@ Relay asks Luna to judge the subject named in the original requirement. If the t
 
 Luna identifies missing evidence, incomplete coverage or genuinely ambiguous wording and cites the relevant requirement. Relay checks that the citation belongs to this check. A hypothetical extra scenario can appear in `/goal review` without becoming a new task. A missing or unrelated citation leaves the result unresolved. This happens in the existing review request. See the [scope benchmark](docs/verification-benchmark.md#phase-4ap-results).
 
+### What happened and what remains uncertain
+
+Use `/goal review R001` to see the inspector's observation and decision for a requirement. Relay numbers the results of each check. In the same request Luna identifies the evidence, summarizes what happened and compares it with the rule and the builder's account. Only observed results receive reference numbers. Relay validates them locally and keeps the short summary with the decision.
+
+- **Verified** means the evidence supports the requirement and the method passed review.
+- **Violation** means the evidence establishes a breach. Relay directs the builder to correct the affected work and check it again.
+- **Unverified** means the evidence is missing, contradictory or insufficient. Relay asks the builder to resolve that uncertainty before editing. The check remains open.
+
+For example, a missing record in a complete comparison can establish a violation. If the source list is incomplete, Relay needs more evidence. A reviewer's interpretation can still be mistaken. Older passes without a fact assessment need fresh evidence on resume. See the [qualitative verification benchmarks](docs/qualitative-benchmark.md).
+
 ### How Relay checks the test itself
 
 A deletion test can report zero customers while counting only active accounts. Relay now looks for the script, its helpers and the filters they use. It includes relevant excerpts in the existing Luna review. The inspector reads permitted project snapshots and selected tool fields. It never runs those scripts itself.

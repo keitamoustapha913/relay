@@ -1,5 +1,6 @@
 // Metered review of synthetic tool results. Local intake checks are tested
 // separately so even deliberately inconsistent reports reach the inspector.
+import { performance } from "node:perf_hooks";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -101,20 +102,27 @@ try {
   }
   const requests = jobs(),
     signal = AbortSignal.timeout(100000);
+  const expected = ["violation", "met", "violation", "unverified", "met"];
+  const start = performance.now();
   await evaluateMethods(spec, requests, reader, signal, snapshot(root));
+  const ms = Math.round(performance.now() - start);
   const results = requests.map(({ target: t }, i) => ({
     passed: accepted(t.audit),
     expected: cases[i].at(-1),
     edge: t.audit.verdict.edge,
+    outcome: t.audit.verdict.outcome,
     reason: t.audit.verdict.reason,
   }));
   const replay = jobs();
   await evaluateMethods(spec, replay, reader, signal, snapshot(root));
   const { calls, tokens, reused } = spec.reviews;
-  console.log(JSON.stringify({ calls, tokens, reused, results }));
+  console.log(JSON.stringify({ ms, calls, tokens, reused, results }));
   if (
     [...requests, ...replay].some(
-      ({ target: t }, i) => !t.audit?.verdict.edge || accepted(t.audit) !== cases[i % cases.length].at(-1),
+      ({ target: t }, i) =>
+        !t.audit?.verdict.edge ||
+        t.audit.verdict.outcome !== expected[i % cases.length] ||
+        accepted(t.audit) !== cases[i % cases.length].at(-1),
     ) ||
     calls !== 1 ||
     reused !== cases.length

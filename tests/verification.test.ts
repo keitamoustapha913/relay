@@ -605,6 +605,7 @@ test("the independent edge result must agree with the reported finding, includin
           edge === "violation"
             ? {
                 ...supported,
+                outcome: "violation",
                 rule: "R001",
                 concern: "evidence",
                 edge,

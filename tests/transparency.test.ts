@@ -74,7 +74,9 @@ function submit(goal: Goal, tools: Evidence[], alternativeReceipt = "", artifact
   recordVerification(goal, [report]);
 }
 const respond = (v: Partial<Verdict> = {}) => ({
-  response: JSON.stringify({ reviews: [{ id: 0, ...supported, ...v }] }),
+  response: JSON.stringify({
+    reviews: [{ id: 0, ...supported, ...(v.basis === "alternative" ? { facts: [11] } : {}), ...v }],
+  }),
   tokens: 10,
 });
 const read: Inspector = async () => respond();
@@ -123,6 +125,7 @@ test("a real query filter hidden behind a helper reaches the same review and cha
       prompt = p;
       return respond({
         basis: "neither",
+        outcome: "unverified",
         concern: "evidence",
         rule: "R001",
         assumptions: "The query silently skips inactive rows.",
