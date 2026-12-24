@@ -1,3 +1,4 @@
+import { verificationLines,type Verification } from "./verification.ts";
 import { changeLines, type ChangeRecord } from "./changes.ts";
 import { runtimeLines } from "./execution.ts";
 import { disputeLines, type Register as Disputes } from "./conflicts.ts";
@@ -40,6 +41,7 @@ export type Specification = {
   indexDigest?: string;
   references?: Reference[];
   reading?: Reading;
+  verification?:Verification;
   changes?: ChangeRecord[];
   earlierChecks?: Observation[];
   registry?: Registry;
@@ -148,6 +150,7 @@ export function reviewRequest(goal: Goal | undefined, command: string) {
     record,
     ...disputeLines(goal.specification, id),
     ...runtimeLines(goal, id),
+    ...verificationLines(goal.specification,id),
     ...changeLines(goal,id),
     ...(row?.meaning && goal.specification.graph ? explain(collect(goal.specification, [id])) : []),
     ...scopeLines(goal.specification.requirements ?? [], true, id),
@@ -367,7 +370,7 @@ export function requirementList(goal: Goal, details = false) {
       "Suggested checks · F1 requires judgment, F2 checks behavior or structure, F3 evaluates rules. Check each applicable part separately. Respect scope and access.",
     );
   lines.push(...policyLines(spec, details), ...disputeLines(spec));
-  if (details) lines.push(...changeLines(goal), ...runtimeLines(goal));
+  if (details) lines.push(...verificationLines(spec),...changeLines(goal), ...runtimeLines(goal));
   if (details && goal.autonomous?.partial) {
     const { original, numbers } = goal.autonomous.partial;
     lines.push("Limited approval · Original plan");

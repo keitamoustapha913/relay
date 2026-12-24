@@ -22,10 +22,10 @@ const labels = {
 };
 type Level = (typeof levels)[number];
 type Method = (typeof methods)[number];
-export type Part = { level: Level; quote: string; method: Method };
+export type Part = { level: Level; quote: string; method: Method; checks?: string[] };
 export type Formalization = { parts: Part[]; notes: string[] };
 
-export const formalizationGuide = `In parts classify each distinct aspect of a requirement, including preferences and optional features. For each give level, a short verbatim excerpt of this item's quote and a suggested method. Use [] for background or examples. F1 = wording requiring judgment (visual for appearance, qualitative for writing, usability or other judgment, human only if the user must decide). F2 = structured behavior, roles or restrictions with explicit subject/action/object, conditions or relationships (scenario or structure). F3 = a precise rule represented by the supplied logic (numeric, logical or time). Levels can coexist. Only supply logic when there is an F3 part. A completion flag such as dashboard_designed cannot demonstrate qualitative success. Use F2 for ordinary actions without defined logical or measurement rules. For "beautiful collapsible sidebar exactly 240 px wide", preserve beautiful as F1, collapsible as F2, width as F3. Do not lose qualitative intentions during splitting or turn them into boolean facts. Include enough wording in quote to support each part. Leave uncertain measurements in words and name the missing convention in limitations. Never invent thresholds, units, fonts or design restrictions. Put authorized implementation choices in review.choices, never in the requirements. Check each original passage for lost meaning. Use suitable methods for the domain and available tools. Methods do not change authority or imply success.`;
+export const formalizationGuide = `In each part's checks, give short distinct expected outcomes to demonstrate using its quoted wording. Separate independently testable behaviors (e.g. collapse and expand) and relevant negative cases. Do not invent acceptance criteria, force a converse, or turn suggestions into mandates. Keep checks proportional. Refer to boundaries using the original values and leave sample inputs for execution. For F3 use [] because Relay evaluates the expression locally. Preserve previous checks verbatim when unchanged. In parts classify each distinct aspect of a requirement, including preferences and optional features. For each give level, a short verbatim excerpt of this item's quote and a suggested method. Use [] for background or examples. F1 = wording requiring judgment (visual for appearance, qualitative for writing, usability or other judgment, human only if the user must decide). F2 = structured behavior, roles or restrictions with explicit subject/action/object, conditions or relationships (scenario or structure). F3 = a precise rule represented by the supplied logic (numeric, logical or time). Levels can coexist. Only supply logic when there is an F3 part. A completion flag such as dashboard_designed cannot demonstrate qualitative success. Use F2 for ordinary actions without defined logical or measurement rules. For "beautiful collapsible sidebar exactly 240 px wide", preserve beautiful as F1, collapsible as F2, width as F3. Do not lose qualitative intentions during splitting or turn them into boolean facts. Include enough wording in quote to support each part. Leave uncertain measurements in words and name the missing convention in limitations. Never invent thresholds, units, fonts or design restrictions. Put authorized implementation choices in review.choices, never in the requirements. Check each original passage for lost meaning. Use suitable methods for the domain and available tools. Methods do not change authority or imply success.`;
 
 const qualitative =
   /\b(?:beautiful|intuitive|user-friendly|beginner-friendly|easy to (?:use|read|navigate|understand|maintain)|modern|professional|premium|elegant|polished|visually coherent|maintainable|readable|helpful|fast|responsive|welcoming)\b/gi;
@@ -52,7 +52,7 @@ function subjectiveFact(e: Expression): boolean {
 
 // A technical suggestion belongs in the decision register. Flag common explicit
 // measurements added to a paraphrase, without inferring units from bare numbers.
-function unsupportedMeasure(row: Requirement) {
+function unsupportedMeasure(row: Requirement, parts: Part[]) {
   const m = row.meaning!;
   const proposed = [
     row.text,
@@ -62,6 +62,7 @@ function unsupportedMeasure(row: Requirement) {
     m.condition,
     m.exception,
     ...m.links.map((l) => l.scope),
+    ...parts.flatMap((p) => p.checks ?? []),
   ].join(" ");
   const units =
     /(?<![\w.])-?\d+(?:\.\d+)?\s*(?:%|(?:px|pixels?|ms|milliseconds?|seconds?|minutes?|hours?|days?|[kMGT]?i?[bB]|characters?|words?|requests?|tasks?|rows?|items?)\b)/gi;
@@ -118,7 +119,15 @@ export function classify(row: Requirement, requested: Part[] | undefined, review
     }
     const allowed: readonly Method[] = methodsByLevel[p.level];
     const fallback = p.level === "F1" ? "qualitative" : p.level === "F2" ? "scenario" : methodFor(m.logic!);
-    add({ level: p.level, quote: p.quote, method: allowed.includes(p.method) ? p.method : fallback });
+    const checks = p.checks ?? [];
+    if (!Array.isArray(checks) || checks.some((c) => typeof c !== "string" || !c.trim() || c.length > 500))
+      throw new Error("Invalid verification criteria.");
+    const method = allowed.includes(p.method) ? p.method : fallback;
+    const existing = parts.find((x) => x.level === p.level && x.quote === p.quote && x.method === method);
+    const part = existing ?? { level: p.level, quote: p.quote, method };
+    if (p.level !== "F3" && checks.length)
+      part.checks = [...new Set([...(part.checks ?? []), ...checks.map((c) => c.trim())])];
+    if (!existing) add(part);
   }
   // A suggested expression for an ordinary task is not sufficient to make it F3.
   if (requested && !parts.some((p) => p.level === "F3")) delete m.logic;
@@ -138,7 +147,7 @@ export function classify(row: Requirement, requested: Part[] | undefined, review
   if (!parts.length && structured)
     add({ level: "F2", quote: excerpt, method: m.action ? "scenario" : "structure" });
   if (!parts.length) add({ level: "F1", quote: excerpt, method: visual.test(excerpt) ? "visual" : "qualitative" });
-  const invented = row.match === "exact" && unsupportedMeasure(row);
+  const invented = row.match === "exact" && unsupportedMeasure(row, parts);
   if (invented) {
     const issue =
       "Check the added measurement “" + invented + "” against “" + row.quote + "”. Keep design choices separate.";

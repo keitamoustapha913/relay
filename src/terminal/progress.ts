@@ -1,3 +1,4 @@
+import {assessment,counts as verificationCounts} from "../goals/verification.ts";
 import {stepContext,explain} from "../goals/governing.ts";
 import { parseVisual, renderVisual } from "./visual.ts";
 import { enterScreen } from "./screen.ts";
@@ -27,6 +28,8 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   let left = goal.note?.remaining || "Check the result against your goal.";
   let activity = "";
 
+  // Checkpoints replace the panel. Compute once instead of on each keystroke.
+  const checks=goal.specification?.verification?assessment(goal.specification):undefined;
   const state = goal.autonomous;
   const pair = goal.pair;
   if (pair && !summarizing) {
@@ -137,6 +140,11 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       const saved = feed?.byStep.get(n);
       if (saved && checked.has(n) && !action) section("Progress report", saved.text);
       section(ordinary ? "Task step" : "Approved step", steps[selected]);
+      if(checks){
+        const ids=state?.plan?.stepRules?.[selected];
+        const items=checks.items.filter(i=>ids?.includes(i.check.requirement));
+        if(items.length)section("Required checks",items.map(i=>i.check.id+" · "+i.status+" · "+i.check.expected).join("\n"));
+      }
       if(summary)section("Rules for this step",summary.join("\n"));
     } else {
       if (messages.readingPlan) hint = "↑↓ Select a step · Enter Details";
@@ -246,6 +254,8 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const goalLines = board ? [] : wrap(goal.objective, width, height >= 22 ? 2 : 1);
     goalLines.forEach(line => put(bold(line)));
     put(accent(stageLabel));
+    if(checks?.items.length&&height>=18&&!messages.fullChat)put(accent(width>=68?verificationCounts(checks):
+      "Built "+checks.built+"/"+checks.required.length+" · Checks "+checks.passed+"/"+checks.items.length+" · Failed "+checks.failed));
     const detail = messages.detailTop !== undefined;
     const compact = height < 20;
     const quiet = Math.floor((Date.now() - changed) / 1000);

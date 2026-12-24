@@ -293,7 +293,7 @@ Previous work by step: ${JSON.stringify(state.actions ?? [])}
 Previous evidence by step: ${JSON.stringify(state.evidence)}
 ${state.recovery || ""}
 ${state.review || first < 0 ? `FINAL REVIEW. Independently inspect actual results for EVERY step against the request.
-Run relevant checks. Do not rely on earlier claims. Leave gaps empty so work automatically resumes.
+Review concrete evidence against the current requirements. Reuse valid checks and investigate only gaps, changed behavior or unreliable results. Leave gaps empty so work automatically resumes.
 Choose routine solutions only within the approved scope. Never settle a disputed requirement without authority.`
     : goal.pair ? "Work only on the assigned step and verify its results." : `Work on the first unfinished step (${first + 1}) and as many following steps as practical. Fix gaps before moving on.`}
 Return actions and evidence as two lists, each with exactly one string per approved step in order.

@@ -1,3 +1,4 @@
+import {ensureChecks,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
@@ -465,6 +466,7 @@ relay --version        Show the installed version`);
   async function runGoal(goal: Goal, guidance = "") {
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
+    ensureChecks(goal.specification);
     if (!goal.reportRun) startGoal(goal);
     conversation.goal = goal;
     const ordinary = Boolean(goal.pair && !goal.autonomous);
@@ -691,7 +693,7 @@ relay --version        Show the installed version`);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
-        const guide=observationGuide(goal,planning);
+        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", describe(role));
@@ -726,7 +728,7 @@ relay --version        Show the installed version`);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, goal.autonomous?withConflict(schema):schema, isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
+            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
           const problem=goal.autonomous&&JSON.parse(turn.response).conflict?.trim();
           if(problem){
@@ -778,6 +780,7 @@ relay --version        Show the installed version`);
             const report=JSON.parse(turn.response);
             linkFiles(goal,report.artifacts);
             observe(goal,report.observations);
+            recordVerification(goal,report.verification);
             if(!goal.autonomous&&goal.specification&&report.revise){
               const sent=messages.pending.slice(0,turn.included).filter(m=>!turn.unsent.includes(m));
               if(sent.length){

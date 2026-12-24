@@ -92,6 +92,7 @@ export const reviewFields = {
           level: { type: "string", enum: levels },
           quote: string,
           method: { type: "string", enum: methods },
+          checks: list(string),
         }),
       ),
       subject: string,

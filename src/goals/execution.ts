@@ -1,3 +1,4 @@
+import { invalidateChecks } from "./verification.ts";
 import { affectedSteps, reopen, type ChangeRecord } from "./changes.ts";
 import type { Goal } from "./goal.ts";
 import { safeSteps } from "./partial.ts";
@@ -191,6 +192,7 @@ export function decide(goal: Goal, approved: string, messages: string[], d: Deci
     ]);
     const initial = [...d.affected, ...(run.hold?.affected ?? [])];
     const changed = affectedSteps(goal, [...ids], initial);
+    if (!change) for (const n of changed) for (const id of plan.stepRoots?.[n - 1] ?? []) ids.add(id);
     // Integration often references every file. Add it after propagating the
     // real change so it cannot pull unrelated, completed jobs back in.
     if (goal.adaptive && state.evidence!.length && !changed.includes(state.evidence!.length))
@@ -202,6 +204,9 @@ export function decide(goal: Goal, approved: string, messages: string[], d: Deci
       requirements: [...new Set([...d.requirements, ...ids])],
       previous: change ? undefined : previous,
     };
+    if (!change && goal.specification && changed.length) {
+      invalidateChecks(goal.specification, ids);
+    }
     if (!change && goal.specification?.observations && changed.length)
       goal.specification.observations = goal.specification.observations.map((o) =>
         ids.has(o.id) ? { ...o, stale: true } : o,

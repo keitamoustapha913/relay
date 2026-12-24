@@ -1,3 +1,4 @@
+import { reconcileChecks } from "./verification.ts";
 import { recordChanges } from "./changes.ts";
 import { investigate, conflictGuide, disputeLines } from "./conflicts.ts";
 import { scopeGuide, readScope, assignScopes } from "./scope.ts";
@@ -175,6 +176,7 @@ export function applyReview(
   if (drafts) {
     next.review.audit = fidelityAudit(drafts, review.decisions!, next.requirements!);
   }
+  reconcileChecks(next);
   next.reading = reading;
   Object.assign(spec, next);
   return passages;

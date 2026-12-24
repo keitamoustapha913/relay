@@ -1,3 +1,4 @@
+import {assessment,counts,saveStates} from "./verification.ts";
 import {changeGuide} from "./changes.ts";
 import {collect,explain} from "./governing.ts";
 import {checks} from "./observations.ts";
@@ -42,6 +43,7 @@ export function clearGoal(id: string) {
 export function saveGoal(id: string, goal: Goal) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = resolve(directory, id + ".json");
+  saveStates(goal.specification);
   const temp = path + "." + process.pid + ".tmp";
   writeFileSync(temp, JSON.stringify(goal), { mode: 0o600 });
   renameSync(temp, path);
@@ -51,9 +53,10 @@ export function showGoal(goal: Goal) {
   const report=goal.specification?checks(goal.specification):[];
   const status = { continue: "Step finished", blocked: "Needs attention", done: report.length?"Work finished":"Goal reached", paused: "Paused" };
   terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
+  if(goal.specification?.verification)terminalOutput.log(counts(assessment(goal.specification)));
   for(const line of report)terminalOutput.log(line);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
-  if (goal.specification) terminalOutput.log("Draft requirements ·", goal.specification.requirements?.length ?? "pending", "· /goal review");
+  if (goal.specification) terminalOutput.log(goal.autonomous?.approved?"Approved requirements ·":"Draft requirements ·", goal.specification.requirements?.length ?? "pending", "· /goal review");
   if (goal.pair) {
     const { planner, builder } = goal.pair;
     terminalOutput.log(`Planner: ${planner.model} · ${planner.modelReasoningEffort}   Builder: ${builder.model} · ${builder.modelReasoningEffort}`);

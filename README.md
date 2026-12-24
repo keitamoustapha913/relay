@@ -237,6 +237,17 @@ Relay checks excerpts against the source, looks for common lost quality expectat
 
 Current suggestions accompany the goal after compaction and restart. Older approved plans keep their saved format. Changing only a suggested check leaves the requirement revision unchanged.
 
+### Tracking what was built and verified
+
+Relay keeps four separate answers for each requirement. Did it understand the request? Is it mandatory? Has the work been done? What evidence shows it works?
+
+- **Built** counts applicable mandatory requirements with implementation reported for all their parts. A feature can be built and still fail a check.
+- **Checks passed** counts the individual mandatory checks with sufficient current evidence. A beautiful collapsible sidebar could have separate checks for appearance, collapsing, expanding and width. A passing width measurement covers only the width.
+- The live panel updates these counts at checkpoints. Use `/goal review` for the overall breakdown and `/goal review R001` for methods, expected results, observations, related rules and history. Each check has a number such as `VER-0001` and a version. The original approval stays unchanged.
+- Relay creates checks during the existing review. It asks for actual observations in the work response. Visual and behavioral results rely on the agent’s reports. Relay evaluates precise rules against reported facts locally. An example outside a rule’s conditions cannot demonstrate the required behavior. Confirmed exclusions and optional preferences stay outside the mandatory counts.
+- A missing, failed, outdated or blocked mandatory check prevents completion. Relay allows one focused follow-up per unresolved check version at final review. It skips blocked checks until circumstances change and preserves the retry history across restarts. If you need to supply access or information, use the existing permission controls or `/goal resume` with your answer.
+- Changes can reopen a check while preserving its prior results. Unrelated checks stay valid. Older goals without check records acquire them on resumption. An earlier step summary alone cannot establish that every requirement was met.
+
 ### Evaluating reported observations
 
 During the existing review, Relay can turn a binding requirement into a rule it evaluates locally. For example, “If size > 10 MB, then background processing” allows either processing method at exactly 10 MB. Relay preserves the original words. Subjective or unsupported requirements stay in the text review.
@@ -245,13 +256,13 @@ Use `/goal review` for the overall results. Use `/goal review R002` to see the i
 
 - **Confirmed** means the reported observations satisfy the expression in those cases. A model reports the observations, so this alone cannot establish that the implementation is correct in every situation.
 - **Failed** means a reported case violates the rule. Relay blocks completion until the failure is addressed. A new observation for the same case and revision replaces the active result and preserves the earlier evidence.
-- **Unknown** means evidence is missing, incomplete or incompatible. Unchanged checks can remain explicitly unknown. A revised applicable rule that Relay can evaluate locally needs current evidence. Autonomous goals get one targeted retry per revision if final checks still have gaps. Relay keeps different cases separate.
+- **Unknown** means evidence is missing, incomplete or incompatible. Mandatory checks need current evidence before completion. Relay keeps different cases separate.
 
 The evaluator supports nested all, any, exactly one, negation and one-way conditions. It compares exact decimal quantities with matching units. For “every” and “at least one,” a partial list can establish a violation or a qualifying example respectively. A known complete empty list satisfies “every” and fails “at least one.”
 
 Before and after are strict. Within includes the deadline and uses elapsed milliseconds on one timeline. Until needs continuous coverage from the start up to the event, excluding the event itself. An isolated reading cannot establish continuous coverage.
 
-No separate model call is required. Rule extraction and observations add data to the existing calls. Goals without local expressions retain the previous response format.
+No separate model call is required. Rule extraction and observations add data to the existing calls. Other checks use the same work response to record what the agent inspected and observed.
 
 ### Reviewing the meaning of your request
 

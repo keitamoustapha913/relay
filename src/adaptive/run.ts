@@ -1,3 +1,4 @@
+import {verificationGuide,withVerification,recordVerification,verificationScope} from "../goals/verification.ts";
 import {linkFiles} from "../goals/changes.ts";
 import {executionGuide as conflictGuide,reportConflict,withConflict} from "../goals/execution.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
@@ -159,6 +160,7 @@ export async function execute(goal: Goal, ctx: Context) {
             : "Adaptive builder executing an approved assignment.",
           documents[i],
           observationGuide(goal),
+          verificationGuide(goal,false,parallel?assigned:undefined),
           "Work ONLY on steps " + assigned.join(", ") + " in dependency order. Do not spawn other agents.",
           parallel
             ? "You are in a private project copy. Work relative to the current directory only. Only create or edit these files: " +
@@ -202,18 +204,19 @@ export async function execute(goal: Goal, ctx: Context) {
               } else if (!solo) linkBuilder(home, thread, id);
             },
             progress.update,
-            withConflict(withObservations(goal,resultsSchema)),
+            withVerification(goal,withConflict(withObservations(goal,resultsSchema))),
             solo ? "shared" : "isolated",
             copies[i]?.cwd,
           );
-          const problem=JSON.parse(turn.response).conflict?.trim();
+          const response=JSON.parse(turn.response);
+          const problem=response.conflict?.trim();
           if(problem)return {problem,assigned};
           const delivered = turn.unsent.length ? 0 : turn.included;
           // Parallel copies are discarded on failure, so their observations cannot be reused.
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, artifacts:JSON.parse(turn.response).artifacts, observations:JSON.parse(turn.response).observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, assigned, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -240,7 +243,18 @@ export async function execute(goal: Goal, ctx: Context) {
       }
       if (parallel) publish(outputs.map((result) => result.changes!));
       linkFiles(goal,outputs.flatMap(output=>output.artifacts??[]));
-      observe(goal,outputs.flatMap(output=>output.observations??[]));
+      // Merge the reports before evaluating them so the last worker cannot
+      // overwrite a failed check reported by a sibling in the same batch.
+      recordVerification(goal,outputs.flatMap(output=>{
+        const allowed=verificationScope(goal,parallel?output.assigned:undefined);
+        if(!allowed)return output.verification??[];
+        const ids=new Set(goal.specification?.verification?.checks.filter(c=>!c.retired&&allowed.has(c.requirement)).map(c=>c.id));
+        return (output.verification??[]).filter((v:{id:string})=>ids.has(v.id));
+      }));
+      observe(goal,outputs.flatMap(output=>{
+        const allowed=verificationScope(goal,parallel?output.assigned:undefined);
+        return (output.observations??[]).filter((o:{id:string})=>!allowed||allowed.has(o.id));
+      }));
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {
         evidence[r.step - 1] = r.evidence.slice(0, 800);

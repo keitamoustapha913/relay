@@ -1,6 +1,9 @@
-import { current, waived } from "./conflicts.ts";
+import { assessment, ensureChecks, saveStates, verificationScope } from "./verification.ts";
+import { reviewBlocked } from "./readiness.ts";
+import { rules, parseFacts, results } from "./evaluation.ts";
+import { current } from "./conflicts.ts";
 import { collect, counts as governingCounts } from "./governing.ts";
-import { executable, mixedChecks } from "./formalization.ts";
+import { mixedChecks } from "./formalization.ts";
 import { combine, describeExpression, evaluate, type Result, type Truth } from "./logic.ts";
 import type { Specification, Requirement } from "./specification.ts";
 import type { Goal } from "./goal.ts";
@@ -23,11 +26,6 @@ const observationField = {
     required: ["id", "revision", "sample", "facts", "evidence"],
     properties: { id: string, revision: { type: "integer" }, sample: string, facts: string, evidence: string },
   },
-};
-const rules = (spec?: Specification) => {
-  if (!spec) return [];
-  const displaced = new Set(current(spec).flatMap((d) => (d.winner ? d.ids.filter((id) => id !== d.winner) : [])));
-  return spec.requirements?.filter((r) => r.revision && executable(r) && !displaced.has(r.id)) ?? [];
 };
 const label = (t: Truth) => (t === "unknown" ? "Unknown" : t ? "Confirmed" : "Failed");
 const clean = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
@@ -56,7 +54,7 @@ export function observationGuide(goal: Goal, planner = false) {
   return [
     planner
       ? "Review reported rule checks."
-      : `For rules in the goal, return observations from actual checks only, [] if none. Each has id (R number), revision, sample (short stable case name, reuse to update), evidence (what you checked), facts (JSON object encoded as a string). One independent case per sample. Include facts for all nested exception triggers in the affected rule sample. No secrets, guesses, expected values or hypothetical examples. Use exact field names. Omit unknown fields. Fact: boolean. Quantity: {"value":"10","unit":"MB"}. Collection: {"complete":true,"items":[{"authenticated":true}]} (complete only for all members). Events: integer milliseconds on one timeline. Until: {"heldThrough":1000,"failedAt":null} means continuous truth from time zero up to 1000 ms, optionally supply first failure time. Never claim an unknown check passed.`,
+      : `For rules in the goal, return observations from actual checks only, [] if none. Each has id (R number), revision, sample (short stable case name, reuse to update), evidence (what you examined, how you checked it and the concrete result), facts (JSON object encoded as a string). One independent case per sample. Include facts for all nested exception triggers in the affected rule sample. No secrets, guesses, expected values or hypothetical examples. Use exact field names. Omit unknown fields. Fact: boolean. Quantity: {"value":"10","unit":"MB"}. Collection: {"complete":true,"items":[{"authenticated":true}]} (complete only for all members). Events: integer milliseconds on one timeline. Until: {"heldThrough":1000,"failedAt":null} means continuous truth from time zero up to 1000 ms, optionally supply first failure time. Never claim an unknown check passed.`,
     !planner
       ? "Exact checks (requirement, revision, expression): " +
         JSON.stringify(rules(spec).map((r) => [r.id, r.revision, r.meaning!.logic]))
@@ -78,18 +76,12 @@ export function observationGuide(goal: Goal, planner = false) {
     .join("\n");
 }
 
-function parseFacts(raw: string) {
-  if (typeof raw !== "string" || raw.length > 16384) return;
-  try {
-    const obj = JSON.parse(raw);
-    if (obj && typeof obj === "object" && !Array.isArray(obj)) return obj;
-  } catch {}
-}
 // Do not combine independent examples, or attach a stale result to a new revision.
-export function observe(goal: Goal, observations: unknown) {
+export function observe(goal: Goal, observations: unknown, steps?: number[]) {
   const spec = goal.specification;
   if (!spec || !Array.isArray(observations) || !observations.length) return;
-  const active = rules(spec);
+  const allowed = verificationScope(goal, steps);
+  const active = rules(spec).filter((r) => !allowed || allowed.has(r.id));
   const saved = [...(spec.observations ?? [])];
   const gaps = new Set(spec.observationGaps);
   const seen = new Set<string>();
@@ -126,48 +118,6 @@ export function observe(goal: Goal, observations: unknown) {
   }
   spec.observations = saved;
   spec.observationGaps = [...gaps];
-}
-
-function results(spec: Specification) {
-  return rules(spec).map((row) => {
-    const cases = (spec.observations ?? [])
-      .filter((o) => !o.stale && o.id === row.id && o.revision === row.revision)
-      .flatMap((o) => {
-        const expression = row.meaning!.logic!;
-        const facts = parseFacts(o.facts);
-        const evaluateCase = (expr: typeof expression, data: unknown, sample: string) => {
-          const tree = evaluate(expr, data);
-          const trigger: Truth =
-            row.meaning?.scope && expr[0] === "implies" ? (tree.children[0]?.value ?? "unknown") : true;
-          const exemption = waived(spec, row.id, data);
-          const applies = combine("all_of", [trigger, exemption === "unknown" ? exemption : !exemption]);
-          return { ...o, sample, tree, applies, exemption };
-        };
-        if (
-          expression[0] === "forall" &&
-          current(spec).some((e) => e.type === "Exception" && e.ids[1] === row.id)
-        ) {
-          const list = facts?.[expression[1]];
-          const items: unknown[] = Array.isArray(list?.items) ? list.items : [];
-          const members = items
-            .slice(0, 512)
-            .map((data, i) => evaluateCase(expression[2], data, o.sample + " #" + (i + 1)));
-          if (list?.complete !== true || items.length > 512 || !members.length) {
-            const missing = evaluateCase(expression, {}, o.sample + " · membership unverified");
-            members.push({ ...missing, applies: "unknown", exemption: "unknown" });
-          }
-          return members;
-        }
-        return [evaluateCase(expression, facts, o.sample)];
-      });
-    // A true implication alone cannot prove that a relevant case was checked.
-    const values: Truth[] = cases.flatMap((c) =>
-      c.applies === false ? [] : [c.applies === "unknown" ? ("unknown" as const) : c.tree.value],
-    );
-    const gap = spec.observationGaps?.includes(row.id + "@" + row.revision);
-    const value: Truth = values.length ? combine("all_of", gap ? [...values, "unknown"] : values) : "unknown";
-    return { row, cases, value, gap };
-  });
 }
 
 function display(tree: Result, prefix: string, lines: string[], root = true) {
@@ -254,66 +204,62 @@ export function checkCompletion(goal: Goal) {
     return;
   }
   if (!goal.specification) return;
-  const all = results(goal.specification);
-  const failed = all.filter((r) => r.value === false);
-  const pending = all.filter((r) => r.value === "unknown");
-  if (goal.note && pending.length && !failed.length) {
-    const summary =
-      "Local checks remain unknown for " + pending.map((r) => r.row.id).join(", ") + ". See /goal review.";
-    goal.note.remaining = summary.slice(0, 800);
-  }
-  // A prior measurement cannot certify a revised executable rule. Do not
-  // force an observation for a case already established as out of scope.
-  const missing = pending.filter(
-    (r) =>
-      goal.specification!.changes?.some((c) => !c.verified && c.effective[r.row.id]) &&
-      (r.gap || !r.cases.length || r.cases.some((c) => c.applies !== false)),
-  );
-  if (!failed.length && goal.autonomous?.evidence?.some((v) => !v)) {
-    goal.status = "continue";
-    return;
-  }
-  if (!failed.length && !missing.length) {
-    if (
-      goal.autonomous?.partial ||
-      current(goal.specification).some((d) => d.status === "open" || d.status === "check")
-    ) {
-      goal.status = "blocked";
-      if (goal.note) {
-        goal.note.remaining =
-          goal.specification.review?.questions.join(" ").slice(0, 800) || "A decision is still needed.";
-        goal.note.next = "Use /goal review and /goal resume followed by your answer.";
-      }
-    } else {
-      for (const change of goal.specification.changes ?? []) {
-        if (!change.verified) change.verified = true;
-      }
+  const spec = goal.specification;
+  ensureChecks(spec);
+  const a = assessment(spec);
+  saveStates(spec, a);
+  const incomplete = goal.autonomous?.evidence?.some((v) => !v);
+  if (
+    goal.autonomous?.partial ||
+    reviewBlocked(spec.review) ||
+    !spec.requirements?.length ||
+    spec.requirements.some((r) => !r.revision || !r.meaning || r.meaning.kind === "undecided") ||
+    a.required.some((r) => !r.items.length || r.assurance === "needs review") ||
+    current(spec).some((d) => d.status === "open" || d.status === "check")
+  ) {
+    goal.status = "blocked";
+    if (goal.note) {
+      goal.note.remaining =
+        spec.review?.questions.join(" ").slice(0, 800) || "The requirements still need review.";
+      goal.note.next = "Use /goal review and /goal resume followed by your answer.";
     }
     return;
   }
-  const reason = !failed.length
-    ? "New checks needed for " + missing.map((r) => r.row.id).join(", ") + ". See /goal review."
-    : "Reported checks failed for " + failed.map((r) => r.row.id).join(", ") + ". See /goal review.";
-  // One targeted recovery per revision, even across a restart. Further
-  // attempts without new information would just repeat the same check.
-  const unresolved = [...missing, ...failed];
-  const retry = goal.autonomous?.approved
-    ? (goal.specification.changes?.filter(
-        (c) => !c.verified && !c.retried && unresolved.some((r) => c.effective[r.row.id]),
-      ) ?? [])
-    : [];
-  for (const c of retry) c.retried = true;
-  goal.status = retry.length ? "continue" : "blocked";
-  if (retry.length && goal.autonomous) {
-    goal.autonomous.review = true;
-    goal.autonomous.recovery =
-      reason + " Check only these gaps and record measured observations. Preserve valid results.";
+  if (incomplete) {
+    goal.status = a.failed ? "blocked" : "continue";
+    return;
+  }
+  if (!a.gaps.length) {
+    for (const c of spec.changes ?? []) c.verified = true;
+    return;
+  }
+  const reason =
+    "Required checks still open · " +
+    a.gaps
+      .map((i) => i.check.id + " (" + i.check.requirement + ", " + i.status + ")")
+      .join(", ")
+      .slice(0, 620) +
+    ". See /goal review.";
+  // Permit one focused recovery for each unresolved check version. Never
+  // repeat a blocked operation or reset this budget when resuming a session.
+  const retry = a.gaps.filter((i) => i.status !== "blocked" && !i.check.retried && i.check.method !== "human");
+  const recover = !!retry.length && !!(goal.autonomous?.approved || goal.note);
+  goal.status = recover ? "continue" : "blocked";
+  if (recover) {
+    for (const i of retry) i.check.retried = true;
+    for (const c of spec.changes ?? [])
+      if (!c.verified && retry.some((i) => c.effective[i.check.requirement])) c.retried = true;
+    if (goal.autonomous) {
+      goal.autonomous.review = true;
+      goal.autonomous.recovery =
+        reason + " Address only these gaps. Preserve valid results and do not repeat external actions.";
+    }
   }
   if (goal.note) {
     goal.note.remaining = reason;
-    goal.note.next = failed.length
-      ? "Correct the failed cases and check them again."
-      : "Check the revised rules and record what you observed.";
+    goal.note.next = recover
+      ? "Correct the gaps and record actual results."
+      : "Review the missing evidence before resuming.";
   }
   if (goal.pair) {
     goal.pair.ready = false;
@@ -321,7 +267,15 @@ export function checkCompletion(goal: Goal) {
     goal.pair.report = reason;
   }
   if (goal.adaptive && goal.autonomous?.evidence?.length) {
-    goal.autonomous.evidence[goal.autonomous.evidence.length - 1] = "";
+    const { plan, evidence } = goal.autonomous;
+    // A parallel worker can modify only its own files. Reopen the job
+    // owning each gap before running the final integration check.
+    if (plan?.schedule?.strategy === "parallel")
+      for (const i of retry) {
+        const owner = plan.stepRoots?.findIndex((ids) => ids.includes(i.check.requirement)) ?? -1;
+        if (owner >= 0) evidence[owner] = "";
+      }
+    evidence[evidence.length - 1] = "";
     goal.adaptive.lastAttempt =
       reason + " Check the existing work and correct failures. Do not repeat external actions.";
   }

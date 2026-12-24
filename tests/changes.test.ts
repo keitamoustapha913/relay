@@ -237,6 +237,28 @@ test("missing evidence triggers one recovery and cannot be accepted after a rest
   restored.status = "done";
   checkCompletion(restored);
   assert.equal(restored.status, "blocked");
+  // Step summaries alone no longer prove the three nonnumeric requirements.
+  const { recordVerification } = await import("../src/goals/verification.ts");
+  const observed = new Map([
+    ["R002", "Theme changed to dark"],
+    ["R003", "Display showed 180 ms"],
+    ["R004", "Help page describes the response time"],
+  ]);
+  recordVerification(
+    restored,
+    restored
+      .specification!.verification!.checks.filter((c) => !c.retired && c.level !== "F3")
+      .map((c) => ({
+        id: c.id,
+        version: c.version,
+        artifact: "Demo screen",
+        method: "Inspected the rendered page",
+        observed: observed.get(c.requirement),
+        result: "passed",
+        implementation: "implemented",
+        limitation: "",
+      })),
+  );
   observe(restored, [sample(180, 2)]);
   restored.status = "done";
   checkCompletion(restored);

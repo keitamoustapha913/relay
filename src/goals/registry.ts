@@ -22,8 +22,8 @@ type Version = {
   authority: string;
   relationships: { relation: string; target: string; scope: string }[];
   assurance: "limited" | "reviewed" | "needs review" | "legacy";
-  verification: { status: "unverified" };
-  implementation: "untracked";
+  verification: { status: string };
+  implementation: string;
 };
 type RecordEntry = {
   id: string;
@@ -104,6 +104,7 @@ export function identityGuide(spec: Specification) {
       text,
       source,
       quote,
+      checks: m?.formalization?.parts.flatMap((p) => p.checks ?? []),
       categories: m?.categories?.length ? m.categories : undefined,
       scope: m?.scope,
       governs: m?.governs?.length ? m.governs : undefined,
@@ -340,11 +341,13 @@ export function history(spec: Specification, id: string) {
               ? " → " + e.closed.successors.join(", ")
               : " [" + e.closed.source + "] " + e.closed.quote),
         ]
-      : [
-          "Authority · " + v.authority + " · Interpretation · " + v.assurance,
-          executable(v.requirement)
-            ? "Verification · See reported rule checks below"
-            : "Implementation · Not tracked per requirement yet · Verification · No evidence recorded",
-        ]),
+      : spec.verification && active
+        ? []
+        : [
+            "Authority · " + v.authority + " · Interpretation · " + v.assurance,
+            executable(v.requirement)
+              ? "Verification · See reported rule checks below"
+              : "Verification · No evidence recorded",
+          ]),
   ].join("\n");
 }
