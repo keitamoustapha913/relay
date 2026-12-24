@@ -15,6 +15,7 @@ import {finalReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
 import { independentInspection, lunaReader } from "./goals/inspection.ts";
+import { openInspector } from "./goals/inspector.ts";
 import type { Evidence } from "./goals/evidence.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
@@ -40,7 +41,7 @@ import { approve, approvedDocument, checkPlan, documentText, instructions, makeP
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
 import { goalTurn, type Messages } from "./goals/goal-turn.ts";
 import { liveProgress, addChat } from "./terminal/progress.ts";
-import { linkBuilder, sessionUsage, printUsage, splitLabel, type Usage } from "./codex/usage.ts";
+import { linkBuilder, sessionUsage, totalTokens, printUsage, splitLabel, type Usage } from "./codex/usage.ts";
 import { accent } from "./terminal/ui.ts";
 import { createTerminal, menu } from "./terminal/terminal.ts";
 import { Codex, type Thread, type Input, type ThreadOptions, type ModelReasoningEffort } from "@openai/codex-sdk";
@@ -181,8 +182,7 @@ relay --version        Show the installed version`);
   }
   function sessionTotal() {
     if (!usage) return context?.total;
-    const { Planner, Builder, Other } = usage.roles;
-    return Planner + Builder + Other;
+    return totalTokens(usage.roles);
   }
 
   // The SDK assigns the thread ID on the first turn.
@@ -543,7 +543,7 @@ relay --version        Show the installed version`);
             {type:"text",text},...referenceInputs(goal)
           ],controller.signal,{...messages,pending:[],send:undefined,updateTokens(total){
             reviewTokens=Math.max(0,total-baseline);
-            messages.tokens=total;
+            messages.tokens=total+(usage?.roles.Inspector??0);
           }},id=>{
             if(!thread.id){thread=openThread(options,id,folder);remember();}
           },panel.update,schema).finally(panel.stop);
@@ -676,7 +676,7 @@ relay --version        Show the installed version`);
       let luna:string|undefined;
       const inspectChanges=async(observations:Evidence[],final:boolean)=>{
         if(!thread.id||!goal.specification?.inspection)return;
-        const read=lunaReader(opts=>openThread(opts),home,thread.id,()=>{
+        const read=lunaReader(openInspector,home,thread.id,()=>{
           messages.notice="Luna is checking what changed against your requirements.";
           messages.refresh?.();
           luna??=listModels().find(m=>m.slug.includes("luna"))?.slug;
@@ -686,7 +686,7 @@ relay --version        Show the installed version`);
         const state=goal.specification.inspection, before=state.calls, tokens=state.tokens;
         await inspection.review(goal,observations,final,read,controller.signal);
         if(state.calls!==before){
-          if(messages.roles)messages.roles.Other+=state.tokens-tokens;
+          if(messages.roles)messages.roles.Inspector+=state.tokens-tokens;
           messages.tokens=(messages.tokens??0)+state.tokens-tokens;
           messages.notice=state.pending??"Luna checked the changes. See /goal review for details.";
           messages.refresh?.();
@@ -696,8 +696,8 @@ relay --version        Show the installed version`);
         const stats=goal.adaptive;
         const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
         messages.status=status(describe(choice));
-        messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:goal.specification?.inspection?.tokens??0};
-        messages.tokens=stats.plannerTokens+stats.builderTokens+messages.roles.Other;
+        messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:0,Inspector:goal.specification?.inspection?.tokens??0};
+        messages.tokens=totalTokens(messages.roles);
         const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
           await execute(goal,{beforeWork,inspectChanges,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
@@ -743,14 +743,19 @@ relay --version        Show the installed version`);
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
         messages.tokens = sessionTotal() ?? messages.tokens;
         if (pair) {
-          const base = { ...(usage?.roles ?? { Planner: 0, Builder: 0, Other: 0 }) };
+          const base = { ...(usage?.roles ?? { Planner: 0, Builder: 0, Inspector: 0, Other: 0 }) };
           const before = isolated ? 0 : context?.total ?? 0;
           const key = planning ? "Planner" : "Builder";
           messages.roles = { ...base };
           messages.updateTokens = total => {
             const added = Math.max(0, total - before);
             messages.roles![key] = base[key] + added;
-            messages.tokens = base.Planner + base.Builder + base.Other + added;
+            messages.tokens = totalTokens(base) + added;
+          };
+        } else {
+          // The SDK reports this thread only. Luna runs in a separate thread.
+          messages.updateTokens = total => {
+            messages.tokens = total + (usage?.roles.Inspector ?? 0);
           };
         }
         messages.status = status(role ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,

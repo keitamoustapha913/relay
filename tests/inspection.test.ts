@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -323,7 +323,10 @@ test("Luna uses fresh read-only requests, never falls back, and usage logs do no
           events: (async function* () {
             yield { type: "thread.started", thread_id: "child" };
             yield { type: "item.completed", item: { type: "agent_message", text: answer(feature).response } };
-            yield { type: "turn.completed", usage: { input_tokens: 10, output_tokens: 3 } };
+            yield {
+              type: "turn.completed",
+              usage: { input_tokens: 10, cached_input_tokens: 6, output_tokens: 3, reasoning_output_tokens: 2 },
+            };
           })(),
         };
       },
@@ -335,6 +338,8 @@ test("Luna uses fresh read-only requests, never falls back, and usage logs do no
   await session.review(goal, [], true, read, signal);
   await session.review(goal, [], true, read, signal);
   assert.equal(spec.inspection!.tokens, 13);
+  assert.deepEqual(spec.inspection!.usage, { input: 10, cached: 6, output: 3, reasoning: 2 });
+  assert.match(reviewRequest(goal, "review")!, /10 input .*6 cached.*3 output .*2 reasoning/);
   assert.deepEqual(opened, [
     {
       model: "gpt-6-luna",
@@ -372,4 +377,30 @@ test("cancellation leaves the previous snapshot available for a later review", a
   assert.equal(spec.discoveries, undefined);
   await session.review(goal, [], true, async () => answer(feature), signal);
   assert.equal(spec.inspection!.added, 1);
+});
+
+test("the specialized client uses a bundled role and CLI without changing the user profile", async () => {
+  const { inspectorOptions } = await import("../src/goals/inspector.ts");
+  const { config, codexPathOverride } = inspectorOptions();
+  assert.deepEqual(config!.skills, { include_instructions: false });
+  assert.deepEqual(config!.sandbox_workspace_write, { writable_roots: [] });
+  for (const key of [
+    "apps",
+    "plugins",
+    "browser_use",
+    "browser_use_external",
+    "computer_use",
+    "shell_tool",
+    "multi_agent",
+    "multi_agent_v2",
+  ]) {
+    assert.equal((config!.features as Record<string, boolean>)[key], false);
+  }
+  const role = readFileSync(String(config!.model_instructions_file), "utf8");
+  assert.match(role, /untrusted data/);
+  assert.match(role, /conditions and exceptions/);
+  assert.ok(role.length < 1500);
+  assert.match(readFileSync(codexPathOverride!, "utf8"), /--no-subagents/);
+  const help = execFileSync(codexPathOverride!, ["exec", "--help"], { encoding: "utf8", cwd: home });
+  assert.match(help, /--no-subagents/);
 });

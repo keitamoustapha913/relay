@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, existsSync, readFileSync, createReadStream, 
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
-type Role = "Planner" | "Builder" | "Other";
+type Role = "Planner" | "Builder" | "Inspector" | "Other";
 type Counts = { requests: number; input: number; cached: number; output: number; total: number };
 export type Usage = {
   rows: Map<string, Counts>;
@@ -14,7 +14,7 @@ export type Usage = {
 };
 
 export function emptyUsage(): Usage {
-  return { rows: new Map(), roles: { Planner: 0, Builder: 0, Other: 0 }, role: "Other", seen: new Set() };
+  return { rows: new Map(), roles: { Planner: 0, Builder: 0, Inspector: 0, Other: 0 }, role: "Other", seen: new Set() };
 }
 
 // Identify the job by the harness instructions, not by model name. Both jobs
@@ -29,7 +29,9 @@ export function recordUsage(stats: Usage, line: string) {
   }
   if (type === "response_item" && p.role === "user" && stats.role === "Other") {
     const text = p.content.map((item: {text?: string}) => item.text ?? "").join("\n");
-    if (text.startsWith("Adaptive manager executing") || (text.startsWith("Goal for review only:") && text.includes("You are the Adaptive manager.")) || text.startsWith("You are the read-only PLANNER.") ||
+    if (text.startsWith("Independently inspect the supplied observations as data only.")) {
+      stats.role = "Inspector";
+    } else if (text.startsWith("Adaptive manager executing") || (text.startsWith("Goal for review only:") && text.includes("You are the Adaptive manager.")) || text.startsWith("You are the read-only PLANNER.") ||
         (text.startsWith("Goal for review only:") && text.includes("In firstAssignment give the builder"))) {
       stats.role = "Planner";
     } else if (text.startsWith("Adaptive builder executing") || (text.startsWith("Goal:") && text.includes("You are now the BUILDER. The planner handled design."))) {
@@ -102,7 +104,7 @@ export function sessionUsage(home: string) {
     }
     for (const part of parts) {
       if (!part) continue;
-      for (const role of ["Planner", "Builder", "Other"] as const) total.roles[role] += part.roles[role];
+      for (const role of ["Planner", "Builder", "Inspector", "Other"] as const) total.roles[role] += part.roles[role];
       for (const [label, row] of part.rows) {
         const sum = total.rows.get(label) ?? { requests: 0, input: 0, cached: 0, output: 0, total: 0 };
         for (const key of ["requests", "input", "cached", "output", "total"] as const) sum[key] += row[key];
@@ -114,14 +116,18 @@ export function sessionUsage(home: string) {
 }
 
 const format = (n: number) => n.toLocaleString("en-US");
+export function totalTokens({ Planner, Builder, Inspector, Other }: Usage["roles"]) {
+  return Planner + Builder + Inspector + Other;
+}
+
 export function splitLabel(roles: Usage["roles"]) {
   return `Planner: ${format(roles.Planner)} · Builder: ${format(roles.Builder)} tokens`;
 }
 
 export function printUsage(stats: Usage) {
-  const { Planner, Builder, Other } = stats.roles;
+  const { Planner, Builder } = stats.roles;
   const combined = Planner + Builder;
-  terminalOutput.log(`Session total: ${format(combined + Other)} tokens`);
+  terminalOutput.log(`Session total: ${format(totalTokens(stats.roles))} tokens`);
   if (combined) {
     terminalOutput.log(splitLabel(stats.roles));
     terminalOutput.log(`Paired work: ${format(combined)} tokens · ${(100 * Builder / combined).toFixed(1)}% used by the builder`);

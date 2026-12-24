@@ -5,7 +5,7 @@ import {executionGuide as conflictGuide,reportConflict,withConflict} from "../go
 import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { describeAccess } from "../codex/access.ts";
-import { linkBuilder } from "../codex/usage.ts";
+import { linkBuilder, totalTokens } from "../codex/usage.ts";
 import { stepDocument } from "../goals/autonomous.ts";
 import { referenceInputs, type Goal } from "../goals/goal.ts";
 import { goalTurn, type Messages } from "../goals/goal-turn.ts";
@@ -154,9 +154,10 @@ export async function execute(goal: Goal, ctx: Context) {
             messages.roles = {
               Planner: stats.plannerTokens + (solo ? delta : 0),
               Builder: stats.builderTokens + (solo ? 0 : delta),
-              Other: goal.specification?.inspection?.tokens ?? 0,
+              Inspector: goal.specification?.inspection?.tokens ?? 0,
+              Other: 0,
             };
-            messages.tokens = messages.roles.Planner + messages.roles.Builder + messages.roles.Other;
+            messages.tokens = totalTokens(messages.roles);
           },
         };
         workers.push(child);

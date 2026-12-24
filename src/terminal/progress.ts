@@ -272,8 +272,10 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       messages.readingPlan ? (detail ? "Esc Back" : "Enter Details") : "↑↓ Scroll",
       !messages.readingPlan && width >= 51 ? "Enter Send" : ""].filter(Boolean).join(width < 45 ? " " : "   ");
     const tokens = (messages.tokens?.toLocaleString("en-US") ?? "?") + " tokens";
-    const counts = messages.roles && (pair || goal.adaptive)
+    const pairedCounts = messages.roles && (pair || goal.adaptive)
       ? `Planner ${messages.roles.Planner.toLocaleString("en-US")}   Builder ${messages.roles.Builder.toLocaleString("en-US")}` : "";
+    const reviewed = messages.roles?.Inspector ?? goal.specification?.inspection?.tokens;
+    const counts = [pairedCounts, reviewed ? "Inspector " + reviewed.toLocaleString("en-US") : ""].filter(Boolean).join("   ");
     const footer = [pad(counts, width - cells(tokens)) + bold(tokens), rule(width), keys];
     if (counts && cells(counts) + cells(tokens) + 1 > width) {
       footer[0] = counts;

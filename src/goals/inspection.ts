@@ -14,6 +14,7 @@ export type Inspection = {
   seen: string[];
   calls: number;
   tokens: number;
+  usage?: { input: number; cached: number; output: number; reasoning: number };
   added: number;
   matched: number;
   limited: boolean;
@@ -21,7 +22,10 @@ export type Inspection = {
   issues: { artifact: string; reason: string; violation?: string }[];
   notes: string[];
 };
-export type Inspector = (prompt: string, signal: AbortSignal) => Promise<{ response: string; tokens: number }>;
+export type Inspector = (
+  prompt: string,
+  signal: AbortSignal,
+) => Promise<{ response: string; tokens: number; usage?: Inspection["usage"] }>;
 const text = { type: "string" };
 const fields = {
   source: { type: "integer" },
@@ -64,8 +68,8 @@ export function lunaReader(
     });
     if (thread.id) throw Error("Expected a fresh inspection.");
     const { events } = await thread.runStreamed(prompt, { signal, outputSchema: schema });
-    let response = "",
-      tokens = 0;
+    let response = "";
+    const usage = { input: 0, cached: 0, output: 0, reasoning: 0 };
     for await (const e of events) {
       if (e.type === "thread.started") {
         if (e.thread_id === parent) throw Error("Shared session");
@@ -73,9 +77,14 @@ export function lunaReader(
       }
       if (e.type === "error" || e.type === "turn.failed") throw Error("Inspection unavailable");
       if (e.type === "item.completed" && e.item.type === "agent_message") response = e.item.text;
-      if (e.type === "turn.completed") tokens += e.usage.input_tokens + e.usage.output_tokens;
+      if (e.type === "turn.completed") {
+        usage.input += e.usage.input_tokens;
+        usage.cached += e.usage.cached_input_tokens ?? 0;
+        usage.output += e.usage.output_tokens;
+        usage.reasoning += e.usage.reasoning_output_tokens ?? 0;
+      }
     }
-    return { response, tokens };
+    return { response, tokens: usage.input + usage.output, usage };
   };
 }
 
@@ -137,6 +146,17 @@ export function inspectionLines(spec?: Specification) {
       " new findings · " +
       s.matched +
       " matched",
+    s.usage
+      ? (s.tokens === s.usage.input + s.usage.output ? "Luna breakdown · " : "Luna breakdown since update · ") +
+        s.usage.input +
+        " input (" +
+        s.usage.cached +
+        " cached) · " +
+        s.usage.output +
+        " output (" +
+        s.usage.reasoning +
+        " reasoning)"
+      : "",
     ...s.notes,
     ...s.issues.map((i) => "Needs review · " + i.artifact + " · " + i.reason),
     s.pending,
@@ -272,6 +292,10 @@ export function independentInspection(root = process.cwd()) {
       );
       signal.throwIfAborted();
       s.tokens += result.tokens;
+      if (result.usage) {
+        const usage = (s.usage ??= { input: 0, cached: 0, output: 0, reasoning: 0 });
+        for (const key of ["input", "cached", "output", "reasoning"] as const) usage[key] += result.usage[key];
+      }
       return parse(result.response, excerpts, ids, labels);
     };
     const reported = (f: Finding) =>
