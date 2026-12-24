@@ -1,0 +1,115 @@
+import type { Goal } from "./goal.ts";
+export const kinds = [
+  "required",
+  "prohibited",
+  "constraint",
+  "preference",
+  "definition",
+  "example",
+  "context",
+  "undecided",
+] as const;
+export const links = ["requires", "limits", "defines", "excepts", "conflicts", "relates"] as const;
+export const problems = ["missing", "invented", "changed", "unclear", "conflict"] as const;
+
+export type Meaning = {
+  kind: (typeof kinds)[number];
+  condition: string;
+  exception: string;
+  links: { relation: (typeof links)[number]; target: number }[];
+};
+export type Review = {
+  allowed: string;
+  forbidden: string;
+  findings: { kind: (typeof problems)[number]; issue: string; resolution: string }[];
+  questions: string[];
+  limitations: string[];
+  local?: boolean;
+};
+
+const string = { type: "string" };
+const requirementField = {
+  requirements: {
+    type: "array",
+    items: {
+      type: "object",
+      additionalProperties: false,
+      required: ["text", "source", "quote"],
+      properties: { text: string, source: string, quote: string },
+    },
+  },
+};
+
+const list = (items: object) => ({ type: "array", items });
+const object = (properties: Record<string, unknown>) => ({
+  type: "object",
+  additionalProperties: false,
+  required: Object.keys(properties),
+  properties,
+});
+export const draftSchema = object(requirementField);
+export const reviewFields = {
+  requirements: list(
+    object({
+      ...requirementField.requirements.items.properties,
+      kind: { type: "string", enum: kinds },
+      condition: string,
+      exception: string,
+      links: list(object({ relation: { type: "string", enum: links }, target: { type: "integer" } })),
+    }),
+  ),
+  review: object({
+    forbidden: string,
+    allowed: string,
+    findings: list(object({ kind: { type: "string", enum: problems }, issue: string, resolution: string })),
+    questions: list(string),
+    limitations: list(string),
+  }),
+};
+export const reviewSchema = object(reviewFields);
+
+export function revisions(goal: Goal) {
+  return goal.autonomous?.revisions ?? goal.specification?.clarifications ?? [];
+}
+
+const relationNames = {
+  requires: "needs",
+  limits: "limits",
+  defines: "defines",
+  excepts: "is an exception to",
+  conflicts: "conflicts with",
+  relates: "relates to",
+};
+export function describeMeaning(m: Meaning) {
+  return [
+    "  " + m.kind,
+    m.condition && "when " + m.condition,
+    m.exception && "except " + m.exception,
+    ...m.links.map((l) => relationNames[l.relation] + " R" + String(l.target).padStart(3, "0")),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+export function describeReview(r: Review, details: boolean) {
+  const findings = r.findings.length;
+  const questions = r.questions.length;
+  return [
+    r.local
+      ? "Limited local review"
+      : "Meaning review · " +
+        findings +
+        (findings === 1 ? " finding" : " findings") +
+        " · " +
+        questions +
+        (questions === 1 ? " open question" : " open questions"),
+    ...r.limitations.map((t) => "Limit · " + t),
+    ...r.questions.map((t) => "Needs your answer · " + t),
+    ...(details
+      ? [
+          ...r.findings.map((f) => f.kind + " · " + f.issue + " — " + f.resolution),
+          "Example ruled out · " + r.forbidden,
+          "Example allowed · " + r.allowed,
+        ]
+      : []),
+  ].join("\n");
+}

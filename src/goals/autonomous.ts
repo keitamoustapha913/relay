@@ -1,4 +1,6 @@
-import { extract, extractionGuide, originalRequest, requirementField, requirementList } from "./specification.ts";
+import {applyReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
+import {draftSchema,reviewFields,type Review} from "./meaning.ts";
+import { originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
 import { canCopy } from "../adaptive/files.ts";
 import { policy, scheduleField, summary, validate, type Schedule } from "../adaptive/schedule.ts";
@@ -56,16 +58,13 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   const depth=goal.adaptive && depthFor(goal,canSplit);
   if (depth==="minimal") {
     // Keep the no-model local plan. Preserve the edit and scope restriction verbatim.
-    if (goal.specification) {
-      const parts = goal.objective.split(/(?=\bonly\s+(?:modify|edit|change|update|touch)\s+)/i);
-      extract(goal, parts.map(text=>({text,source:"P",quote:text.trim()})));
-    }
+    if (goal.specification) localReview(goal);
     return localPlan(goal);
   }
   const forced=goal.adaptive ? preference(goal) : undefined;
   const short=depth==="short";
   const fields={
-    ...(goal.specification ? requirementField : {}),
+    ...(goal.specification ? reviewFields : {}),
     ...(short ? {understanding:planSchema.properties.understanding,needs:strings} : planSchema.properties),
     ...(pair ? gapField : {}),
     ...(pair && !short ? directionField : {}),
@@ -125,18 +124,24 @@ If essential user input is missing, leave firstAssignment empty.` : ""}
 References: ${JSON.stringify(goal.references)}
 Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
-  const {events} = await thread.runStreamed([{ type: "text", text: goal.specification ? text+"\n"+extractionGuide : text }, ...referenceInputs(goal)], { outputSchema: schema, signal });
-  let response = "";
-  for await (const event of events) {
-    if (event.type === "turn.completed" && goal.adaptive) goal.adaptive.plannerTokens+=event.usage.input_tokens+event.usage.output_tokens;
-    if (event.type === "turn.failed") throw new Error(event.error.message);
-    if (event.type === "error") throw new Error(event.message);
-    if ("item" in event) {
-      feed?.update(event.item, event.type === "item.completed");
-      if (event.type === "item.completed" && event.item.type === "agent_message") response = event.item.text;
+  async function read(text:string,schema:object) {
+    const {events} = await thread.runStreamed([{ type: "text", text }, ...referenceInputs(goal)], { outputSchema: schema, signal });
+    let response = "";
+    for await (const event of events) {
+      if (event.type === "turn.completed" && goal.adaptive) goal.adaptive.plannerTokens+=event.usage.input_tokens+event.usage.output_tokens;
+      if (event.type === "turn.failed") throw new Error(event.error.message);
+      if (event.type === "error") throw new Error(event.message);
+      if ("item" in event) {
+        feed?.update(event.item, event.type === "item.completed");
+        if (event.type === "item.completed" && event.item.type === "agent_message") response = event.item.text;
+      }
     }
+    return JSON.parse(response);
   }
-  const {requirements,...plan}: Plan & {requirements?: unknown} = JSON.parse(response);
+  const draftItems = goal.specification ? (await read(readingPrompt(goal),draftSchema)).requirements : undefined;
+  if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
+  const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} =
+    await read(goal.specification ? text+"\n"+reviewGuide(draftItems) : text,schema);
   if (pair && plan.permissionGap?.trim()) return plan;
   if (short && plan.schedule) plan.steps=plan.schedule.jobs.map(job=>job.brief);
   if (!plan.understanding?.trim() || !plan.steps.length || plan.steps.some(s => !s.trim()) || !Array.isArray(plan.needs)) {
@@ -153,7 +158,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   } else if (depth) {
     throw new Error("Missing Adaptive schedule.");
   }
-  if (goal.specification && (!plan.needs.length || (Array.isArray(requirements) && requirements.length))) extract(goal,requirements);
+  if (goal.specification && (!plan.needs.length || (Array.isArray(requirements) && requirements.length))) {
+    applyReview(goal,requirements,review);
+    plan.needs = [...new Set([...plan.needs,...goal.specification.review!.questions])];
+  }
   return plan;
 }
 
@@ -181,7 +189,7 @@ export function documentText(goal: Goal) {
 
 export function approve(goal: Goal) {
   const draft = goal.autonomous!;
-  if ((goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
+  if (goal.specification?.review?.questions.length || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = resolve(directory, randomUUID() + ".md");
   writeFileSync(path, documentText(goal), { flag: "wx", mode: 0o600 });

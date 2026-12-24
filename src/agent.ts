@@ -1,4 +1,6 @@
-import { checkOriginal, extract, extractionGuide, originalRequest, forgetSpecification, preserve, requirementField, requirementList } from "./goals/specification.ts";
+import {applyReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
+import {draftSchema, reviewSchema} from "./goals/meaning.ts";
+import { checkOriginal, forgetSpecification, preserve, requirementList } from "./goals/specification.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { describeWork, type Work } from "./runtime/checkpoint.ts";
@@ -328,12 +330,13 @@ relay --version        Show the installed version`);
           delete draft.plannedAccess;
           delete goal.specification.requirements;
           delete goal.specification.unmatched;
+          delete goal.specification.review;
           if (thread.id) saveGoal(thread.id, goal);
         }
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
         const planner = openThread({ ...options, ...pair?.planner, sandboxMode: "read-only" }, thread.id);
         const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
-        planning.start("Preparing a plan", "Planner");
+        planning.start(goal.specification ? "Reading the original requirements" : "Preparing a plan", "Planner");
         const stop = showActivity(planning);
         const controller = new AbortController();
         track(goal,"running",()=>controller.abort());
@@ -371,7 +374,8 @@ relay --version        Show the installed version`);
       showPlan(goal);
       conversation.add("Relay",documentText(goal),goal.reportRun);
       const needs = draft.plan.needs;
-      if (needs.length) terminalOutput.log("Give a file location or setting name, never a secret key. You can also ask to skip a part or stop at a specific step.");
+      if (goal.specification?.review) terminalOutput.log("/goal review · Show examples and corrections");
+      if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
       const answer = await ask(needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ");
       if (!answer || answer === "/exit") {
@@ -379,7 +383,7 @@ relay --version        Show the installed version`);
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
         return;
       }
-      if (answer === "/goal requirements" && goal.specification) {
+      if ((answer === "/goal requirements" || answer === "/goal review") && goal.specification) {
         terminalOutput.log(requirementList(goal,true));
         revision = "";
         continue;
@@ -494,21 +498,37 @@ relay --version        Show the installed version`);
     terminalOutput.log(ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
     try {
       if (thread.id) saveRun(thread.id);
-      if (goal.specification && !goal.autonomous && !goal.specification.requirements) {
-        terminalOutput.log("Reading your request and listing what you need before starting work…");
-        // Keep live corrections queued for execution, separate from the original request.
-        const reading = await goalTurn(cli,thread.id,{...options,sandboxMode:"read-only"},undefined,[
-          {type:"text", text:"Goal for review only: "+originalRequest(goal)+"\nRead-only extraction only. Do not execute the task or contact external services.\n"+extractionGuide},
-          ...referenceInputs(goal),
-        ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},id=>{
-          if (!thread.id) thread=openThread(options,id,folder);
-          remember();
-          conversation.flush();
-          saveRun(id);
-        },()=>{}, {type:"object",additionalProperties:false,properties:requirementField,required:["requirements"]});
-        extract(goal,JSON.parse(reading.response).requirements);
-        saveRun(thread.id!);
+      const spec = goal.specification;
+      if (spec && !goal.autonomous && (!spec.requirements || spec.review?.questions.length)) {
+        if (spec.review?.questions.length && guidance) (spec.clarifications ??= []).push(guidance);
+        if (!spec.requirements || guidance) {
+          terminalOutput.log("Reading your request and listing what you need before starting work…");
+          // Live corrections stay queued for execution, separate from the source material.
+          const read = async (text:string,schema:object) => {
+            const reading = await goalTurn(cli,thread.id,{...options,sandboxMode:"read-only"},undefined,[
+              {type:"text",text}, ...referenceInputs(goal),
+            ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},id=>{
+              if (!thread.id) thread=openThread(options,id,folder);
+              remember();
+              conversation.flush();
+              saveRun(id);
+            },()=>{},schema);
+            return JSON.parse(reading.response);
+          };
+          const prompt = readingPrompt(goal);
+          const draft = await read(prompt,draftSchema);
+          terminalOutput.log("Checking for missing or changed requirements…");
+          const result = await read(prompt+"\n"+reviewGuide(draft.requirements,false),reviewSchema);
+          applyReview(goal,result.requirements,result.review);
+        }
         terminalOutput.log(requirementList(goal));
+        goal.status = spec.review?.questions.length ? "blocked" : "continue";
+        saveRun(thread.id!);
+        if (goal.status === "blocked") {
+          terminalOutput.log("Use /goal resume followed by your answer. No work has started.");
+          await refreshUsage();
+          return;
+        }
       }
       if (goal.adaptive) {
         const stats=goal.adaptive;
@@ -722,7 +742,7 @@ relay --version        Show the installed version`);
     // Planning can pause before Codex assigns a thread.
     const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
     const saved = loadGoal(thread.id) ?? pending;
-    if (command === "requirements") {
+    if (command === "requirements" || command === "review") {
       terminalOutput.log(saved?.specification ? requirementList(saved,true) : "No saved requirements for this goal.");
       return;
     }

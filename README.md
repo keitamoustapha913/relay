@@ -103,7 +103,7 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | --- | --- |
 | `/agent` | Start another agent in the same folder |
 | `/agents` | See agents and their progress |
-| `/goal requirements` | Read the current goal’s draft requirements and where each came from |
+| `/goal requirements`, `/goal review` | Inspect requirements, source quotes, corrections and examples |
 | `/goal adaptive` | Review a plan that chooses how many builders to use |
 | `/goal` | Start or resume a longer task with progress updates |
 | `/pair`, `/lean` | Choose a planner and builder for a task |
@@ -124,10 +124,18 @@ Saved sessions are associated with the working directory. Relay stores its goal 
 New goals keep the original request and make private local copies of supported attachments before work starts. Use `/goal requirements` to see the numbered list, supporting quotes and saved folder. You can also enter it at the approval prompt. The draft appears in the plan. A request to change the plan regenerates the list, so numbers can change before approval.
 
 - **P** refers to your prompt. **F1**, **F2** and so on refer to files in the original order. **V1** is your first planning revision.
-- Relay matches quotes against the saved prompt, revisions and text files. It excludes unmatched text claims and reports their count. Image observations and wording from PDF and Office files are labelled separately. A matching quote does not prove that the interpretation is correct or that all requirements were found.
-- Default goals use one extra read-only turn before work. Goals with approval extract requirements during planning. Minimal Adaptive plans split the request and its file restriction locally. Existing goals and ordinary chat keep their previous behavior.
+- Relay matches quotes against the saved prompt, revisions and text files. It pauses if the reviewed list contains unmatched text or broken links between items. Image observations and wording from PDF and Office files are labelled separately. A matching quote does not prove that the interpretation is correct or that all requirements were found.
+- New goals use two read-only turns with the selected model or planner. The first extracts a draft. The second reviews it and, for goals with approval, prepares the plan. This adds one turn compared with the previous version. Saved reviews are reused on resume. Earlier approved plans and ordinary chat keep their previous behavior.
 - Copies live under `$CODEX_HOME/terminal-goals/specifications` (normally `~/.codex/terminal-goals/specifications`). The draft stays with the saved goal. Relay checks saved originals when planning or resuming. Changes to live files do not replace the originals. `/goal clear` removes the current goal’s copies. Approved plans and Codex session history can remain.
 - Common documents, images, text and code files share a 64 MiB limit per goal. Paths detected in your prompt can be treated as attachments. Relay reports path-only references for linked, unsupported, oversized and common credential files. Name-based filtering cannot identify every secret. Avoid including secrets or sensitive attachments.
+
+### Reviewing the meaning of your request
+
+Use `/goal review` at the approval prompt or after a goal pauses or finishes. Each numbered item shows its role, any conditions or exceptions, and connections to other items. Preferences, definitions, examples and background information are separate from obligations. For example, “limits R001” means this rule restricts what the first item allows.
+
+Relay compares the draft with the original wording and revisions. It looks for missing, invented or altered rules and shows examples of what should be allowed and ruled out. For “over 10 MB”, an example at exactly 10 MB can expose a mistaken “at least” interpretation. The corrected list goes to execution. The examples stay in the review. This is a second pass by the same model and can miss mistakes. It does not certify completeness or test the finished software.
+
+If incompatible requirements need your decision, answer at the plan prompt. In Default mode use `/goal resume` followed by your clarification. Relay checks the revised request before starting. Minimal Adaptive edits keep the local shortcut. Their limited review covers only the file restriction.
 
 ## Adaptive goals
 

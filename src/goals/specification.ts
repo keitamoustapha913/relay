@@ -1,3 +1,4 @@
+import { describeMeaning, describeReview, revisions, type Review, type Meaning } from "./meaning.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, extname, join } from "node:path";
@@ -5,6 +6,7 @@ import { directory, type Goal } from "./goal.ts";
 
 type Source = { original: string; copy?: string; digest?: string };
 type Requirement = {
+  meaning?: Meaning;
   id: string;
   text: string;
   source: string;
@@ -16,6 +18,8 @@ export type Specification = {
   files: Source[];
   requirements?: Requirement[];
   unmatched?: number;
+  review?: Review;
+  clarifications?: string[];
 };
 
 function folder(id: string) {
@@ -101,19 +105,6 @@ export function sourceGuide(goal: Goal) {
   );
 }
 
-const string = { type: "string" };
-export const requirementField = {
-  requirements: {
-    type: "array",
-    items: {
-      type: "object",
-      additionalProperties: false,
-      required: ["text", "source", "quote"],
-      properties: { text: string, source: string, quote: string },
-    },
-  },
-};
-
 export function originalRequest(goal: Goal) {
   return goal.specification ? "\n<user_request_P>\n" + goal.objective + "\n</user_request_P>" : goal.objective;
 }
@@ -126,7 +117,7 @@ export function extract(goal: Goal, data: unknown) {
   if (!Array.isArray(data) || !data.length)
     throw new Error("No requirements received. Use /goal resume to try again.");
   const texts = new Map<string, string>([["P", goal.objective]]);
-  goal.autonomous?.revisions.forEach((v, i) => texts.set("V" + (i + 1), v));
+  revisions(goal).forEach((v, i) => texts.set("V" + (i + 1), v));
   const rows: Requirement[] = [];
   let unmatched = 0;
   for (const row of data) {
@@ -167,7 +158,7 @@ export function requirementList(goal: Goal, details = false) {
     lines.push(
       "P · Original request",
       ...spec.files.map((f, i) => "F" + (i + 1) + " · " + f.original + (f.copy ? "" : " (path only)")),
-      ...(goal.autonomous?.revisions.map((_, i) => "V" + (i + 1) + " · Change " + (i + 1)) ?? []),
+      ...(revisions(goal).map((_, i) => "V" + (i + 1) + " · Change " + (i + 1)) ?? []),
     );
   }
   for (const r of spec.requirements ?? []) {
@@ -180,8 +171,10 @@ export function requirementList(goal: Goal, details = false) {
         (r.match === "unchecked" ? " · source wording unchecked" : r.match === "visual" ? " · image" : "") +
         "]",
     );
+    if (r.meaning) lines.push(describeMeaning(r.meaning));
     if (details && r.match === "exact") lines.push("  “" + r.quote + "”");
   }
+  if (spec.review) lines.push(describeReview(spec.review, details));
   if (spec.unmatched)
     lines.push(
       "Could not match " + spec.unmatched + " proposed item(s) to the source. Check the original request.",
