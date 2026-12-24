@@ -1,3 +1,4 @@
+import { requirementList, sourcePath, sourceGuide, type Specification } from "./specification.ts";
 import { metrics } from "../adaptive/schedule.ts";
 import { output as terminalOutput } from "../terminal/output.ts";
 import { rmSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -9,6 +10,7 @@ const fields = ["current", "verified", "decisions", "remaining", "next"] as cons
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
+  specification?: Specification;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;
   pair?: import("../pair/pair.ts").Pair;
@@ -46,6 +48,7 @@ export function showGoal(goal: Goal) {
   const status = { continue: "Step finished", blocked: "Needs your help", done: "Goal reached", paused: "Paused" };
   terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
+  if (goal.specification) terminalOutput.log("Draft requirements ·", goal.specification.requirements?.length ?? "pending", "· /goal requirements");
   if (goal.pair) {
     const { planner, builder } = goal.pair;
     terminalOutput.log(`Planner: ${planner.model} · ${planner.modelReasoningEffort}   Builder: ${builder.model} · ${builder.modelReasoningEffort}`);
@@ -88,6 +91,7 @@ work before declaring completion. Carry any lasting changes forward in the decis
 Work autonomously on one substantial milestone toward the goal. Check the actual state first.
 Use the referenced files as source material and read them as needed. Respect the user's scope.
 Reference paths: ${JSON.stringify(goal.references)}
+${goal.autonomous ? "" : requirementList(goal)}
 Latest checkpoint: ${JSON.stringify(goal.note ?? null)}
 User guidance for this step: ${guidance || "none"}
 
@@ -115,9 +119,11 @@ only when all requested results are verified. For done, summarize deliverables i
   return [...input, ...referenceInputs(goal)];
 }
 
-export function referenceInputs(goal: Goal) {
+export function referenceInputs(goal: Goal, includePaths = true) {
   const input: UserInput[] = [];
-  for (const path of goal.references) {
+  if (includePaths && goal.specification?.files.length) input.push({type:"text",text:sourceGuide(goal)});
+  const paths = goal.specification ? goal.specification.files.filter(file=>file.copy).map(file=>sourcePath(goal.specification!,file)) : goal.references;
+  for (const path of paths) {
     referencePath(path);
     if (/\.(png|jpe?g|webp|gif)$/i.test(path)) input.push({ type: "local_image", path });
   }

@@ -1,3 +1,4 @@
+import { checkOriginal, extract, extractionGuide, originalRequest, forgetSpecification, preserve, requirementField, requirementList } from "./goals/specification.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { describeWork, type Work } from "./runtime/checkpoint.ts";
@@ -16,7 +17,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { workspace } from "./codex/workspace.ts";
 import { compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
-import { clearGoal, checkpoint, handoff, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
+import { clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
 import { approve, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
@@ -314,6 +315,7 @@ relay --version        Show the installed version`);
     const draft = goal.autonomous!;
     const pair = goal.adaptive ?? goal.pair;
     if (draft.approved) return runGoal(goal, revision);
+    checkOriginal(goal);
     while (true) {
       const access = pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
         : mode === "read-only" ? "Read files only. Cannot save changes."
@@ -321,6 +323,13 @@ relay --version        Show the installed version`);
       if (pair) syncAccess(pair, access);
       if (!draft.plan || revision || draft.plannedAccess !== access) {
         if (revision) draft.revisions.push(revision);
+        if (goal.specification) {
+          // A failed re-plan must never offer the old proposal for approval.
+          delete draft.plannedAccess;
+          delete goal.specification.requirements;
+          delete goal.specification.unmatched;
+          if (thread.id) saveGoal(thread.id, goal);
+        }
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
         const planner = openThread({ ...options, ...pair?.planner, sandboxMode: "read-only" }, thread.id);
         const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
@@ -340,7 +349,7 @@ relay --version        Show the installed version`);
         if (planner.id) thread = openThread(options, planner.id, folder);
         remember();
         sessionName ??= goal.objective;
-        if (planner.id) saveGoal(planner.id, goal);
+        if (thread.id) saveGoal(thread.id, goal);
         await saveName();
         await refreshUsage();
       }
@@ -370,6 +379,11 @@ relay --version        Show the installed version`);
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
         return;
       }
+      if (answer === "/goal requirements" && goal.specification) {
+        terminalOutput.log(requirementList(goal,true));
+        revision = "";
+        continue;
+      }
       if (/^(?:i )?(approve|yes|ok|continue|go ahead|approved)[.!]?$/i.test(answer)) {
         if (needs.length) {
           terminalOutput.log("These items still need your answer.");
@@ -394,6 +408,7 @@ relay --version        Show the installed version`);
   }
 
   async function runGoal(goal: Goal, guidance = "") {
+    checkOriginal(goal);
     if (!goal.reportRun) startGoal(goal);
     conversation.goal = goal;
     const ordinary = Boolean(goal.pair && !goal.autonomous);
@@ -479,6 +494,22 @@ relay --version        Show the installed version`);
     terminalOutput.log(ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
     try {
       if (thread.id) saveRun(thread.id);
+      if (goal.specification && !goal.autonomous && !goal.specification.requirements) {
+        terminalOutput.log("Reading your request and listing what you need before starting work…");
+        // Keep live corrections queued for execution, separate from the original request.
+        const reading = await goalTurn(cli,thread.id,{...options,sandboxMode:"read-only"},undefined,[
+          {type:"text", text:"Goal for review only: "+originalRequest(goal)+"\nRead-only extraction only. Do not execute the task or contact external services.\n"+extractionGuide},
+          ...referenceInputs(goal),
+        ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},id=>{
+          if (!thread.id) thread=openThread(options,id,folder);
+          remember();
+          conversation.flush();
+          saveRun(id);
+        },()=>{}, {type:"object",additionalProperties:false,properties:requirementField,required:["requirements"]});
+        extract(goal,JSON.parse(reading.response).requirements);
+        saveRun(thread.id!);
+        terminalOutput.log(requirementList(goal));
+      }
       if (goal.adaptive) {
         const stats=goal.adaptive;
         const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
@@ -679,7 +710,7 @@ relay --version        Show the installed version`);
       return terminalOutput.log("Paired task stopped. Use /recover to continue.");
     }
     if (!thread.id) {
-      terminalOutput.log("No session was saved. Start again with /goal.");
+      terminalOutput.log(goal.specification ? "Use /goal resume to continue." : "No session was saved. Start again with /goal.");
       return;
     }
     await refreshUsage();
@@ -688,9 +719,13 @@ relay --version        Show the installed version`);
   }
 
   async function goalCommand(command: string) {
-    // A minimal plan can be reviewed and paused before Codex assigns a thread.
-    const pending = !thread.id && conversation.goal?.adaptive ? conversation.goal : undefined;
+    // Planning can pause before Codex assigns a thread.
+    const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
     const saved = loadGoal(thread.id) ?? pending;
+    if (command === "requirements") {
+      terminalOutput.log(saved?.specification ? requirementList(saved,true) : "No saved requirements for this goal.");
+      return;
+    }
     if (command === "plan") {
       if (saved?.autonomous?.plan) {
         showPlan(saved);
@@ -709,6 +744,7 @@ relay --version        Show the installed version`);
       if (thread.id) clearGoal(thread.id);
       const last = runtime?.read();
       if (last?.kind === "goal" && last.thread === thread.id) runtime?.clear();
+      forgetSpecification(saved);
       terminalOutput.log("Goal and saved goal chat cleared.");
       if (saved?.autonomous?.approved) terminalOutput.log("The approved plan is still saved at", saved.autonomous.approved);
       return;
@@ -751,7 +787,9 @@ relay --version        Show the installed version`);
     const objective = command || await ask("Goal › ", "goal");
     if (!objective) return;
     const goal: Goal = { ...goalInput(objective), step: 0, status: "paused" };
+    preserve(goal);
     startGoal(goal);
+    for(const file of goal.specification!.files) if(!file.copy) terminalOutput.log("Saved path only (private, unsupported, linked or too large):",file.original);
     if (goal.references.length) terminalOutput.log("Attached:", goal.references.join(", "));
     if (!autonomous && !pair) return runGoal(goal);
     if (adaptive && pair) goal.adaptive={...pair,planningMs:0,executionMs:0,plannerTokens:0,builderTokens:0,calls:0,overlapMs:0};

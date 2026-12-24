@@ -170,7 +170,7 @@ export async function execute(goal: Goal, ctx: Context) {
             solo ? thread : null,
             { ...options, ...model },
             folder,
-            [{ type: "text", text }, ...referenceInputs(goal)],
+            [{ type: "text", text }, ...referenceInputs(goal, !parallel)],
             signal,
             child,
             (id) => {
