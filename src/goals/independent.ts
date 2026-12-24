@@ -2,7 +2,7 @@ import type { Thread, ThreadOptions } from "@openai/codex-sdk";
 import { linkBuilder } from "../codex/usage.ts";
 import { referenceInputs, type Goal } from "./goal.ts";
 import { draftSchema, revisions } from "./meaning.ts";
-import { extract, indexes } from "./specification.ts";
+import { locateItems, indexes } from "./specification.ts";
 import { readingPrompt } from "./coverage.ts";
 
 type Candidate = { text: string; source: string; quote: string };
@@ -98,8 +98,7 @@ export async function independentReading(
   signal?.throwIfAborted();
   if (!response) throw new Error("Independent reading returned no requirements. Use /goal resume to retry.");
   const second = candidates(JSON.parse(response).requirements);
-  // Validate candidate sources on a copy. Only the final review can replace approved inputs.
-  const copy = { ...goal.specification! };
-  extract({ ...goal, specification: copy }, second);
-  return { reason, first, second, tokens, ms: Date.now() - start, unmatched: copy.unmatched ?? 0 };
+  // Unsupported proposals must reach review so they can be corrected or rejected.
+  const { unmatched } = locateItems(goal, [...first, ...second], true);
+  return { reason, first, second, tokens, ms: Date.now() - start, unmatched };
 }

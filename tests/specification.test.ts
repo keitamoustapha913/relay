@@ -642,7 +642,27 @@ test("an isolated reading receives only original sources and revisions before th
       return {
         events: events({
           requirements: [final],
-          review,
+          review: {
+            ...review,
+            decisions: [
+              {
+                inputs: ["A1"],
+                outcome: "reject",
+                targets: [],
+                reason: "The section reference points to the privacy rule.",
+                source: "P",
+                quote: first.quote,
+              },
+              {
+                inputs: ["B1"],
+                outcome: "keep",
+                targets: [1],
+                reason: "Privacy explicitly excludes email.",
+                source: "",
+                quote: "",
+              },
+            ],
+          },
           understanding: "Export",
           steps: ["Hide emails"],
           overview: [],
@@ -695,4 +715,104 @@ test("simple goals skip the extra session and cancellation prevents a new readin
     /abort/i,
   );
   assert.equal(g.specification?.reading, undefined);
+});
+
+test("comparison preserves one-sided discoveries, corrections, splits and newly found rules", () => {
+  const g = goal();
+  g.objective = "Use CSV or JSON. Hide emails. Log exports. Keep timestamps.";
+  preserve(g);
+  const source = (text: string) => ({ text, quote: text, source: "P" });
+  const a = source("Use CSV or JSON."),
+    b = source("Hide emails."),
+    c = source("Log exports."),
+    d = source("Keep timestamps.");
+  const reading = {
+    first: [{ ...a, text: "Require both formats." }, source("Add PDF.")],
+    second: [a, { ...b, text: "Hide emails and log exports." }],
+    reason: "test",
+    ms: 1,
+    unmatched: 1,
+  };
+  const row = (item: typeof a) => ({ ...rule, ...item, condition: "", exception: "" });
+  const rows = [a, b, c, d].map(row);
+  const keep = {
+    source: "",
+    quote: "",
+    reason: "The format rule offers alternatives.",
+    inputs: ["A1", "B1"],
+    outcome: "correct" as const,
+    targets: [1],
+  };
+  const reject = {
+    ...keep,
+    inputs: ["A2"],
+    outcome: "reject" as const,
+    targets: [],
+    source: "P",
+    quote: a.quote,
+    reason: "No PDF was requested.",
+  };
+  const split = {
+    ...keep,
+    inputs: ["B2"],
+    outcome: "keep" as const,
+    targets: [2, 3],
+    reason: "Privacy and logging are separate instructions.",
+  };
+  const add = { ...keep, inputs: [], outcome: "add" as const, targets: [4], reason: "Both missed timestamps." };
+  const decisions = [keep, reject, split, add];
+  applyReview(g, rows, { ...review, decisions }, reading);
+  const report = requirementList(g, true);
+  assert.match(report, /Corrected · A1 \+ B1 → R001/);
+  assert.match(report, /Kept · B2 → R002, R003/);
+  assert.match(report, /Newly found · R004/);
+  assert.match(report, /Left out · A2/);
+  assert.doesNotMatch(requirementList(g), /PDF|Require both formats/);
+  const saved = JSON.stringify(g.specification);
+  for (const invalid of [
+    decisions.slice(1),
+    decisions.slice(0, 3),
+    [...decisions, keep],
+    [...decisions, { ...add, targets: [1] }],
+    [{ ...keep, targets: [9] }, reject, split, add],
+    [keep, { ...reject, targets: [1] }, split, add],
+    [keep, { ...reject, quote: "invented" }, split, add],
+    [keep, reject, { ...split, inputs: ["B9"] }, add],
+    [keep, reject, split, { ...add, reason: " " }],
+  ]) {
+    assert.throws(() => applyReview(g, rows, { ...review, decisions: invalid }, reading));
+    assert.equal(JSON.stringify(g.specification), saved);
+  }
+  assert.throws(() => applyReview(g, rows, review, reading), /Missing decisions/);
+});
+test("an unresolved comparison blocks approval, and evidence must match the saved revision", () => {
+  const g = goal();
+  g.autonomous = {
+    revisions: ["Choose the file format later."],
+    plan: { understanding: "Export", steps: ["Export"], needs: [], overview: [] },
+  };
+  preserve(g);
+  const item = { text: "Use CSV.", source: "P", quote: "CSV" };
+  const reading = { first: [item], second: [{ ...item, text: "Use JSON." }], reason: "test", ms: 0, unmatched: 0 };
+  const final = { ...rule, text: "Hide emails", quote: "Never include emails.", condition: "", exception: "" };
+  const ask = {
+    inputs: ["A1", "B1"],
+    outcome: "ask" as const,
+    targets: [],
+    source: "V1",
+    quote: "Choose the file format later.",
+    reason: "Which file format should be used?",
+  };
+  const add = {
+    inputs: [],
+    outcome: "add" as const,
+    targets: [1],
+    source: "",
+    quote: "",
+    reason: "Keep the privacy rule.",
+  };
+  assert.throws(() => applyReview(g, [final], { ...review, decisions: [{ ...ask, source: "P" }, add] }, reading));
+  applyReview(g, [final], { ...review, decisions: [ask, add] }, reading);
+  assert.deepEqual(g.specification!.review!.questions, [ask.reason]);
+  assert.throws(() => approve(g), /not ready/);
 });

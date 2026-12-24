@@ -1,3 +1,4 @@
+import { outcomes, type Decision } from "./reconciliation.ts";
 import { joins, operators, roles, type Group } from "./rules.ts";
 import type { Goal } from "./goal.ts";
 export const kinds = [
@@ -21,6 +22,7 @@ export type Meaning = {
   groups?: Group[];
 };
 export type Review = {
+  decisions?: Decision[];
   allowed: string;
   forbidden: string;
   findings: { kind: (typeof problems)[number]; issue: string; resolution: string }[];
@@ -80,6 +82,23 @@ export const reviewFields = {
     limitations: list(string),
   }),
 };
+export function withComparison<T extends { properties: Record<string, unknown> }>(schema: T, enabled: boolean) {
+  if (!enabled) return schema;
+  const decisions = list(
+    object({
+      inputs: list(string),
+      outcome: { type: "string", enum: outcomes },
+      targets: list({ type: "integer" }),
+      reason: string,
+      source: string,
+      quote: string,
+    }),
+  );
+  return {
+    ...schema,
+    properties: { ...schema.properties, review: object({ ...reviewFields.review.properties, decisions }) },
+  };
+}
 export const reviewSchema = object(reviewFields);
 
 export function revisions(goal: Goal) {

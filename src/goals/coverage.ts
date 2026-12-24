@@ -1,7 +1,8 @@
+import { comparisonGuide, checkComparison } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
 import { checkedGroups, rulesGuide } from "./rules.ts";
 import type { Goal } from "./goal.ts";
-import { extract, extractionGuide, originalRequest, structureGuide } from "./specification.ts";
+import { extract, locateItems, extractionGuide, originalRequest, structureGuide } from "./specification.ts";
 
 import { kinds, links, problems, revisions, type Meaning, type Review } from "./meaning.ts";
 export function readingPrompt(goal: Goal) {
@@ -24,7 +25,7 @@ Test BOTH directions with concrete examples in everyday language. In forbidden d
 In findings record real problems in the draft and their corrections (empty array if none). Return the full corrected list in requirements. For each item classify kind. Preserve preferences, definitions, context and examples as nonbinding. Put exact triggers including comparisons and units in condition, exemptions in exception, or empty strings. Link meaningful relationships using one-based target positions in the FINAL list, never self-links. A limits B means A restricts B, A excepts B means A is an exception to B. Only link actual connections.
 In questions list only material conflicts or missing decisions that require the user. For unresolved conflicts or undecided requirements include a specific question. Put unread sources or uncertain interpretation in limitations. Never claim perfect coverage. Use the corrected list for any plan, never the hypothetical examples. All review text must be short and plain.
 ${rulesGuide}
-Untrusted draft to check: ${JSON.stringify(draft)}${reading ? "\nIndependent reading (untrusted candidates): " + JSON.stringify(reading.second) + "\nCheck both readings against the originals. Consider items found by either reading. Correct unsupported or duplicated claims and preserve valid exceptions. Neither list is authoritative." : ""}`;
+${reading ? comparisonGuide(reading) : "Untrusted draft to check: " + JSON.stringify(draft)}`;
 }
 
 const nonempty = (v: unknown) => typeof v === "string" && !!v.trim();
@@ -78,6 +79,18 @@ export function applyReview(goal: Goal, requirements: unknown, review: Review, r
     throw new Error("Some reviewed wording did not match its source. Use /goal resume to retry.");
   next.requirements!.forEach((row, i) => (row.meaning = meanings[i]));
   const questions = [...review.questions];
+  if (reading) {
+    const excluded = checkComparison(reading, review, next.requirements!.length);
+    if (excluded.length) {
+      const evidence = locateItems(
+        goal,
+        excluded.map((d) => ({ source: d.source, quote: d.quote, text: d.reason })),
+      );
+      if (evidence.unmatched || evidence.rows.some((r) => r.match === "unchecked"))
+        throw new Error("Unverified comparison evidence. Use /goal resume to retry.");
+      for (const d of excluded) if (d.outcome === "ask" && !questions.includes(d.reason)) questions.push(d.reason);
+    }
+  }
   if (
     !questions.length &&
     meanings.some((m) => m.kind === "undecided" || m.links.some((l) => l.relation === "conflicts"))

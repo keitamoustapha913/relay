@@ -1,6 +1,6 @@
 import { independentReading, type Reader } from "./independent.ts";
 import {applyReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
-import {draftSchema,reviewFields,type Review} from "./meaning.ts";
+import {draftSchema,reviewFields,withComparison,type Review} from "./meaning.ts";
 import { originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
 import { canCopy } from "../adaptive/files.ts";
@@ -143,7 +143,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} =
-    await read(goal.specification ? text+"\n"+reviewGuide(draftItems,true,reading) : text,schema);
+    await read(goal.specification ? text+"\n"+reviewGuide(draftItems,true,reading) : text,withComparison(schema,!!reading));
   if (pair && plan.permissionGap?.trim()) return plan;
   if (short && plan.schedule) plan.steps=plan.schedule.jobs.map(job=>job.brief);
   if (!plan.understanding?.trim() || !plan.steps.length || plan.steps.some(s => !s.trim()) || !Array.isArray(plan.needs)) {

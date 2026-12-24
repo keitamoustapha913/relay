@@ -142,6 +142,10 @@ Relay saves the request and file outline in `structure.json` beside the original
 
 ### Reviewing the meaning of your request
 
+When Relay runs two readings, `/goal review` shows their comparison. For example, “Corrected · A1 + B3 → R002” means the first item from reading A and the third from reading B were checked against the source and corrected in requirement R002. A rule found by just one reading can be kept. The review can also recover a rule missed by both. Rejected proposals stay out of the requirements, and unresolved questions pause work.
+
+This happens in the existing final review. Relay checks that every draft item received exactly one decision and every final requirement has an explanation. It checks quoted text against the saved sources. These checks cannot guarantee that the model interpreted every passage correctly. Older saved reviews keep their previous format.
+
 The same review automatically follows references such as “Section 2.1”, “§ 3”, `Section "Privacy"` and Markdown links to headings in supplied files. It shows the source line, target section and matching requirement IDs. Numbered references prefer the same document. Missing targets, multiple possible matches and circular links are flagged. Relay only checks saved outlines and never opens a new file or website through these links. References guide the review without turning every cited sentence into an obligation. The planner checks which rules actually apply and asks for help only when an unresolved reference prevents a decision.
 
 For example, “over 10 MB except previews” excludes exactly 10 MB from the trigger. It says nothing about whether smaller files may also run in the background. Each comparison shows what happens below, at and above the limit. Within a group, AND requires every choice, OR allows one or more, and “exactly one” excludes multiple choices.
