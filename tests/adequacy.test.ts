@@ -677,3 +677,153 @@ test("an observed omission and missing inventory are distinct coverage findings"
     assert.equal(item.status, outcome === "violation" ? "failed" : "unknown");
   }
 });
+
+test("repair an invalid positive fact reference once against the same witnessed output", async () => {
+  const g = backup();
+  submit(g, [tool(result)], { ...report(), receipt: '"' + result + '"' });
+  let calls = 0;
+  await reviewMethods(g.specification!, async (prompt) => {
+    assert.ok(prompt.includes(result));
+    if (++calls === 1) return answer({ ...yes, facts: [99] });
+    assert.match(prompt, /Invalid fact references/);
+    return answer(yes);
+  }, signal);
+  assert.equal(calls, 2);
+  assert.equal(assessment(g.specification!).items[0].status, "passed");
+});
+
+test("an unsupported assessment is never retried for a favorable verdict", async () => {
+  const g = backup();
+  submit(g);
+  let calls = 0;
+  await reviewMethods(g.specification!, async () => {
+    calls++;
+    return answer({ ...no, facts: [99] });
+  }, signal);
+  assert.equal(calls, 1);
+  assert.notEqual(assessment(g.specification!).items[0].status, "passed");
+});
+
+test("Relay receipt references bind only to complete successful observations in this turn", async () => {
+  const receipt = "ref-12345678-9ab";
+  for (const [evidence, expected] of [
+    [{ ...tool(result), receiptId: receipt }, "passed"],
+    [{ ...tool(result), receiptId: receipt, failed: true }, "unknown"],
+    [{ ...tool(result), receiptId: receipt, incomplete: true }, "unknown"],
+    [tool(receipt), "unknown"],
+  ] as const) {
+    const g = backup();
+    submit(g, [evidence], { ...report(), receipt });
+    await reviewMethods(g.specification!, read, signal);
+    assert.equal(assessment(g.specification!).items[0].status, expected);
+  }
+});
+
+test("an independent reviewer can cite exact historical runs and current files after switching", async()=>{
+  const {policy}=await import("../src/goals/contracts.ts");
+  const {briefReview}=await import("../src/goals/brief-review.ts");
+  const objective="Run npm test and save counts in results.txt.";
+  const g:Goal={objective,references:[],step:0,status:"continue"};
+  preserve(g);
+  const spec=g.specification!;
+  spec.protocol=policy(objective);
+  assert.ok(await briefReview(g,async()=>({complex:false,allowed:"Run the tests",forbidden:"Invent counts",
+    requirements:[{text:objective,quote:objective,source:"P",previous:"",kind:"required"}]})));
+  const text="passed: 2";
+  writeFileSync(join(home,"results.txt"),text);
+  submit(g,[tool(text,"cat results.txt")],{...report(text),artifact:"results.txt",method:"Read results.txt"});
+  const history=[true,false,true].map(exact=>({tool:"npm test",state:"completed" as const,exact,exit:0,
+    outcome:"direct" as const,changes:undefined,overlap:undefined}));
+  let calls=0;
+  await review(spec,async (prompt,_signal,schema)=>{
+    const [{case:job}]=JSON.parse(prompt.split("\n").at(-1)!);
+    const field=(schema as any).properties.reviews.items.properties.citations;
+    const refs=calls ? field.anyOf[0] : field;
+    if(calls)assert.equal(field.anyOf[1].maxItems,0);
+    assert.equal(refs.minItems,job.target.test.required.length);
+    assert.equal(refs.maxItems,refs.minItems);
+    assert.deepEqual(refs.items.enum,calls?[1,2]:[0,1,2]);
+    const evidence=JSON.parse(job.output[1]);
+    assert.equal(evidence.calls.length,2);
+    assert.deepEqual(JSON.parse(job.output[2]),{file:"results.txt",text});
+    calls++;
+    return answer({...yes,basis:"primary",facts:[1],citations:job.target.test.required.map(()=>calls===1?0:1)});
+  },signal,snapshot(home),history);
+  assert.equal(calls,2);
+  assert.equal(assessment(spec).passed,1);
+  const check=assessment(spec).items[0].check;
+  check.outdated=true;
+  writeFileSync(join(home,"results.txt"),"passed: 2\n");
+  await review(spec,async prompt=>{
+    const [{case:job}]=JSON.parse(prompt.split("\n").at(-1)!);
+    assert.equal(JSON.parse(job.output[2]).text,"passed: 2\n");
+    calls++;
+    return answer({...yes,basis:"primary",facts:[1,2],citations:job.target.test.required.map(()=>2)});
+  },signal,snapshot(home),history);
+  assert.equal(calls,3);
+  assert.equal(check.outdated,undefined);
+  assert.equal(check.reports.length,1);
+  assert.equal(assessment(spec).passed,1);
+});
+
+test("historical success cannot override a failed check or files changed during review",async t=>{
+  const {policy}=await import("../src/goals/contracts.ts");
+  const {briefReview}=await import("../src/goals/brief-review.ts");
+  for (const failed of [false,true]) {
+    const objective="Run the build and compare source.txt with report.txt.";
+    const root=mkdtempSync(join(tmpdir(),"relay-compare-"));t.after(()=>rmSync(root,{recursive:true,force:true}));
+    const g:Goal={objective,references:[],step:0,status:"continue"};
+    preserve(g);
+    const spec=g.specification!;
+    spec.protocol=policy(objective);
+    assert.ok(await briefReview(g,async()=>({complex:false,allowed:"Compare files",forbidden:"Skip the build",
+      requirements:[{text:objective,quote:objective,source:"P",previous:"",kind:"required"}]})));
+    const text="Build successful";
+    for (const name of ["source.txt","report.txt"]) writeFileSync(join(root,name),text);
+    submit(g,[tool(text,"cat report.txt",failed?1:0)],{...report(text),artifact:"report.txt",method:"Read report.txt"});
+    let seen=false;
+    await review(spec,async prompt=>{
+      const [{case:job}]=JSON.parse(prompt.split("\n").at(-1)!);
+      seen=true;
+      writeFileSync(join(root,"source.txt"),"Changed during review");
+      return answer({...yes,citations:job.target.test.required.map(()=>1)});
+    },signal,snapshot(root),[{tool:"npm run build",state:"completed",exact:true,exit:0,outcome:"direct",changes:undefined,overlap:undefined}]);
+    assert.equal(seen,!failed);
+    assert.equal(assessment(spec).passed,0);
+  }
+});
+
+test("citation repair stays in verification and file edits do not renew a spent retry",async t=>{
+  const {policy}=await import("../src/goals/contracts.ts");
+  const {briefReview}=await import("../src/goals/brief-review.ts");
+  const objective="Run the build and save totals in report.txt.";
+  const root=mkdtempSync(join(tmpdir(),"relay-budget-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const g:Goal={objective,references:[],step:1,status:"done",note:{current:"Built",verified:"",remaining:"",decisions:"",next:""}};
+  preserve(g);
+  const spec=g.specification!;
+  spec.protocol=policy(objective);
+  assert.ok(await briefReview(g,async()=>({complex:false,allowed:"Build",forbidden:"Invent totals",
+    requirements:[{text:objective,quote:objective,source:"P",previous:"",kind:"required"}]})));
+  const text="Build successful";
+  writeFileSync(join(root,"report.txt"),text);
+  submit(g,[tool(text,"cat report.txt")],{...report(text),artifact:"report.txt",method:"Read report.txt"});
+  let calls=0;
+  await review(spec,async prompt=>{
+    const [{case:job}]=JSON.parse(prompt.split("\n").at(-1)!);
+    calls++;
+    return answer({...yes,basis:"primary",facts:[1],citations:job.target.test.required.map(()=>0)});
+  },signal,snapshot(root),[{tool:"npm run build",state:"completed",exact:true,exit:0,outcome:"direct",changes:undefined,overlap:undefined}]);
+  assert.equal(calls,2);
+  checkCompletion(g);
+  assert.equal(g.status,"blocked");
+  const check=assessment(spec).gaps[0].check;
+  assert.equal(check.retried,undefined);
+  check.retried=true;
+  delete spec.regression;
+  capture(g,[{file:"report.txt",requirements:[check.requirement]}],root);
+  writeFileSync(join(root,"report.txt"),"Different totals");
+  inspect(g,root);
+  assert.equal(check.outdated,true);
+  assert.equal(check.retried,true);
+});

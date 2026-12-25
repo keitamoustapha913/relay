@@ -14,6 +14,7 @@ export type Readiness = {
   repair: string[];
   warnings: string[];
   retried?: string[];
+  repairs?: number;
 };
 
 export function assess(
@@ -69,7 +70,7 @@ export function readinessLines(review: Review, details: boolean) {
     retry: "Review incomplete",
   };
   const lines = ["Specification readiness · " + labels[r.state]];
-  if (r.retried) lines.push("Relay rechecked the source once.");
+  if (r.retried) lines.push(r.repairs===2 ? "Relay rechecked the source twice." : "Relay rechecked the source once.");
   if (details) {
     for (const item of review.resolved ?? []) lines.push("Resolved by Relay · " + item);
     for (const item of r.retried ?? []) lines.push("Rechecked · " + item);

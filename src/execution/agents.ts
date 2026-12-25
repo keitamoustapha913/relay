@@ -1,3 +1,5 @@
+import {countHint,fileCounts} from "../goals/evidence.ts";
+import {randomUUID} from "node:crypto";
 import {tools as guardedTools} from "../runtime/guard.ts";
 import { Agent, Runner, OpenAIProvider, assistant, user, tool, webSearchTool, type Model } from "@openai/agents";
 import {shell,skills,mcp} from "./tools.ts";
@@ -23,12 +25,29 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
       const runner = new Runner({tracingDisabled:true,modelProvider:new OpenAIProvider({apiKey})});
       const isolated=request.compact||request.inspection;
       const catalog=model||isolated?[]:await skills(request.cwd??process.cwd());
+      const verification = !!(request.schema as {properties?:{verification?:unknown}})?.properties?.verification;
+      const outputs = new Map<string,{output:string; receiptId?:string}>();
+      async function commandResult(command:string|string[]) {
+        const output = await shell(command,request,signal);
+        if (!verification) return output;
+        const size = output.slice(7).trim().length;
+        // Supplement the model's view only. Receipts still bind to unmodified stdout.
+        const counts=request.countRequest ? fileCounts(request.cwd??process.cwd(),request.countRequest) : new Map();
+        const receiptId = output.startsWith("Exit 0\n") && size>=8 && size<=1600 ? "ref-"+randomUUID().slice(0,12) : undefined;
+        if(!counts.size && !receiptId)return output;
+        const shown = (receiptId ? "Relay receipt: "+receiptId+"\n" : "") + output +
+          (counts.size ? "\nRelay observation after this call (separate from command output). Exact whole-file counts: "+
+            JSON.stringify([...counts])+"\n"+countHint(request.countRequest!,counts) : "");
+        outputs.set(shown,{output,receiptId});
+        return shown;
+      }
       const agent = new Agent({
         ...(request.schema?{outputType:{type:"json_schema" as const,name:"relay",strict:true,schema:request.schema as any}}:{}),
         name:"Relay",model:model??request.model??apiModel,
         modelSettings:{parallelToolCalls:false,store:false,...(request.effort && (request.effort==="low"||request.effort==="medium"||request.effort==="high")?{reasoning:{effort:request.effort}}:{})},
-        instructions:isolated?request.instructions:"You are Relay, a coding assistant. Use foreground for direct script launches. When separate foreground runs are requested, call foreground once per script invocation so Relay can verify each one. Do not wrap those runs in shell loops or helper scripts. Use shell for project files, edits and tests. Access: "+
+        instructions:isolated?request.instructions:"You are Relay, a coding assistant. Use foreground for direct launches and shell for shell syntax. Preserve commands explicitly requested by the user, including package scripts. When each invocation needs independent evidence, prefer separate foreground calls so each has its own exit status. Never manufacture evidence by editing a log, test result or receipt to simulate an operation. Access: "+
           describeAccess(request.sandbox,request.folder,request.cwd)+" Check AGENTS.md before project work. "+request.instructions+
+          (verification?" Use a separate foreground call with the original argv for each requested program, even for verbose output. Wrapping a command in a shell, script, or pipeline can obscure its exit status. Inspect uncertain results before retrying. For totals and repeated events compute counts from the full current source, including repeated identical entries, and compare saved results only within your assignment. Tool observations never expand the assigned scope. For verification, prefer the Relay receipt ID (ref-...) displayed above the relevant successful command output in this turn. Put only that ID in receipt. Reuse it for all checks it supports. Obtain short read-only results under 1600 characters. Never repeat side effects for evidence.":"")+
           (catalog.length?"\nAvailable skills (name, description, file). Read the relevant SKILL.md using shell and follow it.\n"+JSON.stringify(catalog):""),
         tools:isolated?[]:[...(request.guard?guardedTools.map(t=>tool({
           name:t.name,description:t.description,parameters:t.inputSchema as any,
@@ -37,13 +56,13 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
             throw e;
           }))
         })):[]),...(request.sandbox==="danger-full-access"?[webSearchTool()]:[]),tool({
-          name:"foreground",description:"Run one script in the foreground without shell syntax. Supply interpreter, script filename, then arguments as separate strings in argv.",
+          name:"foreground",description:"Run one command without shell syntax. Supply executable and arguments as separate strings in argv. Prefer this for required package scripts, for example [\"npm\",\"test\"], and interpreter commands.",
           parameters:{type:"object",properties:{argv:{type:"array",items:{type:"string"},minItems:2}},required:["argv"],additionalProperties:false},
-          execute:({argv}:{argv:string[]})=>track(()=>shell(argv,request,signal))
+          execute:({argv}:{argv:string[]})=>track(()=>commandResult(argv))
         }),tool({
           name:"shell",description:"Execute a shell command in the project directory.",
           parameters:{type:"object",properties:{command:{type:"string"}},required:["command"],additionalProperties:false},
-          execute:({command}:{command:string})=>track(()=>shell(command,request,signal))
+          execute:({command}:{command:string})=>track(()=>commandResult(command))
         }),tool({
           name:"mcp",description:"Use empty server and name to list MCP servers, server only to list tools, both to call. Pass args as a JSON object string or {}.",
           parameters:{type:"object",properties:{server:{type:"string"},name:{type:"string"},args:{type:"string"}},required:["server","name","args"],additionalProperties:false},
@@ -57,12 +76,13 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
         type:"input_image" as const,image:"data:image/"+path.split(".").pop()!.toLowerCase().replace(/^jpg$/,"jpeg")+";base64,"+readFileSync(path).toString("base64")
       }))]:request.prompt));
       // Each foreground call consumes a turn. Allow a bounded batch plus checks
-      // for default goal checkpoints, keeping the SDK limit for other requests.
+      // for all verification workflows, keeping the SDK limit for other requests.
       const schema = request.schema as {properties?:Record<string,unknown>} | undefined;
-      const limit = schema?.properties?.finalAnswer ? {maxTurns:32} : {};
+      const limit = verification || schema?.properties?.finalAnswer ? {maxTurns:32} : {};
       const stream = await runner.run(agent,input,{stream:true,signal,...limit});
       const completed = stream.completed;
       completed.catch(()=>{});
+      const commands=new Map<string,{command:string;argv?:string[]}>();
       const calls=new Map<string,{server:string,tool:string}>();
       try {
         for await(const e of stream) {
@@ -77,8 +97,10 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
             }
             const args=JSON.parse(call.arguments);
             const direct=call.name==="foreground"?{argv:args.argv as string[]}:{};
-            yield {type:"item.started",item:{...direct,type:"command_execution",id:call.callId,
-              command:args.command??call.name,aggregated_output:"",status:"in_progress"}};
+            const launch={...direct,command:args.command??call.name};
+            commands.set(call.callId,launch);
+            yield {type:"item.started",item:{...launch,type:"command_execution",id:call.callId,
+              aggregated_output:"",status:"in_progress"}};
           }
           if (e.type==="run_item_stream_event" && e.item.type==="tool_call_output_item" && e.item.rawItem.type==="function_call_result") {
             const meta=calls.get(e.item.rawItem.callId);
@@ -87,9 +109,12 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
                 arguments:null,status:(e.item.output as any)?.isError?"failed":"completed"}};
               continue;
             }
-            const output=String(e.item.output);
+            const shown=String(e.item.output);
+            const ref=outputs.get(shown);
+            const output=ref?.output??shown;
+            const citation=ref?{receiptId:ref.receiptId}:{};
             yield {type:"item.completed",item:{type:"command_execution",id:e.item.rawItem.callId,
-              command:"shell",aggregated_output:output,exit_code:/^Exit [0-9]+/.test(output)?Number(output.split(/\s+/)[1]):undefined,status:output.startsWith("Exit 0\n")?"completed":"failed"}};
+              ...citation,...(commands.get(e.item.rawItem.callId)??{command:"shell"}),aggregated_output:output,exit_code:/^Exit [0-9]+/.test(output)?Number(output.split(/\s+/)[1]):undefined,status:output.startsWith("Exit 0\n")?"completed":"failed"}};
           }
           if(e.type==="run_item_stream_event" && e.item.type==="tool_call_item" && e.item.rawItem.type==="hosted_tool_call"){
             yield {type:"item.completed",item:{type:"web_search",id:e.item.rawItem.id??"web",query:e.item.rawItem.arguments??""}};

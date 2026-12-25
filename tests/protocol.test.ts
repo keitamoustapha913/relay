@@ -278,7 +278,7 @@ test("a compound source with an omitted property is challenged before execution"
     async (prompt) => {
       assert.match(prompt, /glossary/);
       return {
-        response: JSON.stringify({ reviews: [{ id: "R001", problem: "Separate and check the glossary." }] }),
+        response: JSON.stringify({ reviews: [{ id: "R001", verdict:"needs_revision", problem: "Separate and check the glossary." }] }),
         tokens: 5,
       };
     },
@@ -294,7 +294,7 @@ test("a simple plan needs no extra call and approved strategy reviews are reused
   const x = start("Include a guide and a glossary.", ["Guide", "Glossary"]);
   await reviewStrategies(
     x.s,
-    async () => ({ response: JSON.stringify({ reviews: [{ id: "R001", problem: "" }] }), tokens: 8 }),
+    async () => ({ response: JSON.stringify({ reviews: [{ id: "R001", verdict:"accepted", problem: "" }] }), tokens: 8 }),
     signal,
   );
   await reviewStrategies(x.s, never, signal);
@@ -606,4 +606,26 @@ test("packing precedes batching and a missing citation only rejects its own chec
   assert.equal(s.inspection!.costs!.evidence!.tokens, 29);
   assert.equal(assessment(s).passed, 10);
   assert.equal(assessment(s).items[3].status, "unknown");
+});
+
+test("strategy review requires an explicit consistent verdict before caching approval",async()=>{
+  for(const [verdict,problem,valid] of [
+    ["accepted","Empty.",true],
+    ["accepted","Missing glossary",false],
+    ["needs_revision","Empty.",false],
+    ["unknown","",false],
+    [undefined,"",false],
+  ] as const){
+    const x=start("Include a guide and a glossary.",["Guide","Glossary"]);
+    const run=()=>reviewStrategies(x.s,async()=>({
+      response:JSON.stringify({reviews:[{id:"R001",verdict,problem}]}),tokens:1,
+    }),signal);
+    if(valid){
+      await run();
+      assert.equal(x.s.protocol?.reviews?.length,1);
+    }else{
+      await assert.rejects(run,/strategy verdict/);
+      assert.ok(!x.s.protocol?.reviews?.length);
+    }
+  }
 });

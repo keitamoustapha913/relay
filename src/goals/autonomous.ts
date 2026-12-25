@@ -7,6 +7,7 @@ import {readySteps,runtimeLines,type Execution} from "./execution.ts";
 import {mandatoryIssues} from "./governing.ts";
 import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
+import {briefReview} from "./brief-review.ts";
 import {finalReview, localReview, understandingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,planReviewFields,type Review} from "./meaning.ts";
 import { briefing, discoveryContext } from "./governing.ts";
@@ -74,6 +75,14 @@ export const workSchema = {
   },
 };
 
+// Preserve the approved step positions even after a backend switch.
+export function planSchemaForWork(steps?:number) {
+  if(!steps)return workSchema;
+  const list={...strings,minItems:steps,maxItems:steps};
+  return {...workSchema,properties:{...workSchema.properties,actions:list,evidence:list}};
+}
+
+
 export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false, reader?: Reader): Promise<Plan> {
   const draft = goal.autonomous!;
   const pair = goal.adaptive ?? goal.pair;
@@ -85,9 +94,20 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   }
   const forced=goal.adaptive ? preference(goal) : undefined;
   const short=depth==="short";
+  // Stage a short local review independently of the approval document.
+  // Revisions, external work and complex proposals still get the full review.
+  const staged = goal.specification ? structuredClone(goal.specification) : undefined;
+  const concise = !!(staged && !staged.files.length && !staged.requirements && !draft.revisions.length &&
+    !draft.previous?.length && !draft.approved && !goal.references.length && !goal.guardKey &&
+    /\b(?:test|tests|build|lint|check|verify)\b/i.test(goal.objective) &&
+    await briefReview({...goal,specification:staged,autonomous:undefined,pair:undefined,adaptive:undefined},read,signal));
+  const positions = concise ? staged!.requirements!.map((_,i)=>i+1) : undefined;
+  const targets = {type:"array",items:{type:"array",items:{type:"integer",...(positions && {enum:positions})}}};
   const fields={
-    ...(goal.specification ? {...planReviewFields(passageIds(indexes(goal))), stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
+    ...(goal.specification ? {...(concise ? {} : planReviewFields(passageIds(indexes(goal)))), stepTargets:targets} : {}),
     ...(short ? {understanding:planSchema.properties.understanding,needs:strings} : planSchema.properties),
+    ...(concise && !depth && goal.objective.length<=180 && positions!.length<=3
+      ? {steps:{...strings,minItems:1,maxItems:2}} : {}),
     ...(pair ? gapField : {}),
     ...(pair && !short ? directionField : {}),
     ...(goal.pair ? {firstAssignment:{type:"string"}} : {}),
@@ -95,8 +115,8 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
     ...(depth && !forced ? estimateField : {}),
   };
   // Use one question list for both the review and the approval screen.
-  if (goal.specification) Reflect.deleteProperty(fields,"needs");
-  const questions = goal.specification ? "review.questions" : "needs";
+  if (goal.specification && !concise) Reflect.deleteProperty(fields,"needs");
+  const questions = goal.specification && !concise ? "review.questions" : "needs";
   const schema={...planSchema,properties:fields,required:Object.keys(fields)};
   const depthGuide=forced ? "Use the requested "+forced+" strategy when safe." : estimateGuide;
   const checks = "Plan checks around required outcomes. Combine overlapping checks. If a method may be unavailable, name a permitted fallback and its limits. Keep optional methods optional and preserve all required checks.";
@@ -163,15 +183,18 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     }
     return JSON.parse(response);
   }
-  const initial = goal.specification ? await read(understandingPrompt(goal),understandingSchema(draftSchema)) : undefined;
+  const initial = goal.specification && !concise ? await read(understandingPrompt(goal),understandingSchema(draftSchema)) : undefined;
   const draftItems = initial?.requirements;
-  const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
+  const reading = goal.specification && !concise && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
   const prompt = (retry: boolean) => goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
   function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
-  const staged = goal.specification ? {...goal.specification} : undefined;
-  const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = goal.specification
+
+  const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = concise
+    ? await read(text+"\nReviewed requirements in order: "+JSON.stringify(staged!.requirements!.map(r=>r.text))+
+        "\nReturn one stepTargets list per step or scheduled job with one-based requirement numbers. For a small local task use one or two steps. Inspect relevant scripts and files read-only before defining unfamiliar terms. For event counts inspect the source labels first. Count each named event across all attempts, including interrupted ones. Do not substitute a baseline or a delta for a named event count. Unless a format is specified, label the values in request order. Include all deliverables in the plan. Avoid splitting one repeated operation across multiple steps. Verify existing results without repeating successful work. The temporary planning sandbox does not limit the builder. Assess permissionGap against execution access only. For schedules the first job must have after=[], never [0] or a self dependency. Keep needs empty unless essential input is missing.",schema)
+    : goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
         const result = await read(prompt(!!extra)+extra+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),schema);
         return {...result, needs: result.needs ?? result.review?.questions};
@@ -183,16 +206,29 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   if (!plan.understanding?.trim() || !plan.steps.length || plan.steps.some(s => !s.trim()) || !Array.isArray(plan.needs)) {
     throw new Error("The plan was incomplete. Use /goal resume to try again.");
   }
-  if (staged?.review && Array.isArray(requirements) && requirements.length) {
-    plan.needs = staged.review.questions;
-    if (plan.stepTargets && !reviewBlocked(staged.review)) {
-      plan.stepRules = mapSteps(staged,plan.stepTargets,plan.steps.length,plan.schedule);
-      plan.stepRoots = plan.stepTargets.map(group=>group.map(n=>staged.requirements![n-1].id));
+  if (staged?.review && (concise || (Array.isArray(requirements) && requirements.length))) {
+    if (!concise) plan.needs = staged.review.questions;
+    // Repair just the mapping once. Never regenerate an otherwise valid plan.
+    if (concise && plan.stepTargets?.length !== plan.steps.length) {
+      const count = plan.steps.length;
+      const mapping = await read("Read only. Map each step to the one-based requirements it directly addresses. Return one list per step, [] for general steps. "+
+        JSON.stringify({steps:plan.steps,requirements:staged.requirements!.map(r=>r.text)}),
+        {type:"object",additionalProperties:false,required:["stepTargets"],
+          properties:{stepTargets:{...targets,minItems:count,maxItems:count}}});
+      plan.stepTargets=mapping.stepTargets;
+    }
+    if ((plan.stepTargets || concise) && !reviewBlocked(staged.review)) {
+      plan.stepRules = mapSteps(staged,plan.stepTargets!,plan.steps.length,plan.schedule);
+      plan.stepRoots = plan.stepTargets!.map(group=>group.map(n=>staged.requirements![n-1].id));
       delete plan.stepTargets;
     }
   }
   if (pair && !short && !plan.needs.length) requireDirection(plan.direction);
   if (depth && plan.schedule) {
+    // A solo worker always runs in order. Repair an invalid dependency
+    // by preserving full serial order, never by relaxing a parallel schedule.
+    if (concise && plan.schedule.strategy==="solo" && plan.schedule.jobs.some((j,i)=>j.after.some(n=>n<1||n>i)))
+      plan.schedule.jobs.forEach((job,i)=>{job.after=Array.from({length:i},(_,n)=>n+1);});
     plan.schedule.depth=depth;
     applyThreshold(plan.schedule,plan.estimates,forced);
     if (!plan.needs.length) {
@@ -291,7 +327,7 @@ export function instructions(goal: Goal) {
   return `The planning stage is over. Follow the approved plan. Step guidance summarizes its rules and cannot change the approved scope.
 ${document}
 The revised scope takes precedence over the original request. Stay within it. Do not change the plan file.
-Make routine choices and move between phases without asking. Respect existing permissions.
+${goal.pair ? "Make routine choices within the current assignment." : "Make routine choices and move between phases without asking."} Respect existing permissions.
 Never display secrets. Use credentials only through the approved location.
 Follow live corrections within scope. Recheck the real work against the plan before each step.
 Keep the live checklist up to date. Before starting each approved step and whenever a result
@@ -310,14 +346,14 @@ ${state.recovery || ""}
 ${state.review || first < 0 ? `FINAL REVIEW. Independently inspect actual results for EVERY step against the request.
 Review concrete evidence against the current requirements. Reuse valid checks and investigate only gaps, changed behavior or unreliable results. Leave gaps empty so work automatically resumes.
 Choose routine solutions only within the approved scope. Never settle a disputed requirement without authority.`
-    : goal.pair ? "Work only on the assigned step and verify its results." : `Work on the first unfinished step (${first + 1}) and as many following steps as practical. Fix gaps before moving on.`}
+    : goal.pair ? "Work only on the assigned step and verify its results. Then return to the planner. Preserve valid work already done for a later approved step and report it. Never undo work solely for step ordering. Respect explicit constraints and safety requirements." : `Work on the first unfinished step (${first + 1}) and as many following steps as practical. Fix gaps before moving on.`}
 Return actions and evidence as two lists, each with exactly one string per approved step in order.
 In actions describe what you actually did, including partial work, or "" if not started.
-In evidence explain how you checked it and what you observed. Preserve prior work during review. Use "" for unfinished or unverified steps. Keep previous valid evidence.
+In evidence explain how you checked it and what you observed. Outside final review, leave both fields blank for an unchanged step to retain its evidence. Write "unverified" to reopen a step. During final review provide all evidence again. If a checked step is still valid, retain its evidence. For an invalidated step write "unverified" even when no work was performed.
 Return done only when all steps are verified. Put "" in missing unless there is an unavoidable
 external blocker. Exhaust safe alternatives and independent work before returning blocked.
 For blocked, put the exact unavailable resource and why it cannot be obtained in missing.
-Never stop for a routine decision, approval to proceed, a phase boundary or a request to continue.`;
+${goal.pair ? "Return continue for remaining steps without asking the user." : "Never stop for a routine decision, approval to proceed, a phase boundary or a request to continue."}`;
 }
 
 // A completion claim alone never ends an autonomous run.
@@ -331,6 +367,26 @@ export function checkPlan(goal: Goal, response: string) {
   const results: string[] = evidence.map(s =>
     /^(?:done|not done|pending|incomplete|n\/a|unverified|not verified|todo|skipped|blocked)[.!]?$/i.test(s.trim())
       ? "" : s.trim().slice(0, 800));
+  // A single-step builder may return its sole result in the first slot.
+  // Align it only when the assignment is unambiguous and no earlier step
+  // is missing. This is a work report, still subject to independent review.
+  const slot=(goal.pair?.step??0)-1;
+  if(slot>0 && slot<results.length && goal.pair?.assignment && !state.execution?.hold &&
+     !missing?.trim() && results[0] && state.evidence?.slice(0,slot).every(Boolean) &&
+     Array.isArray(actions) && actions.length===results.length && actions[0]?.trim() &&
+     actions.slice(1).every(v=>v==="") && evidence.slice(1).every((v:string)=>v==="")){
+    results[slot]=results[0];
+    results[0]=state.evidence[0];
+    actions[slot]=actions[0];
+    actions[0]="";
+  }
+  // A partial update may omit a finished step. A failed review, an explicit
+  // invalidation or new work on that step must still be able to reopen it.
+  if ((!state.review || (goal.status==="done" && goal.specification?.brief)) && !missing?.trim() && Array.isArray(actions)) {
+    results.forEach((_,i)=>{
+      if (!evidence[i].trim() && actions[i]==="" && state.evidence?.[i]) results[i]=state.evidence[i];
+    });
+  }
   const hold=state.execution?.hold;
   if(hold)results.forEach((_,i)=>{if(!hold.allowed.includes(i+1))results[i]=state.evidence![i];});
   const complete = !hold && results.every(Boolean);

@@ -1,3 +1,4 @@
+import type {ReviewHistory} from "../runtime/journal.ts";
 import { failureFor } from "./witness.ts";
 import { safeText } from "./evidence.ts";
 import { compactContract, contract } from "./contracts.ts";
@@ -119,6 +120,7 @@ export async function reviewMethods(
   read: Inspector,
   signal: AbortSignal,
   project?: Snapshot,
+  history?:ReviewHistory,
 ) {
   if (!spec.verification || !spec.requirements?.length) return;
   const requests: Request[] = [];
@@ -153,11 +155,19 @@ export async function reviewMethods(
       });
     }
   }
-  for (const { check: c } of candidatesForReview(spec)) {
+  // A later deliverable can invalidate an earlier successful check. Re-read
+  // its evidence before asking the worker to perform any more actions.
+  const stale=spec.brief && history?.length && project ? assessment(spec).gaps.filter(i=>
+    i.check.outdated && i.report?.result==="passed" && accepted(i.report.audit) &&
+    !i.check.challenge && !i.check.workflow && !failureFor(spec,i.check)) : [];
+  const previous=new Map(stale.map(i=>[i.check,i.report!.audit]));
+  for (const { check: c } of [...candidatesForReview(spec),...stale]) {
     for (const p of proofs(spec, c)) {
       const stamp = binding(c, p);
-      if (p.audit?.binding === stamp) continue;
+      if (p.audit?.binding === stamp && !previous.has(c)) continue;
       const scope = expectation(spec, c);
+      const failure=failureFor(spec,c);
+      const changed=changes(scope.rules.map((r) => r.id));
       requests.push({
         target: p,
         contract: spec.protocol ? contract(spec, c) : undefined,
@@ -165,11 +175,16 @@ export async function reviewMethods(
         scope,
         claim: claim(p),
         revision: [c.version, c.revision, c.effective, c.workflow],
-        changed: changes(scope.rules.map((r) => r.id)),
+        changed,
+        correctedFiles:failure?.files?.flatMap(([file,prior])=>
+          changed.some(([name,now])=>name===file && now!=="missing" && now!==prior) ? [file] : []),
       });
     }
   }
-  await evaluateMethods(spec, requests, read, signal, project);
+  await evaluateMethods(spec, requests, read, signal, project, history);
+  for(const {check,report} of stale){
+    if(report?.audit!==previous.get(check) && accepted(report?.audit))delete check.outdated;
+  }
   let changed = false;
   for (const d of pending) {
     const labels = d.proposed!;

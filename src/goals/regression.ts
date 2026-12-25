@@ -141,7 +141,8 @@ export function inspect(goal: Goal, root = process.cwd()) {
   for (const o of spec.observations ?? []) if (all.has(o.id)) o.stale = true;
   for (const c of spec.verification?.checks ?? []) {
     if (c.retired || !participants(c).some((id) => all.has(id))) continue;
-    if (spec.protocol) delete c.retried;
+    // A changed file invalidates evidence, not the retry budget. A new
+    // requirement version receives its own budget in invalidateChecks.
     if (c.reports.at(-1)?.result !== "blocked" && (c.reports.length || c.level === "F3")) c.outdated = true;
   }
 }

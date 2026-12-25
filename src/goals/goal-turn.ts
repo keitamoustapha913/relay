@@ -1,3 +1,4 @@
+import {ContextStall,pressureWatch} from "../codex/pressure.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
@@ -8,6 +9,8 @@ import { checkpointSchema, type ChatLine } from "./goal.ts";
 import type { liveProgress } from "../terminal/progress.ts";
 
 export type Messages = {
+  assignment?:number[];
+  countRequest?:string;
   guard?:Protection;
   protected?:boolean;
   recorded?:()=>string;
@@ -49,6 +52,8 @@ export async function goalTurn(
   let response = "";
   let activeTurn:string|undefined;
   const repeated=repeatGuard();
+  const watch=detail && !messages.protected ? pressureWatch() : undefined;
+  let recovering=false;
   const observations: Evidence[] = [];
   // A turn can start with many reads. Keep recent verification output
   // separately so it does not increase the feature inspector’s prompt.
@@ -124,6 +129,7 @@ export async function goalTurn(
           const total = params.tokenUsage.total?.totalTokens;
           const used = params.tokenUsage.last?.totalTokens;
           const limit = params.tokenUsage.modelContextWindow;
+          if(Number.isFinite(used) && limit>0)watch?.usage(used,limit);
           if (messages.status && Number.isFinite(used) && limit > 0) {
             messages.status.remaining = Math.round(100 * Math.max(0, 1 - used / limit)) + "%";
           }
@@ -135,6 +141,10 @@ export async function goalTurn(
         } else if (method === "item/started" || method === "item/completed") {
           const item = params.item;
           const complete = method === "item/completed";
+          if(watch?.item(item,complete) && interrupt && !recovering && !signal.aborted && !messages.pending.length){
+            recovering=true;
+            interrupt();
+          }
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
             const guide = guidance(item);
@@ -165,12 +175,14 @@ export async function goalTurn(
             agentMessage: "agent_message", commandExecution: "command_execution",
             fileChange: "file_change", webSearch: "web_search", mcpToolCall: "mcp_tool_call", dynamicToolCall: "tool_call",
           };
-          if (types[item.type]) update({ ...item, type: types[item.type] }, complete);
+          if (types[item.type]) update({ ...item, startedAtMs: params.startedAtMs ?? item.startedAtMs, type: types[item.type] }, complete);
         } else if (method === "turn/plan/updated") {
           update({ type: "todo_list", id: params.turnId, items: params.plan.map(
             (p: {step: string; status: string}) => ({ text: p.step, completed: p.status === "completed" })
           ) }, false);
         } else if (method === "turn/completed") {
+          if(recovering && !signal.aborted && params.turn.status==="interrupted")
+            throw new ContextStall("Codex repeated the same reads across compactions.");
           if (params.turn.status !== "completed") throw new Error(params.turn.error?.message ?? "Step interrupted.");
           messages.send = undefined;
           return { response, included, observations, receipts, unsent: [...waiting.values()] };

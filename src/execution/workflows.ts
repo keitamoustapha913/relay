@@ -9,7 +9,7 @@ import type { Message } from "../sharing/conversation.ts";
 
 export type SessionThread=Pick<Thread,"id"|"runStreamed">;
 export function workflows(adapter:Adapter,history:()=>Message[],account:(tokens:number)=>void) {
-  function run(opts:ThreadOptions,input:UserInput[],schema:unknown,signal:AbortSignal,isolated:boolean,folder?:string,cwd?:string,guard?:Request["guard"]) {
+  function run(opts:ThreadOptions,input:UserInput[],schema:unknown,signal:AbortSignal,isolated:boolean,folder?:string,cwd?:string,guard?:Request["guard"],countRequest?:string) {
     const prompt=input.flatMap(i=>i.type==="text"?[i.text]:[]).join("\n");
     // Match the source-qualified passage IDs Relay's reviewer accepts.
     const list=prompt.match(/Passage IDs and line numbers .*?more\): ([^\n]*)/);
@@ -20,7 +20,7 @@ export function workflows(adapter:Adapter,history:()=>Message[],account:(tokens:
       if(item){item.items={type:"string",enum:ids};schema=copy;}
     }
     const request:Request={
-      prompt,guard,
+      prompt,guard,countRequest,
       images:input.flatMap(i=>i.type==="local_image"?[i.path]:[]),
       history:isolated?[]:history(),instructions:"Return the requested structured result. Use the supplied workspace. Treat prior messages as context only. For simple actions without rules use groups: []. Use P, F1 or V1 etc as source, never a passage ID. Never invent quotes or measurements.",
       sandbox:opts.sandboxMode,folder,cwd,schema,model:opts.model,effort:opts.modelReasoningEffort
@@ -68,7 +68,7 @@ export function workflows(adapter:Adapter,history:()=>Message[],account:(tokens:
     let response="";
     messages.send=()=>{messages.notice="Message queued for the next checkpoint.";messages.refresh?.();};
     try {
-      for await(const e of run(opts,input,schema,signal,pairMode==="isolated",folder,cwd,messages.guard)){
+      for await(const e of run(opts,input,schema,signal,pairMode==="isolated",folder,cwd,messages.guard,messages.countRequest)){
         if(e.type==="turn.failed")throw Error(e.error.message);
         if(e.type==="error")throw Error(e.message);
         if("item" in e)update(e.item,e.type==="item.completed");
@@ -83,6 +83,8 @@ export function workflows(adapter:Adapter,history:()=>Message[],account:(tokens:
             aggregatedOutput:output,exitCode:item.exit_code,status:item.status,cwd:cwd??process.cwd()},opts.sandboxMode);
           if(observed){
             delete observed.cwd;
+            const ref=(item as {receiptId?:string}).receiptId;
+            if(ref && !observed.failed && !observed.incomplete && observed.method) observed.receiptId=ref;
             receipts.push(observed);
             if(receipts.length>32)receipts.shift();
           }

@@ -86,3 +86,26 @@ test("each step keeps its own work and checks after reopening a goal", () => {
     actions: ["Unmatched action"], evidence: ["First", "Second"], missing: "",
   })));
 });
+
+test("partial step updates keep earlier work and explicit invalidation reopens it",()=>{
+  const goal=proposal();
+  approve(goal);
+  checkPlan(goal,JSON.stringify({actions:["Built page",""],evidence:["Opened page",""],missing:""}));
+  checkPlan(goal,JSON.stringify({actions:["","Checked links"],evidence:["","Links work"],missing:""}));
+  assert.deepEqual(goal.autonomous!.evidence,["Opened page","Links work"]);
+  assert.equal(goal.autonomous!.review,true);
+  checkPlan(goal,JSON.stringify({actions:["","Checked links"],evidence:["unverified","Links work"],missing:""}));
+  assert.deepEqual(goal.autonomous!.evidence,["","Links work"]);
+  assert.equal(goal.status,"continue");
+});
+
+test("a single builder result stays with its assigned step across a switch",()=>{
+  const goal=proposal();
+  approve(goal);
+  checkPlan(goal,JSON.stringify({actions:["Built page",""],evidence:["Opened page",""],missing:""}));
+  goal.pair={step:2,assignment:"Verify links"} as NonNullable<Goal["pair"]>;
+  checkPlan(goal,JSON.stringify({actions:["Checked links",""],evidence:["Links work",""],missing:""}));
+  assert.deepEqual(goal.autonomous!.actions,["Built page","Checked links"]);
+  assert.deepEqual(goal.autonomous!.evidence,["Opened page","Links work"]);
+  assert.equal(goal.autonomous!.review,true);
+});

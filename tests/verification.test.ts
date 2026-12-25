@@ -682,3 +682,15 @@ test("boundary measurements are compared exactly and tied to the correct fields"
   assert.equal(measurementGap({ ...limit, focus: "below" }, [{ ...input, value: "-1" }], "Measured"), undefined);
   assert.ok(measurementGap({ ...limit, limits: [size, { ...size, field: "length" }] }, [input], "Sent file"));
 });
+
+test("an exhausted verification retry leaves the adaptive builder's finished evidence intact",()=>{
+  const g=start([row("Create a report.")]);
+  g.autonomous={revisions:[],plan:{understanding:"Report",steps:["Write report"],needs:[]}};
+  approve(g);
+  g.adaptive={} as NonNullable<Goal["adaptive"]>;
+  g.autonomous.evidence=["Saved report"];
+  assert.equal(finish(g),"continue");
+  g.autonomous.evidence=["Checked the existing report"];
+  assert.equal(finish(g),"blocked");
+  assert.deepEqual(g.autonomous.evidence,["Checked the existing report"]);
+});

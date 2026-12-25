@@ -215,3 +215,96 @@ test("pause boundaries alone preserve a checkpoint and a later command requires 
   reconcileProgress(goal,resumed.progress);
   assert.equal(goal.reconciled,undefined);
 });
+
+const batch="Collect pages 1 through 12 in order with node collect N, skipping existing receipts in receipts.jsonl.";
+function commitPage(root:string,run="r"){
+  appendFileSync(join(root,"events.jsonl"),JSON.stringify({event:"start",page:5,run:"r"})+"\n"+
+    JSON.stringify({event:"commit",page:5,run})+"\n");
+  appendFileSync(join(root,"receipts.jsonl"),'{"page":5,"private":"hidden"}\n');
+}
+
+test("a successful final command after inspection keeps its identity across handoff",t=>{
+  const {root,home,path}=setup(t);
+  const a=journal(home,"goal","agents",root);
+  const send=a.turn(new AbortController().signal,batch);
+  send({...command,command:"cat receipts.jsonl && node ./collect '5'"},false);
+  commitPage(root);
+  send({...command,command:"shell",status:"completed",exit_code:0},true);
+  const raw=readFileSync(path+".actions.jsonl","utf8");
+  assert.doesNotMatch(raw,/hidden|cat receipts|private/);
+  const entries=raw.trim().split(/\n+/).map(line=>JSON.parse(line)).filter(e=>e.action);
+  assert.equal(entries[0].action.id,entries[1].action.id);
+  assert.equal(entries[1].changes.length,2);
+  const last=journal(home,"goal","codex",root).progress.launches!.at(-1)!;
+  assert.equal(last.batchId,5);
+  assert.equal(last.effectId,5);
+  assert.equal(last.evidence,"direct");
+});
+
+test("completion can supply a missing command, while failed conditionals stay unknown",t=>{
+  const {root,home}=setup(t);
+  const a=journal(home,"goal","codex",root);
+  const send=a.turn(new AbortController().signal,batch);
+  send({...command,command:"shell"},false);
+  send({...command,command:'node collect "5"',status:"completed",exit_code:0},true);
+  send({...command,id:"b",command:"cat missing.jsonl && node collect 5",status:"failed",exit_code:1},true);
+  assert.deepEqual(a.progress.launches?.map(a=>a.batchId),[5,undefined]);
+});
+
+for(const mode of ["paused","pipeline","overlap","mismatch","old","isolated"]){
+  test("compound command effects never certify the exact method: "+mode,t=>{
+    const {root,home}=setup(t);
+    const a=journal(home,"goal","agents",root);
+    const send=a.turn(new AbortController().signal,batch,mode==="isolated"?join(root,"other"):root);
+    const item={...command,command:"node collect 5 | tail"};
+    if(mode==="old")commitPage(root);
+    send(item,false);
+    if(mode==="overlap")send({...command,id:"another",command:"npm test"},false);
+    if(mode!=="old")commitPage(root,mode==="mismatch"?"other":"r");
+    if(mode!=="paused")send({...item,status:"completed",exit_code:0},true);
+    a.finish("paused");
+    const action=readProgress(home,"goal").recent.find(a=>a.source==="shell")!;
+    assert.equal(action.batchId,undefined);
+    assert.equal(action.evidence,mode==="paused"||mode==="pipeline"?"corroborated":"unknown");
+  });
+}
+
+test("late Codex launch notification can follow the event start but must precede the receipt",t=>{
+  const {root,home}=setup(t);
+  const a=journal(home,"goal","codex",root);
+  const send=a.turn(new AbortController().signal,batch);
+  const item={...command,command:"node collect 5"};
+  appendFileSync(join(root,"events.jsonl"),'{"event":"start","page":5,"run":"r"}\n');
+  send(item,false);
+  appendFileSync(join(root,"events.jsonl"),'{"event":"commit","page":5,"run":"r"}\n');
+  appendFileSync(join(root,"receipts.jsonl"),'{"page":5}\n');
+  send({...item,status:"completed",exit_code:0},true);
+  assert.equal(a.progress.launches?.[0].effectId,5);
+});
+
+test("conflicting SDK items and launches in another directory cannot certify a batch",t=>{
+  const {root,home}=setup(t);
+  const a=journal(home,"goal","codex",root);
+  const send=a.turn(new AbortController().signal,batch);
+  send({...command,command:"node collect 4"},false);
+  send({...command,command:"node collect 5",status:"completed",exit_code:0},true);
+  send({...command,id:"b",command:"cd elsewhere && node collect 5",status:"completed",exit_code:0},true);
+  assert.deepEqual(a.progress.recent.map(a=>a.evidence),["unknown","unknown"]);
+});
+
+test("only scoped and privacy-filtered tool metadata reaches the journal",t=>{
+  const {root,home,path}=setup(t);
+  const a=journal(home,"goal","agents",root);
+  const send=a.turn(new AbortController().signal,batch);
+  const item={...command,command:"foreground",argv:["node","collect","5"],receiptId:"ref-1234abcd-ef0"};
+  send(item,true);
+  const other={...item,id:"outside",cwd:join(root,"other"),receiptId:"private-id"};
+  send(other,true);
+  const [first,second]=a.progress.recent;
+  assert.equal(first.receiptId,item.receiptId);
+  assert.equal(first.source,"argv");
+  assert.equal(first.batchId,5);
+  assert.equal(second.batchId,undefined);
+  assert.equal(second.workspace,"isolated");
+  assert.doesNotMatch(readFileSync(path+".actions.jsonl","utf8"),/private-id|other|sensitive tool output/);
+});

@@ -20,6 +20,7 @@ export {checkpointSchema};
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
+  reviewDiagnostics?: string[];
   guardKey?:string;
   specification?: Specification;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;

@@ -86,7 +86,7 @@ export function literalFile(spec: Specification, project?: Snapshot) {
         return Number(s.split(/ +/)[4]) === bytes;
       if (s.startsWith(path + " file= True ")) {
         const absent = /^([\w.-]+) exists= False$/.exec(s.slice((path + " file= True ").length));
-        return !!absent && !project.files.has(absent[1]);
+        return !!absent && !project!.files.has(absent[1]);
       }
       const description = (value: string) =>
         "b'" + value.replaceAll("\r", "\\r").replaceAll("\n", "\\n") + "' lines= 1 blank= 0 exact= True";

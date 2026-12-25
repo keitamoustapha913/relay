@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { strategySchema } from "./contracts.ts";
 import type { Scope } from "./scope.ts";
 import { relations, bases, applicability, labels as relationNames, type Link } from "./relationships.ts";
@@ -261,6 +262,10 @@ export async function retryReview(
   const schema = {...object({requirements,review}), $defs:{slot}};
   const result = await read(prompt + `
 For this recheck use the keyed decisions object. In each final requirement list every matching draft ID in draftIds, including equivalent IDs from both readings. Reuse an ID across rows for a split. If neither draft contains this requirement, use empty draftIds and explain the addition in additionReason. Give every draft ID a decision. Only rejected, invented or questioned items can lack a final row. Use one-based final positions for example and relationship targets.`,schema);
+  if (!Array.isArray(result?.requirements) || !result.review?.decisions ||
+      !ids.every(id=>result.review.decisions[id]) ||
+      result.requirements.some((row:{draftIds?:unknown})=>!Array.isArray(row?.draftIds) || row.draftIds.some(id=>!ids.includes(id))))
+    throw new ReviewValidationError("Return the full keyed decision object and use only supplied draft IDs.");
   const targets = new Map(ids.map(id=>[id,[] as number[]]));
   const added: Decision[] = [];
   result.requirements = result.requirements.map(({draftIds,additionReason,...row}: {draftIds:string[],additionReason:string}, i:number)=>{

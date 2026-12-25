@@ -63,6 +63,7 @@ type Context = {
   cli: string;
   turn?:typeof goalTurn;
   usageDelta?:boolean;
+  checkpoint?:()=>Promise<void>;
   home: string;
   thread: string | null;
   started?: (id: string) => void;
@@ -153,6 +154,7 @@ export async function execute(goal: Goal, ctx: Context) {
       const work = batches.map(async (assigned, i) => {
         const job = plan.jobs[assigned[0] - 1];
         const child: Messages = {
+          assignment:assigned,
           chat: [],
           draft: "",
           notice: "",
@@ -366,5 +368,6 @@ export async function execute(goal: Goal, ctx: Context) {
       progress.stop();
       save();
     }
+    await ctx.checkpoint?.();
   }
 }

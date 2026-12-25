@@ -67,7 +67,21 @@ export function withConflict(schema: { required: string[]; properties: object })
     },
   };
 }
-export const executionGuide = `Return artifacts for the steps worked on, each with step number and workspace-relative paths for relevant code, configuration, tests and documentation actually used. Return [] when none. Return conflict as an empty string normally. If new evidence reveals conflicting requirements or a need to change scope, stop affected actions before making changes and return conflict describing the evidence, affected step numbers and requirements. Do not treat ordinary implementation choices or failed checks as conflicts. Do not resolve a contradiction by ignoring an obligation. A reported conflict takes precedence over other output fields. Never expand permissions or scope.`;
+export const executionGuide = `Return artifacts for the steps worked on, each with step number and workspace-relative paths for relevant code, configuration, tests and documentation actually used. Return [] when none. Return conflict as an empty string normally. If new evidence reveals conflicting requirements or a need to change scope, stop affected actions before making changes and return conflict describing the evidence, affected step numbers and requirements. Recount from current files if a report disagrees with workspace observations. Correct stale factual reports during verification. Do not treat ordinary implementation choices, stale counts or failed checks as conflicts. Do not resolve a contradiction by ignoring an obligation. A reported conflict takes precedence over other output fields. Never expand permissions or scope.`;
+
+// Only reconcile observations. No permission, approved step or check changes.
+export function reconcileCounts(goal:Goal, counts:Map<string,Record<string,number>>, file:string) {
+  const state=goal.autonomous, run=state?.execution;
+  const rows=counts.get(file);
+  if(!state || !run?.finding || run.hold || run.change || goal.pending?.length ||
+     !rows || !run.finding.problem.includes(file) || !Object.keys(rows).length)return false;
+  const summary="Rechecked current line counts "+JSON.stringify({file,rows});
+  state.recovery=summary+". Correct the stale report and verify existing work against the original plan.";
+  if(goal.note)goal.note.verified=summary;
+  if(goal.pair)goal.pair.report=state.recovery;
+  delete run.finding;
+  return true;
+}
 
 export function reportConflict(goal: Goal, problem: string, steps: number[]) {
   const state = goal.autonomous!;

@@ -456,7 +456,10 @@ test("unsupported decisions cannot release work and changed scope needs a revise
   assert.equal(g.status, "blocked");
   decide(g, doc, ["Also publish online"], { ...question, outcome: "change" });
   assert.ok(waitForDecision(g));
+  g.pair = { backend: "agents", planner: {model:"planner"}, builder: {model:"builder"}, assignment:"old work" };
   resumeReview(g);
+  assert.equal(g.pair.backend, "agents");
+  assert.equal(g.pair.assignment, undefined);
   assert.equal(g.autonomous!.approved, undefined);
   assert.equal(g.autonomous!.previous![0].execution!.change, "Also publish online");
   assert.throws(() => approvedDocument(g));

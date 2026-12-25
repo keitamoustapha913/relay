@@ -114,3 +114,109 @@ test("partial receipt claims are retried once and duplicate claims are blocked",
   assert.equal(attempt([1,1,2,3]),"blocked");
   assert.equal(attempt([1,2,3]),"done");
 });
+
+test("quoted batch excerpts are exact after removing only added delimiters",async()=>{
+  const {policy}=await import("../src/goals/contracts.ts");
+  const objective="Collect pages 1 through 12 in order with node collect N, skipping existing receipts in receipts.jsonl.";
+  const g:Goal={objective,references:[],step:0,status:"paused",reviewDiagnostics:[]};
+  preserve(g);
+  g.specification!.protocol=policy(objective);
+  const quotes=["Collect pages 1 through 12 in order","with node collect N","skipping existing receipts in receipts.jsonl"];
+  const proposal={...review,requirements:quotes.map(text=>({...item(text),quote:JSON.stringify(text)}))};
+  assert.ok(await briefReview(g,async()=>proposal));
+  assert.deepEqual(g.specification!.requirements?.map(r=>r.quote),quotes);
+  assert.ok(g.specification!.requirements?.every(r=>r.match==="exact"));
+  assert.equal(proposal.requirements[0].quote,JSON.stringify(quotes[0]));
+  assert.deepEqual(g.reviewDiagnostics,["brief:normalized-quotes","brief:accepted"]);
+});
+
+test("literal quotes survive and altered source wording is never repaired by guessing",async()=>{
+  const {sourceExcerpt}=await import("../src/goals/review-error.ts");
+  assert.equal(sourceExcerpt('"OK"','Write "OK" to stdout.'),'"OK"');
+  assert.equal(sourceExcerpt('“page 10”',"Collect page 10"),"page 10");
+  assert.equal(sourceExcerpt('"page 11"',"Collect page 10"),'"page 11"');
+  const g=task();
+  g.reviewDiagnostics=[];
+  assert.equal(await briefReview(g,async()=>({...review,requirements:[item('"Save the file."'),item('"Set owner to violet."')]})),false);
+  assert.equal(g.specification!.requirements,undefined);
+  assert.equal(g.reviewDiagnostics.at(-1),"brief:source-mismatch");
+});
+
+test("malformed review JSON reports a recoverable error without exposing the response", async () => {
+  const { parseReview, ReviewValidationError } = await import("../src/goals/review-error.ts");
+  for (const raw of ["{private", "null", "[]", "false"]) {
+    assert.throws(() => parseReview(raw), (error) =>
+      error instanceof ReviewValidationError && !error.message.includes("private"));
+  }
+  assert.deepEqual(parseReview('{"requirements":[]}'), { requirements: [] });
+});
+
+test("repair a mismatched citation once before escalating to full review", async () => {
+  const g = task();
+  let calls = 0;
+  assert.ok(await briefReview(g, async prompt => {
+    if (++calls === 1) return { ...review, requirements: [item("Save file."), review.requirements[1]] };
+    assert.match(prompt, /citation did not match/);
+    return review;
+  }));
+  assert.equal(calls, 2);
+  assert.equal(g.specification!.requirements?.[0].quote, "Save the file.");
+});
+
+test("the local batch verdict is limited to the agreed literal criteria", async () => {
+  const { localBatchClaim } = await import("../src/goals/ledger-facts.ts");
+  const {policy} = await import("../src/goals/contracts.ts");
+  const g=task(), s=g.specification!;
+  const request="Process orders 4 to 7 in order with python3 work.py N, skipping existing receipts in saved.jsonl.";
+  s.protocol=policy(request);
+  s.brief=true;
+  assert.ok(localBatchClaim(s,"with python3 work.py N"));
+  assert.equal(localBatchClaim(s,"check the totals"),false);
+  s.protocol=policy(request+" Check the totals.");
+  assert.equal(localBatchClaim(s,"with python3 work.py N"),false);
+  s.protocol=policy(request);
+  s.clarifications=["Reverse the order."];
+  assert.equal(localBatchClaim(s,"in order"),false);
+});
+
+test("stored run descriptions cannot certify a batch without current journal evidence", async () => {
+  const {fromJournal, journalRuns} = await import("../src/goals/ledger-facts.ts");
+  const s = task().specification!;
+  const runs = journalRuns([{id:1,state:"completed",exit:0}]);
+  const spec = {...s,inspection:{batchRuns:runs}} as typeof s;
+  assert.equal(fromJournal(spec),true);
+  assert.equal(fromJournal(structuredClone(spec)),false);
+});
+
+test("the brief and final audits agree on separated batch citations", async () => {
+  const {policy}=await import("../src/goals/contracts.ts");
+  const {passageAudit}=await import("../src/goals/specification.ts");
+  const objective="Collect pages 1 through 12 in order with node collect N, skipping existing receipts in receipts.jsonl.";
+  const g:Goal={objective,references:[],step:0,status:"paused"};
+  preserve(g);
+  g.specification!.protocol=policy(objective);
+  const quotes=["Collect pages 1 through 12","in order","with node collect N","skipping existing receipts in receipts.jsonl"];
+  assert.ok(await briefReview(g,async()=>({...review,requirements:quotes.map(q=>item(q))})));
+  assert.deepEqual(passageAudit(g,[]).gaps,[]);
+  assert.deepEqual(g.specification!.requirements?.map(r=>r.quote),quotes);
+});
+
+test("nontrivial wording gaps return to the SDK before execution",async()=>{
+  const {policy}=await import("../src/goals/contracts.ts");
+  for (const [objective,quotes] of [
+    ["Save the file, never include emails.",["Save the file"]],
+    ["Use Python 3.12.",["Use Python 3","12."]],
+    ["Save to config.json.",["Save to config","json."]],
+    ["Set temperature to -5.",["Set temperature to","5."]],
+    ["Return exactly OK.",["Return exactly OK"]],
+    ["Run npm test -- --watch",["Run npm test","watch"]],
+    ["Keep `red, blue` unchanged.",["Keep `red","blue` unchanged."]],
+  ] as const) {
+    const g:Goal={objective,references:[],step:0,status:"paused",reviewDiagnostics:[]};
+    preserve(g);
+    g.specification!.protocol=policy(objective);
+    assert.equal(await briefReview(g,async()=>({...review,requirements:quotes.map(q=>item(q))})),false,objective);
+    assert.equal(g.specification!.requirements,undefined);
+    assert.match(g.reviewDiagnostics?.at(-1) ?? "",/^brief:(wording-gap|review-blocked)$/,objective);
+  }
+});

@@ -1582,3 +1582,73 @@ test("keyed retry preserves equivalent drafts and additions for normal validatio
   assert.deepEqual(checkComparison(drafts,result.review,2),[]);
   assert.throws(()=>checkComparison(drafts,result.review,3),/no decision/);
 });
+
+test("a comparison repair can be followed by one distinct rule repair",async()=>{
+  const {finalReview}=await import("../src/goals/coverage.ts");
+  const g=goal();
+  g.objective=rule.quote;
+  g.reviewDiagnostics=[];
+  preserve(g);
+  let calls=0;
+  await finalReview(g,[rule],undefined,async extra=>{
+    calls++;
+    if(calls===2)assert.match(extra,/Decision and final requirements disagree/);
+    if(calls===3)assert.match(extra,/literal source digits/);
+    return {
+      requirements:[calls===2?{...rule,groups:[{role:"when",join:"all",quote:"11 MB",terms:[]}]}:rule],
+      review:{...review,resolved:["Verified against the original."],decisions:[
+        {inputs:["A1"],targets:calls===1?[]:[1],outcome:"keep" as const,reason:"Required.",source:"",quote:""}
+      ]}
+    };
+  },()=>{});
+  assert.equal(calls,3);
+  assert.deepEqual(g.reviewDiagnostics.slice(0,2),["retry:comparison","retry:rules"]);
+  assert.equal(g.specification!.requirements?.length,1);
+});
+
+test("semantic recheck restores omitted wording or leaves a genuine choice for the user",async()=>{
+  const {finalReview}=await import("../src/goals/coverage.ts");
+  const {policy}=await import("../src/goals/contracts.ts");
+  for (const needsAnswer of [false,true]) {
+    const g=goal();
+    g.objective="Store the report and include a chart.";
+    preserve(g);
+    g.specification!.protocol=policy(g.objective);
+    const row=(text:string)=>({...rule,text,quote:text,condition:"",exception:""});
+    let calls=0;
+    await finalReview(g,undefined,undefined,async hint=>{
+      calls++;
+      if (calls===2) assert.match(hint,/Re-read the flagged passages/);
+      return {
+        requirements:[row(calls===1?"Store the report":g.objective)],
+        review:{...review,resolved:calls===2?["Restored chart requirement."]:[],
+          questions:calls===2 && needsAnswer?["Which private data source should be used?"]:[]},
+      };
+    },()=>{});
+    assert.equal(calls,2);
+    assert.equal(g.specification!.requirements![0].quote,g.objective);
+    assert.equal(g.specification!.review!.readiness!.state==="input",needsAnswer);
+    assert.notEqual(g.specification!.review!.readiness!.state,"retry");
+  }
+});
+
+test("short autonomous work repairs a missing step mapping without rewriting or approving the plan",async()=>{
+  const objective="Run the build and check the output.";
+  const g:Goal={objective,references:[],step:0,status:"paused",autonomous:{revisions:[]}};
+  preserve(g);
+  const replies=[
+    {complex:false,allowed:"Build the project",forbidden:"Skip the build",
+      requirements:[{text:objective,kind:"required",source:"P",quote:objective,previous:""}]},
+    {understanding:objective,steps:[objective],overview:["Build","Verify"],needs:[],stepTargets:[]},
+    {stepTargets:[[1]]},
+  ];
+  const thread={runStreamed:async()=>({events:(async function*(){
+    yield {type:"item.completed",item:{type:"agent_message",text:JSON.stringify(replies.shift())}};
+  })()})} as unknown as Thread;
+  const plan=await makePlan(thread,g,"workspace");
+  assert.equal(g.specification?.brief,true);
+  assert.deepEqual(plan.stepRoots,[["R001"]]);
+  assert.deepEqual(plan.steps,[objective]);
+  assert.equal(g.autonomous!.approved,undefined);
+  assert.equal(replies.length,0);
+});

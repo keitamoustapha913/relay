@@ -1,3 +1,4 @@
+import {compactionResult,ContextStall,recoveryInput} from "./codex/pressure.ts";
 import { briefReview } from "./goals/brief-review.ts";
 import { clearWorkerDrafts } from "./adaptive/files.ts";
 import { understandingSchema } from "./goals/guidance.ts";
@@ -9,10 +10,10 @@ import {savedLogicIssues} from "./goals/governing.ts";
 import {authorize} from "./goals/witness.ts";
 import {completion,guardResume,inspectSaved} from "./goals/completion.ts";
 import {inspect,capture,regressionGuide} from "./goals/regression.ts";
-import {ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
+import {assessment,ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
-import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
+import { reconcileCounts, decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
 import { resumeReview } from "./goals/partial.ts";
 import {checkReceipts} from "./goals/receipt-check.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
@@ -23,13 +24,15 @@ import {finalReview, readingPrompt, understandingPrompt, reviewGuide} from "./go
 import {numbered, candidates} from "./goals/reconciliation.ts";
 import {draftSchema, reviewSchema, retryReview} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
+import { parseReview } from "./goals/review-error.ts";
 import { independentInspection, lunaReader } from "./goals/inspection.ts";
 import { openInspector } from "./goals/inspector.ts";
-import type { Evidence } from "./goals/evidence.ts";
+import { countHint, fileCounts, pairEvidence, snapshot, type Evidence } from "./goals/evidence.ts";
+import { journalRuns, verificationOnly } from "./goals/ledger-facts.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import {codexGuardTools,protection} from "./runtime/guard.ts";
-import { journal,readProgress,describeProgress } from "./runtime/journal.ts";
+import { journal,readProgress,describeProgress,reviewHistory } from "./runtime/journal.ts";
 import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
@@ -48,7 +51,7 @@ import { workspace, localChats } from "./codex/workspace.ts";
 import { seedThread, compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
 import { defaultGoalSchema, checkpointSchema, clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
-import { approve, approvedDocument, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
+import { approve, approvedDocument, checkPlan, documentText, instructions, makePlan, planSchemaForWork } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
 import { goalTurn as nativeTurn, type Messages } from "./goals/goal-turn.ts";
 import { liveProgress, addChat } from "./terminal/progress.ts";
@@ -56,7 +59,7 @@ import { linkBuilder, sessionUsage, totalTokens, printUsage, splitLabel, type Us
 import { accent } from "./terminal/ui.ts";
 import { createTerminal, menu } from "./terminal/terminal.ts";
 import {preferences,apiModels} from "./execution/models.ts";
-import {goalContext, reconcileProgress, type ProgressContext} from "./execution/essentials.ts";
+import {goalContext, promptContext, reconcileProgress, type ProgressContext} from "./execution/essentials.ts";
 import {sessionData} from "./execution/session.ts";
 import {workflows,type SessionThread} from "./execution/workflows.ts";
 import { openThread as nativeThread, codexAdapter } from "./execution/codex.ts";
@@ -330,9 +333,14 @@ relay --version        Show the installed version`);
         report("Conversation summarized.");
         return true;
       }
+      const previous=context?.used;
       const compacted = await compact(cli, thread.id!, options, folder);
       await refreshUsage();
       context ??= compacted;
+      if(previous && context){
+        const result=compactionResult(previous,context);
+        if(result.fresh)report("Context still high after compaction · "+context.used+" of "+context.limit+" tokens.");
+      }
       report("Conversation summarized.");
       return true;
     } catch (error) {
@@ -636,6 +644,7 @@ relay --version        Show the installed version`);
       goal.guardKey=guard.key;
       terminalOutput.log("Execution Guard active · registered batch only · ordinary shell read-only");
     }
+    goal.reviewDiagnostics ??= [];
     const log=journal(home,goal.reportRun!,backend);
     const pause = () => {
       if(controller.signal.aborted)return;
@@ -643,6 +652,7 @@ relay --version        Show the installed version`);
       controller.abort();
       messages.refresh?.();
     };
+    let fresh=false;
     const goalTurn:typeof nativeTurn=async (...args)=>{
       if(goal.adaptive && switchedRoles(goal)){
         args[2]={...args[2],model:options.model,modelReasoningEffort:options.modelReasoningEffort};
@@ -652,17 +662,55 @@ relay --version        Show the installed version`);
       if (backend==="codex" && args[1] && args[1]===thread.id && args[10]!=="isolated") {
         context=readContext(thread.id);
         if (context && !lowContext()) autoCompactReady=true;
-        if (autoCompactReady && lowContext() && !args[5].aborted) {
+        if (!fresh && autoCompactReady && lowContext() && !args[5].aborted) {
           if (!await compactConversation(true)) throw Error("Could not make room for the next goal turn.");
           args[5].throwIfAborted();
         }
       }
-      const capture=log.turn(args[5]);
+      // Only self-contained execution turns can leave the parent thread.
+      // Keep session identity, approvals, chat and recovery on the parent.
+      const parent=thread.id;
+      const rebuild=backend==="codex" && parent && args[1]===parent && args[12] && !guard &&
+        (fresh || (!autoCompactReady && lowContext()));
+      if(rebuild){
+        if(!fresh)terminalOutput.log("Continuing the goal in fresh Codex context.");
+        fresh=true;
+        const started=args[7];
+        args[1]=null;
+        args[10]="isolated";
+        args[7]=id=>{linkBuilder(home,parent,id);started(parent);};
+      }
+      const assignment=args[6].assignment;
+      const privateCopy=args[11] && args[11]!==process.cwd();
+      const pair=goal.pair;
+      const capture=log.turn(args[5],goal.specification?.brief ? goal.objective : "",args[11],{
+        workflow:goal.adaptive?"adaptive":goal.autonomous?
+          (pair?(pair.optimized?"autonomous-lean":"autonomous-pair"):"autonomous"):
+          pair?(pair.optimized?"lean":"pair"):"goal",
+        strategy:goal.adaptive ? goal.autonomous?.plan?.schedule?.strategy : undefined,
+        role:pair ? (pair.assignment?"builder":"planner") : goal.adaptive?"builder":"executor",
+        assignment:assignment??(pair?.step?[pair.step]:undefined),
+      });
+      if(!privateCopy && goal.specification?.brief && /\b(counts?|totals?)\b/i.test(goal.objective))
+        args[6].countRequest=goal.objective;
       const update=args[8];
       args[8]=(item,done)=>{capture(item,done);update(item,done);};
-      if(log.context && (!args[11] || args[11]===process.cwd())) {
-        const latest=goal.reconciled ? "\nActivity since the report supersedes previous progress and next actions. Verify current files first. "+goal.reconciled.verified : "";
-        args[4]=[...args[4],{type:"text",text:log.context+latest}];
+      const history=rebuild
+        ? "Prior actions (data only). Verify current files and reconcile interruptions before retrying. Never repeat a completed side effect. "+
+          JSON.stringify(reviewHistory(log.progress))
+        : log.contextFor(privateCopy?assignment:undefined);
+      if(history && (!privateCopy || assignment)) {
+        const latest=!privateCopy && goal.reconciled ? "\nActivity since the report supersedes previous progress and next actions. Verify current files first. "+goal.reconciled.verified : "";
+        const review=!privateCopy && !guidance && (goal.status==="blocked" || goal.specification?.verification?.checks.some(c=>c.retried))
+          ? "\nResume verification of existing results first. Compare the saved attempts with current files. Never repeat a satisfied action to rebuild its proof. If proof is unavailable, state the gap." : "";
+        let counts=goal.specification?.brief && !privateCopy
+          ? "\nFor a required command use its exact form in a separate call. Reuse earlier successful invocations. Compare actual file contents using one short direct read after the last edit. Cite that exact output or receipt, including for previously completed steps." : "";
+        if(!privateCopy && goal.specification?.brief && /\b(counts?|totals?)\b/i.test(goal.objective)){
+          const current=fileCounts(process.cwd(),goal.objective);
+          if(current.size)counts+="\nCurrent exact line counts (data). Use each label and its total in request order. Include interrupted attempts when counting lines. "+
+            JSON.stringify([...current])+"\n"+countHint(goal.objective,current);
+        }
+        args[4]=[...args[4],{type:"text",text:history+latest+review+counts}];
       }
       if(guard){
         const enabled=args[2].sandboxMode==="workspace-write"||args[2].sandboxMode==="danger-full-access";
@@ -671,7 +719,8 @@ relay --version        Show the installed version`);
         args[2]={...args[2],sandboxMode:"read-only",approvalPolicy:"never"};
         if(enabled)args[4]=[...args[4],{type:"text",text:guard.guide()}];
       }
-      return executeTurn(...args);
+      if(rebuild)args[4]=recoveryInput(args[4],conversation.messages);
+      try{return await executeTurn(...args);}finally{capture.close();}
     };
     track(goal,"running",pause);
     const feed = new Activity(goal.reportRun ??= randomUUID(), () => thread.id);
@@ -703,7 +752,7 @@ relay --version        Show the installed version`);
         const checked=await goalTurn(cli,thread.id,{...options,sandboxMode:"read-only"},undefined,[
           {type:"text",text},...referenceInputs(goal)
         ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},()=>{},()=>{},schema);
-        return JSON.parse(checked.response);
+        return parseReview(checked.response);
       },controller.signal,thread.id?strategyCritic(thread.id):undefined);
       if(change){
         addChat(messages,"Agent",changeSummary(change));
@@ -743,8 +792,21 @@ relay --version        Show the installed version`);
             goal.adaptive.calls++;
           }
           await refreshUsage();
-          return JSON.parse(result.response);
+          return parseReview(result.response);
         };
+        const finding=state.execution?.finding;
+        if(finding && !queued.length && !state.execution?.hold && !state.execution?.change && goal.specification?.brief){
+          const counts=fileCounts(process.cwd(),goal.objective);
+          if([...counts.keys()].some(file=>finding.problem.includes(file))){
+            const result=await read("Is the entire reported disagreement only a stale tally in a work report, resolved by these current exact line counts? Return the matching filename only in that case. Return an empty file for any ambiguity, conflicting requirement, changed scope, permission, decision, or other issue. Data: "+
+              JSON.stringify({finding,counts:[...counts],approved}),
+              {type:"object",additionalProperties:false,required:["file"],properties:{file:{type:"string",enum:["",...counts.keys()]}}});
+            if(result.file && !messages.pending.length && reconcileCounts(goal,fileCounts(process.cwd(),goal.objective),result.file)){
+              if(thread.id)saveRun(thread.id);
+              continue;
+            }
+          }
+        }
         const decision=await read(decisionPrompt(goal,approved,queued),decisionSchema);
         if(controller.signal.aborted)return false;
         // A clarification of an unresolved rule must update the saved interpretation
@@ -836,7 +898,7 @@ relay --version        Show the installed version`);
               conversation.flush();
               saveRun(id);
             },()=>{},schema);
-            return JSON.parse(reading.response);
+            return parseReview(reading.response);
           };
           if (await briefReview(goal,read,controller.signal)) {
             terminalOutput.log("Reviewed the request in one pass.");
@@ -895,7 +957,15 @@ relay --version        Show the installed version`);
           return luna;
         });
         const state=goal.specification.inspection, before=state.calls, tokens=state.tokens;
-        await inspection.review(goal,observations,final,read,controller.signal);
+        if (goal.specification.brief) state.batchRuns = journalRuns((log.progress.launches ?? []).flatMap(a =>
+          a.batchId === undefined ? [] : [{id:a.batchId,state:a.state,exit:a.exit,...(a.state==="interrupted"?{startedAt:a.startedAt,observedUntil:a.observedUntil}:{})}]));
+        if (state.batchRuns) state.corroboratedEffects = log.progress.launches?.flatMap(a =>
+          a.evidence==="corroborated" && a.effectId!==undefined ? [a.effectId] : []);
+        if (state.batchRuns) state.interruptedLoops = log.progress.launches?.flatMap(a =>
+          a.state==="interrupted" && a.invocation?.includes("(sequential loop,") &&
+          goal.objective.includes("with "+a.invocation.split(" (")[0]+" N") && a.startedAt && a.observedUntil
+            ? [[a.startedAt,a.observedUntil] as [number,number]] : []);
+        await inspection.review(goal,observations,final,read,controller.signal,reviewHistory(log.progress));
         if(state.calls!==before){
           if(messages.roles)messages.roles.Inspector+=state.tokens-tokens;
           messages.tokens=(messages.tokens??0)+state.tokens-tokens;
@@ -903,6 +973,26 @@ relay --version        Show the installed version`);
           messages.refresh?.();
         }
       };
+      // A failed inspection can be retried against current files without
+      // sending the original work back to a builder first.
+      if(thread.id && spec?.inspection?.pending && !guidance && !messages.pending.length){
+        await inspectChanges([],true);
+        if(spec.inspection.pending){
+          goal.status="blocked";
+          saveRun(thread.id);
+          return showGoal(goal);
+        }
+        // Re-evaluate the saved checkpoint before delegating any work.
+        if (completion(goal).state==="clear") {
+          goal.status="done";
+          checkCompletion(goal);
+          if((goal as Goal).status!=="continue"){
+            saveRun(thread.id);
+            return showGoal(goal);
+          }
+        }
+        messages.notice="Rechecked existing work. Review remaining evidence.";
+      }
       if (goal.adaptive) {
         const stats=goal.adaptive;
         const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
@@ -911,7 +1001,13 @@ relay --version        Show the installed version`);
         messages.tokens=totalTokens(messages.roles);
         const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
-          await execute(goal,{usageDelta:backend==="agents",turn:goalTurn,beforeWork,inspectChanges,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
+          await execute(goal,{checkpoint:async()=>{
+            log.reconcile();
+            goal.checkpointActivity=log.progress.activity??0;
+            delete goal.reconciled;
+            save();
+            await compactAgentsIfNeeded(controller.signal,goalContext(goal,log.progress));
+          },usageDelta:backend==="agents",turn:goalTurn,beforeWork,inspectChanges,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
             started(id) {
               thread=openThread(options,id,folder);
               remember();
@@ -934,6 +1030,13 @@ relay --version        Show the installed version`);
       }
       let failures = 0;
       let stalled = 0;
+      // Track high-water marks rather than note wording, command count or file mtimes.
+      const progressScore=()=>{
+        if(!goal.specification?.verification)return 0;
+        const checks=assessment(goal.specification);
+        return checks.built+checks.passed+(goal.autonomous?.evidence?.filter(Boolean).length??0);
+      };
+      let best=progressScore();
       while (!controller.signal.aborted) {
         if(!await beforeWork())return;
         const pair = goal.pair;
@@ -947,6 +1050,15 @@ relay --version        Show the installed version`);
         if (planning) settings.sandboxMode = "read-only";
         const guidance = messages.pending.join("\n");
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
+        const inspectBrief = goal.specification?.brief && goal.specification.inspection;
+        const reviewPair = pair && goal.autonomous && log.progress.files.length;
+        const currentFiles = !guidance && (inspectBrief || reviewPair) ? snapshot(process.cwd()) : undefined;
+        const recorded = currentFiles && inspectBrief && verificationOnly(goal.specification!, currentFiles);
+        if (currentFiles && pair && goal.autonomous) {
+          const existing=pairEvidence(goal.objective,currentFiles,log.progress.files.map(c=>c.file));
+          if(existing)input.push({type:"text",text:existing});
+        }
+        if (recorded) input.push({type:"text",text:"Existing results cover the requested set. Verify using available evidence. Do not replay side effects to obtain proof. "+JSON.stringify(recorded)});
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
@@ -979,10 +1091,11 @@ relay --version        Show the installed version`);
         }
         if (isolated) messages.status.remaining = "100%";
         const progress = liveProgress(goal, messages);
-        let turn;
+        let turn:Awaited<ReturnType<typeof goalTurn>>;
         try {
-          const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
-            : withObservations(goal,goal.autonomous ? workSchema : goal.specification ? defaultGoalSchema : checkpointSchema);
+          const steps=goal.autonomous?.plan?.steps.length;
+          const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous,steps))
+            : withObservations(goal,goal.autonomous ? planSchemaForWork(steps) : goal.specification ? defaultGoalSchema : checkpointSchema);
           turn = await goalTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
             messages, id => {
               if (isolated) linkBuilder(home, thread.id!, id);
@@ -1006,6 +1119,7 @@ relay --version        Show the installed version`);
             if(thread.id)saveRun(thread.id);
             continue;
           }
+          let reviewingPair = false;
           if (planning) {
             const gap = JSON.parse(turn.response).permissionGap?.trim();
             if (gap && !pair!.accessFixed) {
@@ -1033,7 +1147,8 @@ relay --version        Show the installed version`);
               checkPlan(next, turn.response);
               const checked = next.autonomous.evidence!.filter(Boolean).length;
               const repeating = next.note?.verified === goal.note?.verified || next.autonomous.review;
-              stalled = checked === previous && repeating && next.status === "continue" ? stalled + 1 : 0;
+              if(!next.specification?.verification?.checks.some(c=>c.retried))
+                stalled = checked === previous && repeating && next.status === "continue" ? stalled + 1 : 0;
               if (stalled >= 2 && !next.autonomous.execution?.hold) {
                 next.autonomous.review = true;
                 next.autonomous.recovery = "Progress stalled. Inspect what failed, try another approach and identify genuine blockers.";
@@ -1058,17 +1173,38 @@ relay --version        Show the installed version`);
               }
             }
             if (pair) {
-              builderResult(goal, turn.response);
+              reviewingPair = builderResult(goal, turn.response) === true;
               if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");
             }
           }
-          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done");
+          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done" || reviewingPair);
+          // Let the planner review an independently verified result instead
+          // of delegating the same checks to the builder again.
+          if(reviewingPair && pair && completion(goal).state==="clear"){
+            pair.ready=true;
+            pair.checksOnly=0;
+          }
           checkCompletion(goal);
           checkReceipts(goal);
+          if(!planning && !ordinary && goal.specification?.verification && !goal.adaptive){
+            const score=progressScore();
+            if(goal.specification.verification.checks.some(c=>!c.retired && c.retried)){
+              stalled=messages.pending.length || score>best ? 0 : stalled+1;
+            }
+            best=messages.pending.length ? score : Math.max(best,score);
+          }
           conversation.goal = goal;
           feed.checkpoint(goal, planning);
           failures = 0;
         } catch (error) {
+          if(error instanceof ContextStall){
+            if(fresh || isolated || controller.signal.aborted)throw error;
+            fresh=true;
+            reconcileProgress(goal,log.progress);
+            saveRun(thread.id!);
+            terminalOutput.log("Repeated reads after compaction. Continuing in fresh Codex context.");
+            continue;
+          }
           // A denied operation or an identical checkpoint won't improve by replaying the turn.
           if (pair && error instanceof Error && /permission denied|access denied|operation not permitted|no change since the previous checkpoint/i.test(error.message)) throw error;
           if ((!goal.autonomous && !pair) || controller.signal.aborted || ++failures > 2) throw error;
@@ -1116,7 +1252,7 @@ relay --version        Show the installed version`);
           break;
         }
         if (context && !lowContext()) autoCompactReady = true;
-        if (autoCompactReady && lowContext() && !controller.signal.aborted) {
+        if (!fresh && autoCompactReady && lowContext() && !controller.signal.aborted) {
           messages.notice = "New messages will go into the next step.";
           messages.status = status(`${options.model ?? defaults.model} · ${options.modelReasoningEffort ?? defaults.effort}`);
           const panel = liveProgress(goal, messages, true);
@@ -1583,7 +1719,7 @@ relay --version        Show the installed version`);
             conversation.add("You",originalTask,undefined,paid);
           const controller = new AbortController();
           const pause=()=>controller.abort();
-          const capture=log.turn(controller.signal);
+          const capture=log.turn(controller.signal,"",process.cwd(),{workflow:"prompt",role:"executor"});
           const record = (phase: Work["phase"]) => workStore.save({kind:"prompt",phase,thread:chatId(),
             request:originalTask,reportRun,readOnly:mode === "read-only"},pause);
           let completed=false;
@@ -1592,13 +1728,14 @@ relay --version        Show the installed version`);
           try {
             record("running");
             if(log.recovery)terminalOutput.log(log.recovery);
+            if(resumed)await compactAgentsIfNeeded(controller.signal,promptContext(reportRun,log.progress));
             const input=resumed?[recoveryGuide,log.context,"Original request: "+task].join("\n"):task;
             await runTask(adapter,paid,options,folder,countApi,input,feed,interactive,conversation,()=>{
               promote();
               remember(); conversation.flush(); record("running");
             },controller.signal,capture);
             completed=!controller.signal.aborted;
-            if (completed) await compactAgentsIfNeeded(controller.signal);
+            if (completed) await compactAgentsIfNeeded(controller.signal,promptContext(reportRun,log.progress));
           } catch (error) {
             if (!controller.signal.aborted) throw error;
           } finally {
