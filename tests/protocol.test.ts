@@ -845,3 +845,91 @@ test("shared passes still need independent support and current evidence for ever
     if ("count" in options) assert.equal(assessment(x.s).passed, 1);
   }
 });
+
+test("linked tool references survive a checkpoint only as checked, versioned evidence", async () => {
+  const { evidenceMode } = await import("../src/goals/evidence-mode.ts");
+  if (!evidenceMode("ax") || !evidenceMode("ay")) return;
+  const { nameResult } = await import("../src/goals/receipts.ts");
+  const { eventId } = await import("../src/goals/witness.ts");
+  const { goal, s, c } = start();
+  writeFileSync("guide.md", text);
+  const tool = toolEvidence({
+    type: "commandExecution",
+    command: "cat guide.md",
+    exitCode: 0,
+    aggregatedOutput: text,
+  })!;
+  nameResult(tool, 3);
+  const entries = workReport([c])(
+    [
+      {
+        artifact: "guide.md",
+        source: "@E3",
+        passes: [{ id: c.id, observed: "The guide includes relay --help in its opening sentence." }],
+      },
+    ],
+    [tool],
+  );
+  linkTools(entries, [tool]);
+  recordVerification(goal, entries);
+  capture(goal);
+  const needed = expectation(s, c).test!.required;
+  let calls = 0;
+  const inspectResult: Inspector = async () => {
+    calls++;
+    return {
+      tokens: 9,
+      response: JSON.stringify({ reviews: [{ id: 0, ...supported, citations: needed.map(() => 1), facts: [1] }] }),
+    };
+  };
+  await reviewMethods(s, inspectResult, signal, snapshot(root));
+  capture(goal);
+  assert.equal(assessment(s).items[0].status, "passed");
+  const id = c.reports[0].audit!.run!.events[0].id;
+  assert.equal(id, eventId(tool));
+  saveGoal("receipt", goal);
+  const restored = loadGoal("receipt")!;
+  const spec = restored.specification!;
+  const current = spec.verification!.checks[0];
+  const [first] = current.reports;
+  assert.equal(first.audit!.run!.events[0].id, id);
+  const restatement = { ...first, id: c.id, version: c.version, receipt: "", alternativeReceipt: "" };
+  recordVerification(restored, [restatement]);
+  await reviewMethods(spec, inspectResult, signal, snapshot(root));
+  assert.equal(calls, 1);
+  assert.equal(current.reports.length, 1);
+  assert.equal(assessment(spec).items[0].status, "passed");
+  writeFileSync("guide.md", "no help");
+  inspect(restored);
+  recordVerification(restored, [restatement]);
+  assert.notEqual(assessment(spec).items[0].status, "passed");
+});
+
+test("an empty recovery cannot renew a spent check or stop independent work", async () => {
+  const { spentRecovery } = await import("../src/goals/observations.ts");
+  const { evidenceMode } = await import("../src/goals/evidence-mode.ts");
+  const { goal, s } = start(rule, ["Command in guide", "The text is legible"]);
+  goal.status = "continue";
+  goal.autonomous = { approved: "approved", review: true, evidence: ["Read the guide"], revisions: [] };
+  const empty = { verification: [] };
+  s.verification!.checks[0].retried = true;
+  assert.equal(spentRecovery(goal, empty, 0), false);
+  for (const c of s.verification!.checks) c.retried = true;
+  assert.equal(spentRecovery(goal, empty, 0), evidenceMode("ay"));
+  assert.equal(spentRecovery(goal, empty, 1), false);
+  assert.equal(spentRecovery(goal, { ...empty, observations: [{}] }, 0), false);
+  assert.equal(spentRecovery(goal, { verification: [{}] }, 0), false);
+});
+
+test("an unavailable inspector does not send a finished worker through endless blocked reviews", async () => {
+  const { spentRecovery } = await import("../src/goals/observations.ts");
+  const { evidenceMode } = await import("../src/goals/evidence-mode.ts");
+  const x = start();
+  await run(x, { unavailable: true });
+  x.goal.autonomous = { approved: "approved", review: true, evidence: ["Checked the guide"], revisions: [] };
+  x.goal.status = "continue";
+  assert.equal(assessment(x.s).blocked, 1);
+  const report = { status: "blocked", verification: [{}] };
+  assert.equal(spentRecovery(x.goal, report, 2, false), false);
+  assert.equal(spentRecovery(x.goal, report, 2, true), evidenceMode("ay"));
+});

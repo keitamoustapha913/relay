@@ -252,6 +252,12 @@ test("invalid or unavailable review fails closed, avoids repeated calls and does
     );
     await reviewMethods(g.specification!, read, signal);
     assert.equal(g.specification!.reviews!.calls, 1);
+    const {evidenceMode}=await import("../src/goals/evidence-mode.ts");
+    if (evidenceMode("ay")) {
+      const audit = g.specification!.verification!.checks[0].reports[0].audit!;
+      assert.match(audit.verdict.reason,response ? /could not validate/ : /unavailable/);
+      assert.equal(audit.unavailable,true);
+    }
     assert.equal(completion(g).state, "checks");
   }
 });

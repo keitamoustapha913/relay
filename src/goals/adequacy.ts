@@ -20,6 +20,8 @@ import {
   type Run,
 } from "./witness.ts";
 import type { Contract } from "./contracts.ts";
+import { evidenceMode } from "./evidence-mode.ts";
+import { reference, resolve, comparison, bindComparison } from "./receipts.ts";
 import { currentInputs, traceMethod, type Reading } from "./transparency.ts";
 import {
   commandResult,
@@ -208,15 +210,25 @@ export function linkTools(items: unknown, tools: Evidence[]) {
 export function noNewEvidence(item: { receipt?: unknown; alternativeReceipt?: unknown }) {
   return !workers.get(item)?.length && !item.receipt && !item.alternativeReceipt;
 }
+const intake = new WeakMap<object,string>();
 export function attach(target: object, item: object, quote: unknown, tools = workers.get(item) ?? []) {
-  if (typeof quote !== "string" || quote.trim().length < 4 || quote.length > 800) return;
+  if (typeof quote !== "string" || (quote.trim().length < 4 && !reference(quote.trim())) || quote.length > 800) return;
   function matches(value: string) {
-    const all = tools.filter((t) => t.kind === "observed" && t.text.includes(value));
+    if (reference(value)) {
+      const t=resolve(value,tools,(item as {method?:string}).method);
+      if(!t || (comparison(t) && (item as {artifact?:string}).artifact!==t.artifact)) return [];
+      return [t];
+    }
+    const all = tools.filter((t) => !comparison(t) && t.kind === "observed" && t.text.includes(value));
     const exact = all.filter((t) => t.text === value);
     return exact.length && !all.some((t) => t.failed || t.incomplete) ? exact : all;
   }
   const hits = matches(quote.trim());
-  if (!hits.length) return;
+  if (!hits.length) {
+    if(evidenceMode("ay") && tools.length) intake.set(target,
+      "Relay could not link this result. Cite one complete, successful observation from this turn. Do not repeat side effects.");
+    return;
+  }
   if (hits.length > 1 && identicalReads(hits)) hits.splice(0, hits.length - 1);
   const t = hits[0];
   const problem = hits.some((h) => h.text !== t.text || h.artifact !== t.artifact)
@@ -228,13 +240,13 @@ export function attach(target: object, item: object, quote: unknown, tools = wor
         : undefined;
   const raw = item as { alternativeReceipt?: unknown; artifact?: unknown };
   const quote2 = typeof raw.alternativeReceipt === "string" ? raw.alternativeReceipt.trim() : "";
-  const extra = quote2.length >= 4 && quote2.length <= 800 ? matches(quote2) : [];
+  const extra = (quote2.length >= 4 || reference(quote2)) && quote2.length <= 800 ? matches(quote2) : [];
   // Two quotes from the same observation are a single method. Keep the
   // whole output for contradiction review and never count this as a second run.
   const same = extra.length === 1 && extra[0] === t;
   const other = extra.length === 1 ? extra[0] : undefined;
   const distinct =
-    other?.method &&
+    other?.method && !comparison(other) && !comparison(t) &&
     !fixedOutput(other.method) &&
     !other.failed &&
     !other.incomplete &&
@@ -259,6 +271,7 @@ export function attach(target: object, item: object, quote: unknown, tools = wor
   });
   const primary = sources.get(target)!;
   transfer(primary, t);
+  bindComparison(primary,t);
   if (hits.length === 1 && !quote2) linkCommand(primary, t);
   if (primary.alternative && other) transfer(primary.alternative, other);
 }
@@ -622,7 +635,8 @@ export async function evaluateMethods(
   for (const r of requests) {
     const original = sources.get(r.target);
     signal.throwIfAborted();
-    const directRead = inspectArtifact(r, original, project, shared, factsFor ? reads : undefined);
+    const pair=original && comparison(original);
+    const directRead = pair ? undefined : inspectArtifact(r, original, project, shared, factsFor ? reads : undefined);
     if (directRead && literal && directRead.artifact === literal.file) shared ??= directRead;
     const source = directRead ?? original;
     if (!source && r.target.audit?.binding === r.binding) continue;
@@ -632,7 +646,7 @@ export async function evaluateMethods(
       binding: r.binding,
       execution: source?.execution ?? "unknown",
       authenticity: source ? "observed" : "missing",
-      verdict: uncertain(source?.problem ?? "Quote an exact result from a successful tool in this worker's turn."),
+      verdict: uncertain(source?.problem ?? intake.get(r.target) ?? "Quote an exact result from a successful tool in this worker's turn."),
     });
     const v = r.contract;
     const localEdge = !!(r.scope as { challenge?: unknown }).challenge;
@@ -768,7 +782,19 @@ export async function evaluateMethods(
       continue;
     }
     project ??= snapshot(process.cwd());
-    const primary = directRead
+    if (pair && (!r.contract || r.contract.depth>2 || r.contract.method==="visual" || r.contract.method==="human")) {
+      audit.verdict=uncertain("A text comparison alone cannot establish this type of check.");
+      continue;
+    }
+    if (pair && (!project.files.has(pair.file) || digest(project.files.get(pair.file)!)!==pair.hash)) {
+      audit.verdict=uncertain("The compared file changed. Compare the current version again.");
+      continue;
+    }
+    const primary = pair ? {
+      plainRead:true, inputs:[[pair.file,pair.hash]] as [string,string][],
+      independent:["Relay read both the verified original copy and current workspace text."],
+      gaps:[],files:[],conflict:undefined
+    } : directRead
       ? {
           plainRead: true,
           inputs: [[directRead.artifact!, digest(directRead.output)]] as [string, string][],
@@ -992,6 +1018,7 @@ export async function evaluateMethods(
       payload = next;
       batch.push(queue.shift()!);
     }
+    let received = false;
     try {
       signal.throwIfAborted();
       state.calls++;
@@ -1013,6 +1040,7 @@ export async function evaluateMethods(
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
         reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...facts], compact),
       );
+      received = true;
       state.tokens += result.tokens;
       if (s) charge(s, "evidence", result);
       signal.throwIfAborted();
@@ -1030,7 +1058,9 @@ export async function evaluateMethods(
           delete t.sourceKey;
           t.unavailable = true;
           t.verdict = uncertain(
-            "Independent method review unavailable. Retry with fresh evidence after checking Luna access.",
+            received && evidenceMode("ay")
+              ? "Relay received a review but could not validate its evidence. Review the affected checks before repeating any actions."
+              : "Independent method review unavailable. Retry with fresh evidence after checking Luna access.",
           );
         }
       break;

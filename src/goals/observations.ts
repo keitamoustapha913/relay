@@ -1,9 +1,10 @@
+import { evidenceMode } from "./evidence-mode.ts";
 import { authorize } from "./witness.ts";
 import { exhaustedMethods } from "./methods.ts";
 import { attach, replayed, type Audit } from "./adequacy.ts";
 import { relationshipIssue } from "./relationships.ts";
 import { inspect, capture } from "./regression.ts";
-import { ensureChecks, saveStates, verificationScope } from "./verification.ts";
+import { assessment, ensureChecks, saveStates, verificationScope } from "./verification.ts";
 import { completion } from "./completion.ts";
 import { rules, parseFacts, results } from "./evaluation.ts";
 import { current } from "./conflicts.ts";
@@ -233,6 +234,38 @@ export function checks(spec: Specification, id?: string, details = false) {
     }
   }
   return lines;
+}
+// An empty recovery checkpoint must not restart the same verification cycle.
+// Use the normal completion gate, never turn a worker checkpoint into a pass.
+export function spentRecovery(goal: Goal, report: Record<string, unknown>, tools: number, reviewing = false) {
+  const spec = goal.specification;
+  if (
+    !evidenceMode("ay") ||
+    !spec?.verification ||
+    !goal.autonomous?.approved ||
+    !goal.autonomous.review ||
+    goal.status !== "continue" ||
+    !goal.autonomous.evidence?.every(Boolean) ||
+    goal.autonomous.execution?.hold ||
+    goal.autonomous.execution?.finding ||
+    goal.autonomous.execution?.change ||
+    goal.pair ||
+    goal.adaptive
+  )
+    return false;
+  const { gaps } = assessment(spec);
+  if (!gaps.length) return false;
+  // A second "blocked" report after final review cannot repair an unavailable
+  // inspector. Still leave any independent, actionable checks running.
+  if (reviewing && report.status === "blocked" && gaps.every((i) => i.status === "blocked")) return true;
+  if (
+    tools ||
+    !Array.isArray(report.verification) ||
+    report.verification.length ||
+    [report.observations, report.discoveries].some((v) => Array.isArray(v) && v.length)
+  )
+    return false;
+  return gaps.every((i) => i.check.retried && !i.check.outdated);
 }
 export function checkCompletion(goal: Goal, reviewedGaps = false) {
   // If the builder keeps saying "continue" while repeating only rejected

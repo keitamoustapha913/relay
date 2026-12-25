@@ -1,4 +1,5 @@
 import {performanceMode} from "./performance.ts";
+import { evidenceMode } from "./evidence-mode.ts";
 import { sharedSchema } from "./work-report.ts";
 import { checkContext } from "./work-context.ts";
 import { guidanceMode, verificationInstructions } from "./guidance.ts";
@@ -786,7 +787,7 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
     // A summary may omit structured detail that is already on record. Only
     // reuse an identical, independently accepted observation. Compare raw
     // strings before trimming or truncation so new information cannot vanish.
-    if (prior?.result === "passed" && (prior.workflow || prior.probe) && !check.outdated && !seen.has(check.id) &&
+    if (prior?.result === "passed" && (prior.workflow || prior.probe || evidenceMode("ay")) && !check.outdated && !seen.has(check.id) &&
         item.result === "passed" && item.implementation === prior.implementation &&
         item.artifact === prior.artifact && item.method === prior.method &&
         item.observed === prior.observed && item.limitation === prior.limitation &&
@@ -989,7 +990,10 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
   ]);
   const context = checkContext(items, full || guidanceMode() === "original");
   const open = selected.filter(i => i.status !== "passed");
-  const detailed = full || guidanceMode() === "original" || (guidanceMode() === "progressive" &&
+  const focused = evidenceMode("ay") && !planner && !full && guidanceMode()==="progressive" &&
+    !!goal.autonomous?.recovery && !spec.integrityIssue && !scan?.issues.length && !scan?.limited &&
+    open.every(i=>!i.check.outdated && i.status!=="failed" && !i.check.uncertainScope);
+  const detailed = full || guidanceMode() === "original" || (!focused && guidanceMode() === "progressive" &&
     (goal.autonomous?.recovery || spec.integrityIssue || scan?.issues.length || scan?.limited ||
      open.some(i => i.report || i.check.outdated)));
   const short = detailed ? undefined : verificationInstructions(
@@ -1001,6 +1005,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
   );
   return [
     planner ? "" : discoveryGuide(spec),
+    ...(focused ? ["Recovery: return only unresolved checks with new evidence. If linking failed, correct the reference using a safe current read. Do not redo the original action. If no new evidence is possible, report the limitation."] : []),
     ...(short && open.length < selected.length && !planner
       ? ["Do not resubmit passed checks unless the work changed or new contradictory evidence appeared. Return verification=[] when all results remain current. A replacement needs the complete original evidence format."]
       : []),

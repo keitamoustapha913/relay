@@ -1,3 +1,4 @@
+import {evidenceMode} from "./evidence-mode.ts";
 import {contract} from "./contracts.ts";
 import {jointInspection} from "./joint-inspection.ts";
 import {performanceMode, timer} from "./performance.ts";
@@ -497,10 +498,12 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
       return;
     }
     modes = undefined;
+    let received = false;
     const ask = async (extra: string) => {
+      received = false;
       signal.throwIfAborted();
       const shared = !extra && joint?.findings();
-      if (shared) return parse(shared,excerpts,ids,labels);
+      if (shared) { received=true; return parse(shared,excerpts,ids,labels); }
       const finish=timer("inspection.discovery");
       s.calls++;
       const result = await read(
@@ -508,6 +511,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
         discoveryFormat,
       );
+      received = true;
       finish({tokens:result.tokens});
       charge(s, extra ? "disagreement" : "discovery", result);
       signal.throwIfAborted();
@@ -606,7 +610,9 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     } catch {
       signal.throwIfAborted();
       failed = true;
-      s.pending = "Luna could not verify the changed evidence. Check model access and resume to retry.";
+      s.pending = received && evidenceMode("ay")
+        ? "Relay received a review but could not validate the findings. Resume to review the changes without repeating the work."
+        : "Luna could not verify the changed evidence. Check model access and resume to retry.";
     }
   }
   return { start, review };

@@ -1,7 +1,9 @@
+import {evidenceMode} from "./goals/evidence-mode.ts";
+import {collectComparisons,receiptGuide} from "./goals/receipts.ts";
 import {connectedPlanner} from "./codex/planner.ts";
 import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
-import { workReport, sharedReportGuide, compactReportGuide } from "./goals/work-report.ts";
+import { workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
 import { guidanceMode } from "./goals/guidance.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewInstruction, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
@@ -21,7 +23,7 @@ import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
 import { resumeReview } from "./goals/partial.ts";
 import {checkReceipts} from "./goals/receipt-check.ts";
-import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
+import {observationGuide,withObservations,observe,spentRecovery,checkCompletion} from "./goals/observations.ts";
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
@@ -966,6 +968,7 @@ relay --version        Show the installed version`);
         const guidance = messages.pending.join("\n");
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
+        const reviewing = !!goal.autonomous?.review;
         const offer = reviewOffer(goal);
         const covered = !!offer && coversPlan(goal, offer);
         const recall = covered && thread.id && !messages.pending.length && !failures ? planningRecall : undefined;
@@ -976,10 +979,13 @@ relay --version        Show the installed version`);
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (offer) input.push({type:"text", text:reviewInstruction});
-        const direct = offer ? directIds(goal) : [];
-        const expand = offer && guidanceMode() !== "original"
+        const shared = offer || (evidenceMode("ay") && !planning && !pair && !goal.adaptive &&
+          goal.autonomous?.approved && goal.specification?.verification?.checks.length);
+        const direct = shared ? directIds(goal) : [];
+        const expand = shared && guidanceMode() !== "original"
           ? workReport(goal.specification!.verification!.checks,direct) : undefined;
-        if (expand) input.push({type:"text", text:sharedReportGuide+(direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
+        if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
+        if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal)});
         if (recall) input.push({type:"text", text:focusGuide});
         if (performanceMode("av") && goal.autonomous && !pair && !planning) {
           let current="";
@@ -1088,6 +1094,7 @@ relay --version        Show the installed version`);
             delete goal.reconciled;
             linkFiles(goal,report.artifacts);
             inspect(goal);
+            collectComparisons(goal,report.verification,turn.receipts);
             if (expand) report.verification = expand(report.verification,turn.receipts);
             linkTools(report.verification,turn.receipts);
             linkTools(report.observations,turn.receipts);
@@ -1112,7 +1119,9 @@ relay --version        Show the installed version`);
           const reviewResult = offer && combined && completedNote && !controller.signal.aborted &&
             !messages.pending.length && finishReviewedTurn(goal, offer, report.actions, true);
           if (reviewResult === true) goal.note = completedNote;
-          checkCompletion(goal, reviewResult === "gaps");
+          const emptyRetry = !planning && !messages.pending.length && !turn.unsent.length &&
+            spentRecovery(goal,report,turn.receipts.length,reviewing);
+          checkCompletion(goal, reviewResult === "gaps" || emptyRetry);
           checkReceipts(goal);
           conversation.goal = goal;
           feed.checkpoint(goal, planning);

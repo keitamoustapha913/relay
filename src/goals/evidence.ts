@@ -1,3 +1,4 @@
+import { evidenceMode } from "./evidence-mode.ts";
 import { witness } from "./witness.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -151,7 +152,7 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     data.length <= 1600 &&
     !/truncated|timed out/i.test(data);
   if (visible.trim().length < 8 && !measured) return;
-  // A short command result remains available to the matching local check only.
+  // Short command results require a measured exit and explicit binding.
   // Never reuse a generated exit label as generic or exclusion evidence.
   const details: Record<string, string> = {};
   if (!command && item.arguments && typeof item.arguments === "object") {
@@ -176,6 +177,8 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     item.success === false ||
     !!(item.status && item.status !== "completed") ||
     (command && item.exitCode != null && item.exitCode !== 0);
+  if (measured && !data.trim() && evidenceMode("ax"))
+    details.status = "Only the exit code was observed. No output. Require visible relevant assertions to establish behavior.";
   if (formatted) details.presentation = "Terminal transcript with formatting removed. Verify visible text only.";
   const evidence: Evidence = {
     at: Date.now(),
@@ -204,7 +207,7 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
   };
   if (
     !formatted && evidence.method &&
-    data.trim().length >= 8 &&
+    (data.trim().length >= 8 || (measured && evidenceMode("ax"))) &&
     !evidence.failed &&
     !evidence.incomplete &&
     (command ? item.exitCode === 0 : item.success === true || item.status === "completed")

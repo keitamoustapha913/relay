@@ -2,6 +2,7 @@ import {metric} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
+import {nameResult} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -53,6 +54,7 @@ export async function goalTurn(
   const observations: Evidence[] = [];
   // A turn can start with many reads. Keep recent verification output
   // separately so it does not increase the feature inspector’s prompt.
+  let position=0;
   const receipts: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
@@ -143,6 +145,7 @@ export async function goalTurn(
             const guide = guidance(item);
             if (guide && activeTurn && !signal.aborted)
               send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(guide)]});
+            if (["commandExecution","mcpToolCall","dynamicToolCall"].includes(item.type)) position++;
             const observed = toolEvidence(item,options.sandboxMode);
             const hint=repeated(item,observed);
             if(hint && activeTurn && !signal.aborted && !messages.pending.length && options.sandboxMode!=="read-only")
@@ -151,6 +154,7 @@ export async function goalTurn(
               // Adaptive copies have their own absolute working directory.
               // Use the corresponding relative path in the published project.
               if(observed.cwd===cwd)delete observed.cwd;
+              nameResult(observed,position);
               receipts.push(observed);
               if (receipts.length > 32) receipts.shift();
             }
