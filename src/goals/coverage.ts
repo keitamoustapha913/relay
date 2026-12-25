@@ -1,3 +1,6 @@
+import {savedExamples} from "./receipts.ts";
+import {eligible,efficiency} from "./efficiency.ts";
+import {floor} from "./contracts.ts";
 import { normalizeDraftHistory, reliability, rolesGuide } from "./reliability.ts";
 import { ReviewValidationError } from "./review-error.ts";
 import { ProposalError, brief, coreReview, guidanceMode, recognition, reviewTopics } from "./guidance.ts";
@@ -55,6 +58,21 @@ export function reviewGuide(goal: Goal, draft: unknown, includeGuide = true, rea
   if (!Array.isArray(draft)) throw new Error("Missing draft requirements. Use /goal resume to retry.");
   const topics = reviewTopics(goal, draft.length, requested, !!reading);
   const spec = goal.specification!;
+  // File references normally select every specialist guide. For a small first
+  // reading keep all sources and comparisons, expanding on uncertainty or retry.
+  if (!retry && eligible(goal) && efficiency("bc") && guidanceMode()==="progressive" &&
+      spec.files.length && spec.files.length<=3 && !spec.requirements?.length && !spec.choices?.length &&
+      !goal.autonomous?.revisions.length && !spec.clarifications?.length && !spec.changes?.length &&
+      !reading && !goal.step && draft.length<=4 && Array.isArray(requested) &&
+      requested.every(t=>t==="verification") && goal.objective.length<=1200 &&
+      floor(goal.objective,"structural")<=2 && !disputeLines(spec).length) {
+    return [includeGuide && extractionGuide, coreReview, brief.authority, identityGuide(spec),
+      brief.relationships, brief.logic, requested.length?strategyGuide:brief.verification,
+      relevanceGuide,localPlanning(goal.objective),passageGuide(indexes(goal),false),
+      comparisonGuide({first:candidates(draft),second:[]}),
+      "Read the original saved sources. For complex relationships, uncertainty, rules or missing detail, list gaps in review.recheck for a full review."
+    ].filter(Boolean).join("\n");
+  }
   if (!topics.has("all") && !(retry && guidanceMode() === "progressive")) {
     const data = reading ?? { first: candidates(draft), second: [] };
     const concise = guidanceMode() === "concise";
@@ -337,7 +355,9 @@ export async function finalReview<
       continue;
     }
     if(critic&&staged.protocol){
-      await reviewStrategies(staged,critic,signal??new AbortController().signal);
+      const examples = attempt && efficiency("bc") && eligible(goal) &&
+        guidanceMode()==="progressive" && spec.files.length ? () => savedExamples(goal) : undefined;
+      await reviewStrategies(staged,critic,signal??new AbortController().signal,examples);
       signal?.throwIfAborted();
       if(spec.protocol)Object.assign(spec.protocol,{calls:staged.protocol.calls,tokens:staged.protocol.tokens,reviews:staged.protocol.reviews});
     }

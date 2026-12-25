@@ -18,7 +18,7 @@ export const sourceGuide =
 export const compactReportGuide =
   "For listed Direct checks only, prefer {artifact,method,receipt,directIds:[...]} for the IDs you individually tested and confirmed from that exact complete result. Each ID explicitly asserts implementation, pass and (for a direct edge) the supplied attempt, rule held, reason and no measurements. Relay reconstructs these records and independently verifies them. Otherwise use ordinary groups or full records. Keep observations and reasons concise.";
 
-export function sharedSchema(fields: Record<string, unknown>, direct: string[] = []) {
+export function sharedSchema(fields: Record<string, unknown>, direct: string[] = [], brief = false) {
   const record = (properties: Record<string, unknown>) => ({
     type: "object",
     additionalProperties: false,
@@ -26,9 +26,20 @@ export function sharedSchema(fields: Record<string, unknown>, direct: string[] =
     properties,
   });
   const { id, observed, workflow, probe, artifact, method, receipt } = fields;
+  const simple = record({ id, observed });
+  const edge = record({ id, observed, attempt: observed, reason: observed });
   const finding = record({ id, observed, ...(workflow ? { workflow } : {}), ...(probe ? { probe } : {}) });
   return {
     anyOf: [
+      ...(brief
+        ? [
+            record({
+              artifact,
+              source: receipt,
+              confirmed: { type: "array", minItems: 1, items: { anyOf: [simple, edge] } },
+            }),
+          ]
+        : []),
       ...(direct.length
         ? [
             record({
@@ -67,12 +78,50 @@ function capture(method: string, tools: Evidence[]) {
   return reference(tool.text.trim()) ? "" : tool.text;
 }
 
-export function workReport(checks: Check[], direct: string[] = []) {
+export function workReport(checks: Check[], direct: string[] = [], brief = false) {
   const versions = new Map(checks.filter((c) => !c.retired).map((c) => [c.id, c.version]));
   return (entries: unknown, tools: Evidence[]) => {
     if (!Array.isArray(entries)) return entries;
     return entries.flatMap((group) => {
       if (!group || typeof group !== "object") return [group];
+      if (brief && "confirmed" in group) {
+        const { confirmed, source, artifact } = group;
+        if (
+          !Array.isArray(confirmed) ||
+          !confirmed.length ||
+          typeof source !== "string" ||
+          !source.trim() ||
+          Object.keys(group).some((k) => !["confirmed", "source", "artifact"].includes(k))
+        )
+          throw Error("Invalid compact observation.");
+        const seen = new Set<string>();
+        const passes = confirmed.map((row) => {
+          const check = checks.find((c) => c.id === row?.id && !c.retired);
+          if (
+            !check ||
+            seen.has(row.id) ||
+            check.workflow ||
+            check.level === "F3" ||
+            check.challenge?.limits.length ||
+            typeof row.observed !== "string" ||
+            !row.observed.trim() ||
+            Object.keys(row).some(
+              (k) => !["id", "observed", ...(check.challenge ? ["attempt", "reason"] : [])].includes(k),
+            ) ||
+            (check.challenge && ![row.attempt, row.reason].every((v) => typeof v === "string" && v.trim()))
+          )
+            throw Error("Use a full report for this verification result.");
+          seen.add(row.id);
+          return {
+            id: row.id,
+            observed: row.observed,
+            probe: check.challenge
+              ? { attempt: row.attempt, reason: row.reason, measurements: [], finding: "rule held" }
+              : null,
+          };
+        });
+        group = { artifact, source, passes };
+      }
       if ("directIds" in group) {
         const { directIds, ...rest } = group;
         if (
@@ -154,3 +203,6 @@ export function workReport(checks: Check[], direct: string[] = []) {
     });
   };
 }
+
+export const confirmedGuide =
+  "For implemented successes from one complete receipt with no limitations or second method prefer {artifact,source,confirmed:[{id,observed}]}. Use @E numbers for source. Each entry asserts an actual individual pass. For qualitative edge successes add actual attempt and reason (asserts rule held). Use the full format for workflows, measured checks, F3, failures, limitations or uncertainty. Report only changes and new findings, preserve all contrary evidence.";

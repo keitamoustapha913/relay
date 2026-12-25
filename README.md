@@ -593,3 +593,4 @@ See [evidence references and focused recovery](docs/evidence.md) for the 5AX and
 
 See [planning reliability and completion review](docs/reliability.md) for the 5AZ and 5BA settings and benchmark results.
 See [selective working context](docs/working-context.md) for memory recall, follow-up turns and the 5BB benchmarks.
+See [planning and execution efficiency](docs/execution-efficiency.md) for the opt-in 5BC and 5BD settings and the benchmark comparison.

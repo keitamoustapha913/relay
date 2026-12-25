@@ -713,7 +713,7 @@ export function directIds(goal:Goal) {
     !report && !c.retired && !c.workflow && !c.outdated && !c.challenge?.limits.length &&
     ruleFor(spec,contract(spec,c)) ? [c.id] : []);
 }
-export function withVerification(goal: Goal, schema: { required: string[]; properties: object }, shared = false) {
+export function withVerification(goal: Goal, schema: { required: string[]; properties: object }, shared = false, brief=false) {
   const checks = goal.specification?.verification?.checks.filter((c) => !c.retired);
   if (!checks?.length) return schema;
   const discover = hasScopes(goal.specification!);
@@ -739,7 +739,7 @@ export function withVerification(goal: Goal, schema: { required: string[]; prope
       },
       verification: {
         type: "array",
-        items: shared ? sharedSchema(properties,directIds(goal)) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
+        items: shared ? sharedSchema(properties,directIds(goal),brief) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
       },
     },
   };

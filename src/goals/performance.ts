@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 export function performanceMode(feature: "av" | "aw") {
@@ -44,4 +45,32 @@ export function groupReviews<T extends { data: string }>(jobs: T[]) {
     groups.get(key)!.push(job);
   }
   return [...groups.values()].flat().concat(ordinary);
+}
+
+// Exact duplicate tool results are a diagnostic signal, never proof of a pass.
+export function requestGain() {
+  const known = new Set<string>();
+  let observations = 0,
+    distinct = 0,
+    changes = 0;
+  return {
+    item(type: string, method?: string, outcome?: string) {
+      if (process.env.RELAY_METRICS !== "1") return;
+      if (type === "fileChange") changes++;
+      if (!method || !outcome) return;
+      observations++;
+      const key = createHash("sha256")
+        .update(JSON.stringify([method, outcome]))
+        .digest("hex");
+      if (!known.has(key)) {
+        known.add(key);
+        distinct++;
+      }
+    },
+    take() {
+      const values = { observations, distinct, changes };
+      observations = distinct = changes = 0;
+      return values;
+    },
+  };
 }

@@ -1,13 +1,14 @@
 import type { ThreadEvent, ThreadOptions } from "@openai/codex-sdk";
 import type { SessionThread } from "../execution/workflows.ts";
 import { connection } from "./sessions.ts";
-import { metric, timer } from "../goals/performance.ts";
+import { metric, timer, requestGain } from "../goals/performance.ts";
 
 // Scope the live process to a single read-only proposal. Do not retain it
 // over approval, a permission change, a worker handoff or a session switch.
 export function connectedPlanner(cli: string, options: ThreadOptions, signal: AbortSignal) {
   const server = connection(cli, "goal");
   let id: string | null = null;
+  const gain = requestGain();
   let request = 1,
     busy = false,
     closed = false;
@@ -84,6 +85,7 @@ export function connectedPlanner(cli: string, options: ThreadOptions, signal: Ab
                 if (u && active) {
                   const now = performance.now();
                   metric("planner.usage", {
+                    ...gain.take(),
                     fresh: u.inputTokens - u.cachedInputTokens,
                     intervalMs: Math.round(now - since),
                     input: u.inputTokens,
@@ -98,6 +100,8 @@ export function connectedPlanner(cli: string, options: ThreadOptions, signal: Ab
                 const item = p.item;
                 // The server echoes input. It is not a tool observation.
                 if (item.type === "userMessage") continue;
+                if (msg.method === "item/completed" && item.type === "commandExecution")
+                  gain.item(item.type, item.command, item.aggregatedOutput);
                 const types: Record<string, string> = {
                   agentMessage: "agent_message",
                   commandExecution: "command_execution",

@@ -1,4 +1,4 @@
-import {metric} from "./performance.ts";
+import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
@@ -52,6 +52,7 @@ export async function goalTurn(
   let compacted=false, since=0;
   let activeTurn:string|undefined;
   const repeated=repeatGuard();
+  const gain=requestGain();
   const observations: Evidence[] = [];
   // A turn can start with many reads. Keep recent verification output
   // separately so it does not increase the feature inspector’s prompt.
@@ -135,7 +136,7 @@ export async function goalTurn(
           const u=params.tokenUsage.last;
           if(u && activeTurn){
             const now=performance.now();
-            metric("worker.usage",{input:u.inputTokens,cached:u.cachedInputTokens,fresh:u.inputTokens-u.cachedInputTokens,output:u.outputTokens,intervalMs:Math.round(now-since)});
+            metric("worker.usage",{...gain.take(),input:u.inputTokens,cached:u.cachedInputTokens,fresh:u.inputTokens-u.cachedInputTokens,output:u.outputTokens,intervalMs:Math.round(now-since)});
             since=now;
           }
           const limit = params.tokenUsage.modelContextWindow;
@@ -160,6 +161,7 @@ export async function goalTurn(
             }
             if (["commandExecution","mcpToolCall","dynamicToolCall"].includes(item.type)) position++;
             const observed = toolEvidence(item,options.sandboxMode);
+            gain.item(item.type,observed?.method,observed?.text);
             const hint=repeated(item,observed);
             if(hint && activeTurn && !signal.aborted && !messages.pending.length && options.sandboxMode!=="read-only")
               send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(hint)]});

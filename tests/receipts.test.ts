@@ -125,3 +125,102 @@ test("compact groups preserve separate observations and fail closed on missing o
   }
   assert.throws(() => expand([{ ...group, receipt: "pretend" }], [tool]));
 });
+
+test("planning supplies small safe snapshots as original data only and refuses changed records", async () => {
+  const { planningSources } = await import("../src/goals/receipts.ts");
+  const file = join(root, "source.txt"),
+    secret = join(root, "configuration.txt"),
+    large = join(root, "large.txt");
+  writeFileSync(file, "original words");
+  writeFileSync(secret, "password=private_value");
+  writeFileSync(large, "x".repeat(4097));
+  const goal: Goal = {
+    objective: "Review the files",
+    references: [file, secret, large],
+    status: "continue",
+    step: 0,
+  };
+  preserve(goal);
+  writeFileSync(file, "later work");
+  const prompt = planningSources(goal);
+  assert.match(prompt, /original words/);
+  assert.doesNotMatch(prompt, /later work|private_value|x{100}/);
+  const spec = goal.specification!;
+  writeFileSync(sourcePath(spec, spec.files[0]), "altered");
+  assert.throws(() => planningSources(goal), /changed/);
+});
+
+test("a compact pass reconstructs the ordinary claim and cannot revive rejected receipts", () => {
+  if (!evidenceMode("ax") || !evidenceMode("ay")) return;
+  const tool = command("example data");
+  const checks = [
+    { id: "A", version: 2, level: "F2" },
+    { id: "B", version: 3, level: "F2", challenge: { limits: [] } },
+  ] as unknown as Check[];
+  const normal = { id: "A", observed: "matched" };
+  const edge = {
+    id: "B",
+    observed: "ignored extra input",
+    attempt: "supplied two arguments",
+    reason: "only first appeared",
+  };
+  const common = { source: "@E2", artifact: "program" };
+  const brief = { ...common, confirmed: [normal, edge] };
+  const ordinary = {
+    ...common,
+    passes: [
+      { ...normal, probe: null },
+      {
+        id: edge.id,
+        observed: edge.observed,
+        probe: { attempt: edge.attempt, reason: edge.reason, finding: "rule held", measurements: [] },
+      },
+    ],
+  };
+  const expand = workReport(checks, [], true);
+  assert.deepEqual(expand([brief], [tool]), workReport(checks)([ordinary], [tool]));
+  for (const tools of [
+    [],
+    [structuredClone(tool)],
+    [tool, tool],
+    [command("failed", 1)],
+    [tool, command("different", 0, 3)],
+  ]) {
+    const rows = expand([brief], tools);
+    assert.ok(Array.isArray(rows) && rows.every((r) => r.result === "unknown"));
+  }
+});
+
+test("the small-file planning path expands on higher risk, uncertainty and retry", async (t) => {
+  const old = process.env.RELAY_EFFICIENCY;
+  t.after(() => {
+    if (old === undefined) delete process.env.RELAY_EFFICIENCY;
+    else process.env.RELAY_EFFICIENCY = old;
+  });
+  process.env.RELAY_EFFICIENCY = "bc";
+  const { reviewGuide } = await import("../src/goals/coverage.ts");
+  const file = join(root, "example.md");
+  writeFileSync(file, "current");
+  function guide(objective: string, topics: string[] = [], retry = false) {
+    const goal: Goal = {
+      objective,
+      references: [file],
+      step: 0,
+      status: "continue",
+      autonomous: { revisions: [] },
+    };
+    preserve(goal);
+    return reviewGuide(goal, [{ text: objective, source: "P", quote: objective }], true, undefined, topics, retry);
+  }
+  const small = guide("Update example.md");
+  assert.match(small, /Read the original saved sources/);
+  assert.match(small, /Update example.md/);
+  for (const full of [
+    guide("Update example.md", [], true),
+    guide("Update example.md", ["all"]),
+    guide("Update authentication"),
+  ]) {
+    assert.ok(full.length > small.length);
+    assert.doesNotMatch(full, /Read the original saved sources/);
+  }
+});

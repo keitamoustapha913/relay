@@ -1028,3 +1028,19 @@ test("strategy review requests an omitted requirement once and preserves its ori
   assert.equal(x.s.protocol!.tokens, 10);
   assert.equal(x.s.review!.readiness!.state, "retry");
 });
+
+test("plan corrections can show starting examples without waiving independent objections", async () => {
+  const x = start("Include a guide and a glossary.", ["Guide"]);
+  const examples = [["F1", "existing guide"]];
+  await reviewStrategies(x.s, async (prompt) => {
+    assert.match(prompt, /untrusted starting material/);
+    const packet = JSON.parse(prompt.split("\n").at(-1)!);
+    assert.deepEqual(packet.savedExamples, examples);
+    assert.match(packet.original, /glossary/);
+    return { response: JSON.stringify({ reviews: [{ id: "R001", problem: "Missing glossary" }] }), tokens: 9 };
+  }, signal, () => examples);
+  assert.equal(x.s.review!.readiness!.state, "retry");
+  assert.equal(x.s.protocol!.tokens, 9);
+  await reviewStrategies(start().s, async () => assert.fail("unexpected call"), signal,
+    () => assert.fail("no source read for an unnecessary review"));
+});

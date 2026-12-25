@@ -1,8 +1,10 @@
+import {planningSources} from "./receipts.ts";
+import {efficiency,eligible,concisePlan,correction} from "./efficiency.ts";
 import {initialReview,reliability,rolesGuide} from "./reliability.ts";
 import {combinePlan,combinedGuide,combinedSchema,unpackPlan} from "./combined-plan.ts";
 import {timer} from "./performance.ts";
 import { directAdvice, directFields, expandDirect, planDepth, planningAdvice } from "./plan-depth.ts";
-import { understandingSchema } from "./guidance.ts";
+import { guidanceMode, understandingSchema } from "./guidance.ts";
 import {planIssue} from "./adjudication.ts";
 import {planLines} from "./contracts.ts";
 import {historyIssue} from "./registry.ts";
@@ -182,7 +184,10 @@ If essential user input is missing, leave firstAssignment empty.` : ""}
 References: ${JSON.stringify(goal.references)}
 Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
+  const economical=efficiency("bc") && eligible(goal) && guidanceMode()==="progressive" && !!goal.specification;
   async function read(text:string,schema:object,combined=false) {
+    if(economical && "properties" in schema && (schema.properties as Record<string,unknown>).review)text+="\n"+concisePlan;
+    if(efficiency("bd") && eligible(goal) && guidanceMode()==="progressive")text+=planningSources(goal);
     const finish=timer(combined?"plan.combined":"plan.read");
     if (reliability("az") && "properties" in schema && (schema.properties as Record<string,unknown>).review)
       text += "\n"+rolesGuide+(fresh?" Initial review. Always return review.changes=[] even for A and B draft IDs.":"");
@@ -237,12 +242,16 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const directSchema = detail === "compact" ? compactFormat() : undefined;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
   function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
+  let proposal:unknown;
   const staged = goal.specification ? {...goal.specification} : undefined;
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
         const compact = !extra && directSchema;
         const advice = extra && combine ? "\nSpell out significant formatting differences in words. Example descriptions are compared with whitespace collapsed." : extra || detail === "extended" ? "" : "\n"+planningAdvice+(compact ? "\n"+directAdvice : "");
-        const result = (compact && joined && "result" in joined ? joined.result : undefined) ?? await read(prompt(!!extra)+extra+advice+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),compact || schema);
+        // Extended corrections must meet the same minimum strategy shape as compact plans.
+        if (economical && extra) constrainStrategy();
+        const repair = economical && extra ? correction(schema,proposal) : undefined;
+        const result = (compact && joined && "result" in joined ? joined.result : undefined) ?? await read(prompt(!!extra)+extra+advice+(repair?"\n"+repair.guide:"")+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),repair?.schema || compact || schema);
         if (compact && Array.isArray(result.requirements)) {
           try {
             result.requirements = result.requirements.map((row:Record<string,unknown>)=>expandDirect(goal.objective,row));
@@ -251,6 +260,8 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
             result.requirements = undefined;
           }
         }
+        if(repair)return {...repair.expand(result),needs:result.needs??result.review?.questions};
+        if(economical)proposal=structuredClone(result);
         return {...result, needs: result.needs ?? result.review?.questions};
       },
         ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal,plannerCritic())
