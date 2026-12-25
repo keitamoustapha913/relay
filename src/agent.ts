@@ -7,7 +7,8 @@ import {contextMode, corrections, fullHistory, recallGuide, workingContext} from
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
 import { guidanceMode } from "./goals/guidance.ts";
-import { coversPlan, reviewOffer, reviewed, withReview, reviewInstruction, finishReviewedTurn } from "./goals/review-turn.ts";
+import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
+import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
 import { clearWorkerDrafts } from "./adaptive/files.ts";
 import { understandingSchema } from "./goals/guidance.ts";
@@ -615,6 +616,7 @@ relay --version        Show the installed version`);
           continue;
         }
         approve(goal);
+        if(process.env.RELAY_CONTINUOUS==="1" && backend==="codex" && eligible(goal))goal.continuous??=timeline();
         if (pair) pair.accessFixed = true;
         if (thread.id) saveGoal(thread.id, goal);
         return runGoal(goal, "", memory?.recall(goal));
@@ -976,7 +978,11 @@ relay --version        Show the installed version`);
         const settings = switched?{...options}:{ ...options, ...role };
         if (planning) settings.sandboxMode = "read-only";
         const guidance = messages.pending.join("\n");
-        const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
+        const selective = backend==="codex" && guidanceMode()==="progressive" && !guard && !pair &&
+          !goal.adaptive && !!thread.id && !!goal.autonomous?.approved && !!goal.specification?.verification;
+        const continuous = selective && !!goal.continuous && eligible(goal) && !goal.autonomous!.execution?.hold &&
+          !goal.autonomous!.partial && evidenceMode("ax") && evidenceMode("ay") && !failures;
+        const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance, continuous);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         const reviewing = !!goal.autonomous?.review;
         const offer = reviewOffer(goal);
@@ -985,13 +991,11 @@ relay --version        Show the installed version`);
         planningRecall = undefined;
         // Keep the native parent intact for planning and corrections. Only a
         // linked worker with its own confirmed checkpoint may reuse guidance.
-        const selective = backend==="codex" && guidanceMode()==="progressive" && !guard && !pair &&
-          !goal.adaptive && !!thread.id && !!goal.autonomous?.approved && !!goal.specification?.verification;
         const optimize = selective && eligible(goal) && efficiency("bd");
-        const compactReports = selective && eligible(goal) && efficiency("bc") && evidenceMode("ay") && evidenceMode("ax");
+        const compactReports = continuous || (selective && eligible(goal) && efficiency("bc") && evidenceMode("ay") && evidenceMode("ax"));
         const before = optimize ? assessment(goal.specification!) : undefined;
         const priorRecovery = before && recoveryKey(goal,before);
-        const planInput = !pair && goal.autonomous ? instructions(goal, covered) : "";
+        const planInput = !pair && goal.autonomous ? instructions(goal, covered, continuous) : "";
         const handoffSize = planInput.length + input.reduce((n,i)=>n+(i.type==="text"?i.text.length:0),0);
         const focused = selective && contextMode("focus") && (!optimize || !!child ||
           !!failures || contextChoice(context,handoffSize));
@@ -1005,15 +1009,22 @@ relay --version        Show the installed version`);
         // Always resend the current assignment, plan, corrections and attachments.
         const firstGuide=input.length;
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
-        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
-        if(guide)input.push({type:"text",text:guide});
-        if (offer) input.push({type:"text", text:reviewInstruction});
         const shared = offer || (evidenceMode("ay") && !planning && !pair && !goal.adaptive &&
           goal.autonomous?.approved && goal.specification?.verification?.checks.length);
         const direct = shared ? directIds(goal) : [];
+        const automatic = continuous ? direct : [];
+        const monitor=continuous ? supervise(goal,automatic,settings.sandboxMode??mode,()=>saveRun(thread.id!)) : undefined;
+        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning,undefined,false,automatic),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
+        if(guide)input.push({type:"text",text:guide});
+        if (offer) input.push({type:"text", text:reviewPrompt(continuous)});
         const expand = shared && guidanceMode() !== "original"
           ? workReport(goal.specification!.verification!.checks,direct,compactReports) : undefined;
-        if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
+        if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(!continuous && direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
+        if (monitor) {
+          input.push({type:"text",text:continuousGuide});
+          const recent=monitor.recent();
+          if(recent)input.push({type:"text",text:recent});
+        }
         if (expand && compactReports) input.push({type:"text",text:confirmedGuide});
         if (before && (goal.autonomous?.recovery || reviewing) && before.gaps.length)
           input.push({type:"text",text:gapBrief(before)});
@@ -1063,8 +1074,9 @@ relay --version        Show the installed version`);
         const progress = liveProgress(goal, messages);
         let turn:Awaited<ReturnType<typeof goalTurn>>;
         try {
+          const work=monitor?continuousSchema:workSchema;
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
-            : withObservations(goal,goal.autonomous ? (offer ? withReview(workSchema) : workSchema) : goal.specification ? defaultGoalSchema : checkpointSchema);
+            : withObservations(goal,goal.autonomous ? (offer ? withReview(work) : work) : goal.specification ? defaultGoalSchema : checkpointSchema);
           if (delta && !privateTurn && worker) context=readContext(worker);
           if (messages.pending.length || (!privateTurn && (!context || lowContext()))) working.reset();
           const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta);
@@ -1076,6 +1088,7 @@ relay --version        Show the installed version`);
             focused || delta ? fullHistory(conversation.messages,goal) : recall,
           ].filter(Boolean).join("\n");
           const endWork=timer("worker");
+          messages.observeWork=monitor?.observe;
           turn = await goalTurn(cli, worker, settings, planning ? undefined : folder, prepared.packet, controller.signal,
             messages, id => {
               actual=id;
@@ -1086,8 +1099,9 @@ relay --version        Show the installed version`);
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand,compactReports), privateTurn ? "isolated" : pair ? "shared" : undefined,
-            undefined, detail).finally(()=>{endWork();progress.stop();});
+            undefined, detail).finally(()=>{delete messages.observeWork;endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
+          if(monitor)turn.response=monitor.finish(turn.response,turn.receipts);
           const report = JSON.parse(turn.response);
           const problem = goal.autonomous && report.conflict?.trim();
           let completedNote: Goal["note"];
@@ -1177,6 +1191,7 @@ relay --version        Show the installed version`);
             open:after.gaps.length,receipts:turn.receipts.length,unchanged:Number(unchanged)});
           checkCompletion(goal, reviewResult === "gaps" || emptyRetry || unchanged);
           checkReceipts(goal);
+          if(goal.continuous)refreshProgress(goal);
           conversation.goal = goal;
           feed.checkpoint(goal, planning);
           remaining=messages.status.remaining ?? "100%";

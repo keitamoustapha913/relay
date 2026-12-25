@@ -28,6 +28,7 @@ export function fullHistory(history: Message[], goal: Goal) {
   return (
     "Historical material only. Current approved requirements, corrections and permissions take precedence.\n" +
     JSON.stringify({
+      timeline: goal.continuous,
       discussion: history.map(({ who, text, workerSummary }) => ({ who, text, workerSummary })),
       chat: goal.chat,
       planning: goal.planningReplies,

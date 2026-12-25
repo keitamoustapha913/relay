@@ -86,7 +86,8 @@ export function coversPlan(goal: Goal, offer: Offer) {
   );
 }
 
-export const reviewInstruction = `Plan each tool call around new information. Batch compatible reads. When safe, combine a guarded change and independent readback in one call. Use the actual tool output as receipt across all checks it proves, never a calculated summary outside the tool. No separate calls for progress updates. Keep distinct methods when required. After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give actions and concrete evidence per step in order, status done and reviewedChecks listing every VER ID reviewed. Otherwise return reviewedChecks=[] and describe remaining work.`;
+export function reviewPrompt(continuous=false){return `Plan each tool call around new information. Batch compatible reads. When safe, combine a guarded change and independent readback in one call. Use the actual tool output as receipt across all checks it proves, never a calculated summary outside the tool. No separate calls for progress updates. Keep distinct methods when required. After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give ${continuous?"":"actions and concrete evidence per step in order, "}status done and reviewedChecks listing every VER ID reviewed. Otherwise return reviewedChecks=[] and describe remaining work.`;}
+export const reviewInstruction=reviewPrompt();
 
 export function withReview<T extends { required: string[]; properties: object }>(schema: T) {
   return {

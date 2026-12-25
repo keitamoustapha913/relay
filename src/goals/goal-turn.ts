@@ -10,6 +10,7 @@ import { checkpointSchema, type ChatLine } from "./goal.ts";
 import type { liveProgress } from "../terminal/progress.ts";
 
 export type Messages = {
+  observeWork?:ReturnType<typeof import("./continuous.ts").supervise>["observe"];
   guard?:Protection;
   protected?:boolean;
   recorded?:()=>string;
@@ -173,6 +174,7 @@ export async function goalTurn(
               receipts.push(observed);
               if (receipts.length > 32) receipts.shift();
             }
+            messages.observeWork?.(item,observed,position);
             const discovery = observed && !(item.type==="commandExecution" && (item.aggregatedOutput??"").trim().length<8);
             if (observed && discovery && observations.length < 8) observations.push(observed);
             else if (discovery) {

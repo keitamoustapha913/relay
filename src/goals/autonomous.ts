@@ -372,7 +372,7 @@ export function stepDocument(goal:Goal, steps:number[], singleAssignment=true, l
   return approved+"\nCurrent step guidance (outside the approved document)\n"+info.fallback;
 }
 
-export function instructions(goal: Goal, liveChecks = false) {
+export function instructions(goal: Goal, liveChecks = false, continuous = false) {
   const state = goal.autonomous!;
   const first = (readySteps(goal)[0]??0)-1;
   const n=state.review?0:goal.pair?.step??first+1;
@@ -400,9 +400,9 @@ ${state.review || first < 0 ? `FINAL REVIEW. Independently inspect actual result
 Review concrete evidence against the current requirements. Reuse valid checks and investigate only gaps, changed behavior or unreliable results. Leave gaps empty so work automatically resumes.
 Choose routine solutions only within the approved scope. Never settle a disputed requirement without authority.`
     : goal.pair ? "Work only on the assigned step and verify its results." : `Work on the first unfinished step (${first + 1}) and as many following steps as practical. Fix gaps before moving on.`}
-Return actions and evidence as two lists, each with exactly one string per approved step in order.
+${continuous ? "Use the live Result lines and updates for each step." : `Return actions and evidence as two lists, each with exactly one string per approved step in order.
 In actions describe what you actually did, including partial work, or "" if not started.
-In evidence explain how you checked it and what you observed. Preserve prior work during review. Use "" for unfinished or unverified steps. Keep previous valid evidence.
+In evidence explain how you checked it and what you observed. Preserve prior work during review. Use "" for unfinished or unverified steps. Keep previous valid evidence.`}
 Return done only when all steps are verified. Put "" in missing unless there is an unavoidable
 external blocker. Exhaust safe alternatives and independent work before returning blocked.
 For blocked, put the exact unavailable resource and why it cannot be obtained in missing.
