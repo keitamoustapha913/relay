@@ -420,3 +420,19 @@ test("a quoted line ending must be present in the source and cannot hide another
     assert.equal(!!spec.inspection?.pending, !["\n", "\r\n"].includes(ending));
   }
 });
+
+test("only the exact serialized observation may stand for the full input", async () => {
+  for (const extra of ["", " more"]) {
+    const { goal, session, file, spec } = project();
+    session.start(goal);
+    writeFileSync(file, feature.quote + "\n");
+    await session.review(
+      goal,
+      [],
+      true,
+      async () => answer({ ...feature, quote: '"text":' + JSON.stringify(feature.quote + extra + "\n") }),
+      signal,
+    );
+    assert.equal(!!spec.inspection?.pending, !!extra);
+  }
+});

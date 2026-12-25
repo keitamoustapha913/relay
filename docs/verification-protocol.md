@@ -216,3 +216,75 @@ The new version completed in about 91 seconds using 8,852 inspector tokens
 for discovery and an edge check. The plans differed, so these runs cannot
 establish a typical speed improvement. A subsequent fix accepts a single
 trailing line ending after validating the exact source quote.
+
+## Local counterexamples and independent discovery (5AB–5AC)
+
+An edge case describes a way the work might be wrong. Relay can use one
+complete observation to check several such cases. Each check keeps its own
+decision, evidence link and version. For example, a complete file containing
+`Installation` rules out both an empty file and a file containing only
+`installation`. A builder reporting success cannot override the actual contents.
+
+This path applies to precise low-risk rules with one governing source.
+A fixed file can be checked against its complete rule. Certain permitted
+text alternatives can also be evaluated directly. A command or GET result
+can rule out an incompatible outcome for the same invocation. A different
+input still needs a real observation. Numeric boundary tests, linked workflows,
+exceptions, contradictory reports and qualitative judgments retain their
+existing evidence requirements and review path.
+
+Relay still scans for changes independently. It can skip a Luna discovery
+request when the approved rules explain the entire observed change, the
+workspace inventory is complete and all checks have current local evidence.
+Examples include a new text file containing only the requested phrase, an
+exact file copy and a JSON update that preserves all other fields. An ID
+uniqueness check alone cannot account for everything in a CSV file.
+
+The saved review records the approved plan fingerprint, checks, paths and
+content fingerprints. It grants no permissions and cannot replace a fresh
+comparison. Missing initial inventory after a restart, extra files, changed
+permissions, links, unexplained tool output or incomplete evidence prevent
+this shortcut. The inventory covers the project working tree and excludes
+Git's internal directory. It cannot certify external side effects. Existing
+review limits on private and unavailable data still apply.
+
+### Verification benchmark
+
+Run `node scripts/benchmark-local.mjs --edges --luna` to include edge review
+and discovery. This uses metered Luna requests. For the previous version,
+copy the same script into the scripts directory at commit `222ef3c` with
+dependencies installed. Without either flag the original offline benchmark
+still runs.
+
+Each row combines a correct and a faulty implementation. The driver prepares
+one approved rule and one edge case, collects real file or process output
+and wraps it as a tool event. Both reports claim success even for faulty work.
+Planning and building are excluded. Results below are one measured comparison,
+with the two runs overlapping in time. Model responses and timing vary.
+
+| Case | Previous tokens | Updated tokens | Previous seconds | Updated seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Text capitalization | 21,274 | 7,960 | 32.849 | 11.845 |
+| JSON value type and preserved settings | 17,551 | 8,061 | 30.245 | 12.933 |
+| Duplicate CSV ID | 21,523 | 11,888 | 36.124 | 18.004 |
+| Wrong command output | 21,534 | 11,928 | 35.709 | 17.256 |
+| Incorrect JSON in a successful HTTP response | 21,849 | 12,166 | 35.301 | 18.675 |
+| Total | 103,731 | 52,003 | 170.228 | 78.713 |
+
+Inspector requests fell from 24 to 13. Both versions rejected all five bad
+implementations. A failed check or an explicit discovery violation counts
+as rejection even when the violation retires the original checks. Two
+baseline rejections also had unresolved discovery requests. The baseline
+accepted three good cases and left the good JSON and command cases undecided.
+The updated version accepted all five good cases with no pending reviews.
+Only the good text and JSON cases used zero inspector tokens for the entire
+review. The updated benchmark followed a fix for a reviewer quoting the
+serialized text field. Relay now accepts that form only on an exact match.
+
+Separately, a live autonomous run of `File notes.txt must contain "Installation".`
+on the baseline passed three checks in 96.9 seconds with 9,230 inspector tokens.
+Two updated runs passed two checks each, using 4,124 and 4,015 inspector tokens
+in 85.3 and 90.6 seconds respectively. Extra command output still required
+discovery. The generated plans differed. These wall times include planning
+and execution, while token counts cover only inspection. No general speed
+guarantee follows from this sample.

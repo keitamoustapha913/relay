@@ -1,3 +1,4 @@
+import { completeChanges, inventory } from "./local-coverage.ts";
 import { compileRule } from "./local-rules.ts";
 import { baseline } from "./local-observation.ts";
 import { literalFile } from "./literal-file.ts";
@@ -16,6 +17,7 @@ import { linkBuilder } from "../codex/usage.ts";
 export type Inspection = {
   costs?: Costs;
   localScans?: number;
+  coverage?: ReturnType<typeof completeChanges>;
   originals?: [string, string][];
   files: [string, string][];
   rules: string;
@@ -111,6 +113,10 @@ function parse(response: string, sources: Evidence[], ids: Set<string>, labels: 
   const { findings } = JSON.parse(response);
   if (!Array.isArray(findings) || findings.length > 100) throw Error("Invalid findings");
   for (const f of findings) {
+    // A reviewer may quote the complete serialized field it was shown.
+    // Only unwrap an exact match, never a partial or reconstructed quote.
+    const raw = sources[f?.source]?.text;
+    if (raw && f.quote === '"text":' + JSON.stringify(raw)) f.quote = raw;
     // Accept a single real line terminator only after matching the full quote.
     if (typeof f?.quote === "string" && sources[f.source]?.text?.includes(f.quote))
       f.quote = f.quote.replace(/\r?\n$/, "");
@@ -180,6 +186,15 @@ export function inspectionLines(spec?: Specification) {
         (s.localScans ?? 0) +
         " change reviews · 0 tokens"
       : "",
+    ...(s.coverage
+      ? [
+          "All changed files accounted for locally · " +
+            s.coverage.changes.map((c) => c.path).join(", ") +
+            " · " +
+            s.coverage.checks.length +
+            " checks",
+        ]
+      : []),
     ...s.notes,
     ...s.issues.map((i) => "Needs review · " + i.artifact + " · " + i.reason),
     s.pending,
@@ -195,6 +210,8 @@ export function independentInspection(root = process.cwd()) {
   // with the goal so a restart never makes an unchanged file look new.
   let prior: Snapshot | undefined,
     failed = false;
+  let initial: Snapshot | undefined, modes: Map<string, number> | undefined;
+  const observed: Evidence[] = [];
   const pendingTools = new Map<string, Evidence>();
   function start(goal: Goal) {
     const spec = goal.specification;
@@ -207,6 +224,16 @@ export function independentInspection(root = process.cwd()) {
       const rule = compileRule(row.quote);
       const hash = rule && baseline(rule, snap);
       if (hash) originals.push([row.id, hash]);
+    }
+    if (
+      spec.protocol?.request &&
+      spec.requirements.every((r) => {
+        const rule = compileRule(r.quote);
+        return rule && "path" in rule;
+      })
+    ) {
+      initial = snap;
+      modes = inventory(snap);
     }
     spec.inspection = {
       ...(originals.length ? { originals } : {}),
@@ -274,6 +301,12 @@ export function independentInspection(root = process.cwd()) {
         touched.delete(path);
       } else files.push([path, old.get(path)!]);
     }
+    if (modes) {
+      if (observed.length + tools.length > 32) modes = undefined;
+      else observed.push(...tools);
+    }
+    if (sources.length || changedRules || s.limited || tools.length || s.coverage?.seal !== spec.protocol?.seal)
+      delete s.coverage;
     for (const tool of tools) {
       if (tool.text.length >= 1600 || pendingTools.size >= 8) s.limited = true;
       if (sources.some((source) => source.text.includes(tool.text))) continue;
@@ -296,40 +329,52 @@ export function independentInspection(root = process.cwd()) {
       }
       return;
     }
-    const literal = literalFile(spec, now);
-    if (
-      literal?.valid &&
+    const complete =
       !s.limited &&
       !s.pending &&
       !s.issues.length &&
       !changedRules &&
       !hasScopes(spec) &&
       !goal.references?.length &&
-      goal.objective === spec.protocol?.request &&
-      sources.every((e) =>
-        e.kind === "observed"
-          ? !e.failed && !e.incomplete && literal.agrees(e.text)
-          : e.kind !== "removed" && e.artifact === literal.file,
-      )
-    ) {
-      const checked = assessment(spec).items;
-      const hash = digest(literal.actual!);
+      goal.objective === spec.protocol?.request;
+    const certificate =
+      complete &&
+      initial &&
+      modes &&
+      completeChanges(spec, initial, modes, now, sources.slice(0, changed), observed, assessment(spec));
+    const literal = literalFile(spec, now);
+    function literalCovered() {
       if (
+        !complete ||
+        !literal?.valid ||
+        !sources.every((e) =>
+          e.kind === "observed"
+            ? !e.failed && !e.incomplete && literal.agrees(e.text)
+            : e.kind !== "removed" && e.artifact === literal.file,
+        )
+      )
+        return false;
+      const checked = assessment(spec!).items;
+      const hash = digest(literal.actual!);
+      return (
         checked.length &&
         checked.every(
           ({ check, status }) =>
-            status === "passed" && proofs(spec, check).every((p) => p.audit?.localDigest === hash),
+            status === "passed" && proofs(spec!, check).every((p) => p.audit?.localDigest === hash),
         )
-      ) {
-        s.localScans = (s.localScans ?? 0) + 1;
-        s.files = files;
-        s.touched = [...touched];
-        s.seen = [...s.seen, ...pendingTools.keys()].slice(-100);
-        prior = now;
-        pendingTools.clear();
-        return;
-      }
+      );
     }
+    if (certificate || literalCovered()) {
+      if (certificate) s.coverage = certificate;
+      s.localScans = (s.localScans ?? 0) + 1;
+      s.files = files;
+      s.touched = [...touched];
+      s.seen = [...s.seen, ...pendingTools.keys()].slice(-100);
+      prior = now;
+      pendingTools.clear();
+      return;
+    }
+    modes = undefined;
     const labels = new Set(
       spec.requirements
         .flatMap((r) => [

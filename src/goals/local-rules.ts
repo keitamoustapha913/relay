@@ -238,6 +238,41 @@ export function template(rule: LocalRule) {
     fault: "The result differs from the quoted requirement",
   };
 }
+// A forbidden outcome for a fixed artifact is disproved by checking the
+// complete predicate on the actual artifact. For a live operation, require
+// the very same invocation and a provably incompatible result.
+function coversEdge(rule: LocalRule, example: string) {
+  if ("path" in rule) return rule.kind !== "directory";
+  try {
+    if (rule.kind === "command") {
+      const m = /^Command "([^"]+)" exits with code (\d{1,3})(?: but prints (".*"))?\.$/.exec(example);
+      if (!m || m[1] !== rule.command || Number(m[2]) >= 124) return false;
+      if (Number(m[2]) !== rule.exit) return true;
+      if (!m[3] || rule.output === undefined) return false;
+      const out = jsonValue(m[3]);
+      if (typeof out !== "string") return false;
+      if (rule.comparison === "excludes") return out.includes(rule.output);
+      if (rule.comparison === "contains")
+        return ![out, out + "\n", out + "\r\n"].some((s) => s.includes(rule.output!));
+      return ![rule.output, rule.output + "\n", rule.output + "\r\n"].includes(out);
+    }
+    const m = /^The same GET returns HTTP ([1-5]\d\d)(?: with ([\w.-]+) set to (.+))?\.$/.exec(example);
+    if (!m) return false;
+    if (Number(m[1]) !== rule.status) return true;
+    const t = rule.data.test;
+    if (!m[3] || rule.data.field !== m[2] || rule.data.each || t.op !== "equals") return false;
+    const actual = jsonValue(m[3]);
+    return (actual === null || typeof actual !== "object") && t.value !== actual;
+  } catch {
+    return false;
+  }
+}
+export function localProbe(id: string) {
+  return {
+    attempt: "Checked the complete result for " + id + ".",
+    reason: "The full result satisfies the original rule for " + id + ".",
+  };
+}
 export function ruleFor(spec: Specification, v?: Contract) {
   const p = spec.protocol;
   if (
@@ -258,6 +293,31 @@ export function ruleFor(spec: Specification, v?: Contract) {
   const source = v.oracle.source[0];
   const row = spec.requirements?.find((r) => r.id === source.id);
   const m = row?.meaning;
+  const check = spec.verification?.checks.find((c) => !c.retired && c.id === v.claim.replace("CLM", "VER"));
+  const edge = check?.challenge;
+  if (
+    check?.workflow ||
+    check?.discovery ||
+    check?.uncertainScope ||
+    row?.quote !== source.quote ||
+    row?.revision !== source.revision
+  )
+    return;
+  const alternative = edge?.focus === "alternative";
+  const aim = alternative
+    ? "Check for an unjustified restriction without requiring optional behavior"
+    : "Check that this violation cannot occur";
+  if (
+    edge &&
+    ((!alternative && edge.focus !== "behavior") ||
+      edge.limits.length ||
+      v.method !== "scenario" ||
+      v.expected !== "Edge case (" + edge.focus + ", " + source.id + ") · " + aim + " · " + edge.example ||
+      m?.formalization?.parts.length !== 1 ||
+      m.formalization.parts[0].quote !== source.quote ||
+      !v.obligations.includes("Case: " + source.quote))
+  )
+    return;
   if (
     !row ||
     row.match !== "exact" ||
@@ -272,15 +332,26 @@ export function ruleFor(spec: Specification, v?: Contract) {
     m.scope?.allOf.length ||
     m.links.length ||
     !p.request.split(/\r?\n/).some((line) => line.trim() === source.quote) ||
-    v.expected !== source.quote
+    (!edge && v.expected !== source.quote)
   )
     return;
   const rule = compileRule(source.quote);
-  if (!rule) return;
+  if (!rule || (edge && !coversEdge(rule, edge.example))) return;
+  if (alternative) {
+    const m = /^([^ ]+) contains ("[^"\\]*")\.?$/.exec(edge.example);
+    if (
+      !m ||
+      rule.kind !== "file" ||
+      rule.path !== m[1] ||
+      rule.test.op !== "contains" ||
+      !m[2].slice(1, -1).includes(rule.test.value)
+    )
+      return;
+  }
   const t = template(rule);
   if (
     !v.obligations.includes("Observe: " + t.evidence) ||
-    v.method !== t.method ||
+    (edge ? m.formalization?.parts[0]?.method !== t.method : v.method !== t.method) ||
     v.surfaces.length !== 1 ||
     v.surfaces[0] !== t.surface ||
     v.kinds.some((k) => !["existence", "structural", "functionality", "negative"].includes(k)) ||
@@ -289,6 +360,7 @@ export function ruleFor(spec: Specification, v?: Contract) {
     v.obligations.some(
       (o) =>
         o !== "Observe: " + t.evidence &&
+        !(edge && o === "Case: " + source.quote) &&
         !/^(Surface|Capability): /.test(o) &&
         !(
           o === "Observe: Inventory and applicable paths including discoveries" &&

@@ -351,3 +351,184 @@ test("relationships compare fields on the same row, including their types", () =
   writeFileSync(join(root, "refs.csv"), csv);
   assert.equal(sample("CSV refs.csv column id must equal column ref.", csv), true);
 });
+
+async function edgeFixture(
+  opts: {
+    text?: string;
+    hidden?: string;
+    contradictory?: boolean;
+    extraTool?: boolean;
+    alternative?: boolean;
+    revised?: boolean;
+    executable?: boolean;
+    missing?: boolean;
+    duplicate?: boolean;
+  } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), "relay-edges-"));
+  test.after(() => rmSync(dir, { recursive: true, force: true }));
+  const goal = prepared('File notes.txt must contain "Installation".');
+  const spec = goal.specification!;
+  spec.review!.scenarios = [
+    {
+      targets: [1],
+      focus: "behavior",
+      example: 'notes.txt contains only "Setup".',
+      original: "forbidden",
+      draft: "forbidden",
+      final: "forbidden",
+      why: "The required word is absent.",
+    },
+  ];
+  if (opts.duplicate)
+    spec.review!.scenarios.push({ ...spec.review!.scenarios[0], example: 'notes.txt contains only "install".' });
+  if (opts.alternative)
+    spec.review!.scenarios.push({
+      targets: [1],
+      focus: "alternative",
+      example: 'notes.txt contains "Installation guide".',
+      original: "allowed",
+      draft: "allowed",
+      final: "allowed",
+      why: "Extra words are permitted.",
+    });
+  reconcileChecks(spec);
+  spec.protocol!.criteria = criteria(spec);
+  spec.protocol!.seal = core(spec);
+  const scanner = independentInspection(dir);
+  scanner.start(goal);
+  const text = opts.text ?? "Installation\n";
+  const path = join(dir, "notes.txt");
+  writeFileSync(path, text);
+  if (opts.executable) chmodSync(path, 0o755);
+  if (opts.hidden) writeFileSync(join(dir, opts.hidden), "Unreported change");
+  const method = "cat notes.txt";
+  const event = toolEvidence(
+    {
+      type: "commandExecution",
+      command: method,
+      cwd: dir,
+      status: "completed",
+      exitCode: 0,
+      aggregatedOutput: text,
+    },
+    "workspace-write",
+  )!;
+  const reports = spec
+    .verification!.checks.filter((c) => !c.retired && !(opts.missing && c.challenge))
+    .map(({ id, challenge }) => ({
+      id,
+      version: 1,
+      result: "passed",
+      implementation: "implemented",
+      artifact: "notes.txt",
+      method,
+      receipt: event.text,
+      observed: "Captured the complete result for " + id + ".",
+      limitation: "",
+      ...(challenge
+        ? {
+            probe: {
+              attempt: "Checked the complete result for " + id + ".",
+              finding: "rule held",
+              reason: opts.contradictory
+                ? "The file lacks the required text."
+                : "The full result satisfies the original rule for " + id + ".",
+              measurements: [],
+            },
+          }
+        : {}),
+    }));
+  linkTools(reports, [event]);
+  recordVerification(goal, reports);
+  if (opts.revised) spec.protocol!.request += " Never alter other files.";
+  const tools = [event];
+  if (opts.extraTool) tools.push({ ...event, method: "other command", text: "Installation", failed: true });
+  const prompts: string[] = [];
+  const read = async (prompt: string) => {
+    prompts.push(prompt);
+    return { response: '{"findings":[]}', tokens: 12 };
+  };
+  const signal = new AbortController().signal;
+  await scanner.review(goal, tools, true, read, signal);
+  return { goal, spec, prompts, scanner, signal, read, path, items: assessment(spec).items };
+}
+
+test("one witnessed read separately proves multiple forbidden examples and a permitted alternative", async () => {
+  const { spec, items, prompts } = await edgeFixture({ alternative: true, duplicate: true });
+  assert.equal(items.length, 4);
+  assert.deepEqual(prompts, []);
+  for (const item of items) {
+    assert.equal(item.status, "passed", item.needed);
+    if (item.check.challenge) assert.equal(item.report?.audit?.verdict.edge, "confirmed");
+  }
+  assert.equal(new Set(items.map((i) => i.report?.audit?.run?.contract)).size, 4);
+  assert.equal(spec.inspection?.coverage?.checks.length, 4);
+  assert.equal(spec.inspection?.tokens, 0);
+});
+test("a misleading pass cannot override a real edge failure or a contradictory explanation", async () => {
+  const bad = await edgeFixture({ text: "installation\n" });
+  assert.equal(bad.items[1].status, "failed");
+  assert.equal(bad.items[1].report?.audit?.verdict.edge, "violation");
+  const disputed = await edgeFixture({ contradictory: true });
+  assert.notEqual(disputed.items[1].status, "passed");
+  assert.equal(disputed.spec.inspection?.coverage, undefined);
+});
+test("discovery is still required for unexplained changes, missing checks, or an incomplete inventory", async () => {
+  for (const opt of [
+    { hidden: "setup.sh" },
+    { hidden: ".hidden" },
+    { text: "Installation\nAdditional content" },
+    { executable: true },
+    { missing: true },
+    { extraTool: true },
+    { revised: true },
+  ]) {
+    const { spec, prompts } = await edgeFixture(opt);
+    assert.equal(spec.inspection?.coverage, undefined, JSON.stringify(opt));
+    assert.ok(
+      prompts.some((p) => p.includes("Observations:")),
+      JSON.stringify(opt),
+    );
+  }
+});
+test("a coverage record cannot excuse later edits", async () => {
+  const { spec, scanner, goal, read, signal, path, prompts } = await edgeFixture();
+  assert.ok(spec.inspection?.coverage);
+  writeFileSync(path, "Installation\nExtra feature");
+  await scanner.review(goal, [], true, read, signal);
+  assert.equal(spec.inspection?.coverage, undefined);
+  assert.equal(prompts.length, 1);
+});
+
+test("runtime edge checks need the same invocation and an incompatible outcome", async () => {
+  const { ruleFor } = await import("../src/goals/local-rules.ts");
+  const { contract } = await import("../src/goals/contracts.ts");
+  function supported(quote: string, example: string) {
+    const s = prepared(quote).specification!;
+    s.review!.scenarios = [
+      {
+        targets: [1],
+        focus: "behavior",
+        example,
+        original: "forbidden",
+        draft: "forbidden",
+        final: "forbidden",
+        why: "The response differs.",
+      },
+    ];
+    reconcileChecks(s);
+    const edge = s.verification!.checks.find((c) => c.challenge)!;
+    return !!ruleFor(s, contract(s, edge));
+  }
+  const cmd = 'Command "node check.mjs" must print "Complete" and exit with code 0.';
+  assert.ok(supported(cmd, 'Command "node check.mjs" exits with code 1.'));
+  assert.ok(supported(cmd, 'Command "node check.mjs" exits with code 0 but prints "Partial".'));
+  assert.ok(!supported(cmd, 'Command "node check.mjs" exits with code 0 but prints "Complete".'));
+  assert.ok(!supported(cmd, 'Command "node check.mjs --other" exits with code 1.'));
+  const api = "GET http://localhost/status must return HTTP 200 and JSON field count equal to 3.";
+  assert.ok(supported(api, "The same GET returns HTTP 200 with count set to 2."));
+  assert.ok(!supported(api, "The same GET returns HTTP 200 with count set to 3.0."));
+  assert.ok(!supported(api, "The same GET returns HTTP 200 with total set to 2."));
+  assert.ok(!supported(api, "A different request returns HTTP 400."));
+});

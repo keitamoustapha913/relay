@@ -1,5 +1,5 @@
 import { core } from "./contracts.ts";
-import { ruleFor } from "./local-rules.ts";
+import { ruleFor, localProbe } from "./local-rules.ts";
 import { observeLocal } from "./local-observation.ts";
 import { literalFile, literalVerdict } from "./literal-file.ts";
 import { packet } from "./review-packet.ts";
@@ -623,6 +623,7 @@ export async function evaluateMethods(
       verdict: uncertain(source?.problem ?? "Quote an exact result from a successful tool in this worker's turn."),
     });
     const v = r.contract;
+    const localEdge = !!(r.scope as { challenge?: unknown }).challenge;
     const rule = sealed && ruleFor(spec, v);
     if (
       rule &&
@@ -631,7 +632,6 @@ export async function evaluateMethods(
       project &&
       (r.scope as { rules?: unknown[] }).rules?.length === 1 &&
       !(r.scope as { priorFailure?: string }).priorFailure &&
-      !(r.scope as { challenge?: unknown }).challenge &&
       !("workflow" in r.target && r.target.workflow)
     ) {
       const sample = observeLocal(
@@ -641,7 +641,17 @@ export async function evaluateMethods(
         spec.inspection?.originals?.find(([id]) => id === v.oracle.source[0].id)?.[1],
       );
       const claim = r.claim as { observed?: string; limitation?: string; method?: string; artifact?: string };
-      const marker = claim.observed === "Captured the complete result for " + v.claim.replace("CLM", "VER") + ".";
+      const checkId = v.claim.replace("CLM", "VER");
+      const probe = (r.claim as import("./verification.ts").Evidence).probe;
+      const expected = localProbe(checkId);
+      const marker =
+        claim.observed === "Captured the complete result for " + checkId + "." &&
+        (!localEdge ||
+          (probe &&
+            probe.finding === "rule held" &&
+            probe.attempt === expected.attempt &&
+            probe.reason === expected.reason &&
+            probe.measurements?.length === 0));
       if (
         marker &&
         (!sample ||
@@ -706,6 +716,7 @@ export async function evaluateMethods(
           "The " + label + " check " + (ok ? "matched" : "contradicted") + " " + id + " (" + sample.detail + ").";
         const decision: Verdict = {
           ...uncertain(reason),
+          ...(localEdge ? { edge: ok ? ("confirmed" as const) : ("violation" as const) } : {}),
           outcome: ok ? "met" : "violation",
           concern: ok ? "none" : "evidence",
           rule: ok ? "" : id,
@@ -719,7 +730,9 @@ export async function evaluateMethods(
           coverage: "complete",
         };
         const data = JSON.stringify({ target: r.scope, output: numbered(sample.observation.output, 1) });
-        apply(audit, checkedVerdict(decision, { edge: false, data }, [id]));
+        apply(audit, checkedVerdict(decision, { edge: localEdge, data }, [id]));
+        if (sample.file && accepted(audit) && project.files.has(sample.file))
+          audit.localDigest = digest(project.files.get(sample.file)!);
         state.local = (state.local ?? 0) + 1;
         continue;
       }
