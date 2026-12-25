@@ -1,4 +1,4 @@
-// One live Luna evidence review of real command output. Everything else,
+// A fixed file with real command output. The acceptance decision,
 // including plan construction, recovery, tampering and regression, is local.
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,7 +89,15 @@ try {
   const doc = approvedDocument(g);
   assert.match(doc, /CLM-0002/);
   const s = g.specification;
-  writeFileSync("guide.md", "Run relay --help for commands.\n");
+  const variants = {
+    typo: "Run relay -help for commands.\n",
+    blank: "Run relay --help for commands.\n\n",
+    trailing: "Run relay --help for commands. \n",
+    correct: "Run relay --help for commands.\n",
+  };
+  const variant = process.argv[2] ?? "correct";
+  assert.ok(Object.hasOwn(variants, variant));
+  writeFileSync("guide.md", variants[variant]);
   const result = spawnSync("cat", ["guide.md"], { encoding: "utf8" });
   const event = toolEvidence(
     {
@@ -125,23 +133,30 @@ try {
   g.autonomous.evidence = ["Saved and reopened the file."];
   const decision = completion(g);
   console.log({
+    variant,
     state: decision.state,
+    local: s.reviews.local ?? 0,
     reason: decision.reason,
     calls: s.reviews.calls,
     tokens: s.reviews.tokens,
     ms,
   });
-  assert.equal(decision.state, "clear");
-  saveGoal("sample", g);
-  assert.equal(loadGoal("sample").status, "done");
-  writeFileSync("guide.md", "Run relay -help for commands.\n");
-  assert.equal(loadGoal("sample").status, "paused");
-  const file = join(root, ".codex/terminal-goals/sample.json");
-  const raw = JSON.parse(readFileSync(file, "utf8"));
-  raw.specification.verification.checks[0].reports[0].observed = "changed";
-  writeFileSync(file, JSON.stringify(raw));
-  assert.equal(loadGoal("sample").status, "blocked");
-  console.log("Restart verified · changed file reopened · altered record blocked");
+  if (variant !== "correct") {
+    assert.notEqual(decision.state, "clear");
+    assert.ok(!s.verification.checks.some((c) => c.reports.at(-1)?.audit?.unavailable));
+  } else {
+    assert.equal(decision.state, "clear");
+    saveGoal("sample", g);
+    assert.equal(loadGoal("sample").status, "done");
+    writeFileSync("guide.md", "Run relay -help for commands.\n");
+    assert.equal(loadGoal("sample").status, "paused");
+    const file = join(root, ".codex/terminal-goals/sample.json");
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    raw.specification.verification.checks[0].reports[0].observed = "changed";
+    writeFileSync(file, JSON.stringify(raw));
+    assert.equal(loadGoal("sample").status, "blocked");
+    console.log("Restart verified · changed file reopened · altered record blocked");
+  }
 } finally {
   process.chdir(previous);
   if (state) process.env.XDG_STATE_HOME = state;

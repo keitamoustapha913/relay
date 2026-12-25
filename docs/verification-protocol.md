@@ -62,7 +62,7 @@ A profile describes the observations required from an available tool. Relay does
 - `node scripts/benchmark-protocol.mjs` runs the five isolated dry-run variants with no model request.
 - `node scripts/benchmark-protocol.mjs --luna` also reviews four synthetic plans.
 - `node scripts/benchmark-qualitative.mjs --protocol` tests contradictory, incomplete and supporting evidence for documents, research, offline recovery and data processing.
-- `node scripts/benchmark-acceptance.mjs` builds an isolated goal with a prepared plan, executes a file read, reviews it with Luna and checks restart, file changes and saved-record tampering.
+- `node scripts/benchmark-acceptance.mjs` builds an isolated goal with a prepared plan, executes a file read, checks it locally when eligible and checks restart, file changes and saved-record tampering.
 
 The last three commands use a signed-in Codex account and consume tokens. Measurements are examples, not latency or accuracy guarantees.
 
@@ -83,3 +83,69 @@ The known-fault suite caught two of four faults using output and exit status, th
 The plan and evidence experiments use synthetic cases. The file experiment uses a prepared approval and real file I/O. It isolates verification cost from generating a plan and building the deliverable.
 
 A separate end-to-end autonomous terminal run created a one-line guide in an empty temporary workspace. The first planning test exposed excessive risk classification. A subsequent run produced the right file but left verification open. After correcting the handling of fixed artifacts and repeated evidence, the next run accepted all 11 checks over three requirements and two approved steps. Reloading the signed session retained the decision. Inspection alone used **21,086 tokens in three requests**. That is substantial overhead for one line. The low-cost isolated benchmarks do not predict the total cost of an autonomous goal.
+
+## Verification efficiency in 5Q–5X
+
+Relay uses a complete file observation for eligible low-risk requests of the form
+“Create filename.ext containing exactly one line that says …”. The expected name
+and text come from the original request. The file may have one final line break
+or none. Spaces, punctuation, and extra blank lines matter. Each claim keeps its
+own decision, version, evidence references, and recovery checks. A shared
+observation never counts as two independent methods.
+
+The local path is deliberately narrow. Relay checks the saved plan, direct tool
+receipts, complete workspace snapshot, supported descriptions and file contents.
+A different format, unfamiliar evidence, prior failure or higher risk can still
+require Luna. An extra changed file, a scope rule or an unresolved finding keeps
+independent discovery active. Failed or missing evidence can still block completion.
+
+For other work, Relay shares identical material within a single request and
+measures that request before splitting it. Each reply is checked against its
+original case. The reader still starts fresh with read-only permissions. The
+first discovery review stays separate so it cannot see the builder's judgments.
+Use the existing `/goal review` details to see tokens for plan review, evidence,
+discovery and disagreements. Local checks consume zero model tokens. Older
+saved totals may predate the breakdown.
+
+### Measurements against 9e1ca13
+
+A new autonomous run of the guide task approved once and passed all 11 checks.
+It used 8,427 evidence tokens and 4,176 discovery tokens, down from 21,086 to
+12,603 (40.2%). This run exposed additional numbered-line and file-size formats.
+After adding support, local replays of both plans and reports passed all 11 checks
+with zero model requests. These replays used fresh temporary files and reconstructed
+tool events from saved output. They do not measure another full autonomous run.
+
+The paired tests below used the same benchmark drivers in both source trees.
+Times measure evidence review only. The first row used real file reads and a
+prepared plan. The other rows used real Luna calls with simulated tool outputs,
+one request per row per version. Correctness requires the expected decision
+for each valid, faulty and incomplete example.
+
+| Experiment | Tokens before → after | Seconds before → after | Correct before → after |
+| --- | ---: | ---: | ---: |
+| Two claims, four file variants combined | 21,380 → 0 | 42.23 → 0.037 | 4/4 → 4/4 |
+| Code function | 5,830 → 5,296 | 14.82 → 13.23 | 2/3 → 2/3 |
+| API response | 5,637 → 5,185 | 12.04 → 11.42 | 3/3 → 3/3 |
+| Frontend interaction | 5,765 → 5,159 | 15.20 → 12.12 | 1/3 → 3/3 |
+| Qualitative tasks | 8,808 → 8,171 | 31.35 → 34.94 | 12/12 → 11/12 |
+
+Neither version passed a faulty or incomplete example. In the first comparison
+the optimized reader left a valid offline edit unconfirmed because the browser
+was unspecified. Both readers also questioned the command-line evidence.
+A follow-up named the observation source explicitly and clarified the guidance
+on citing collection methods. These runs show sensitivity to evidence wording.
+
+| Explicit source | Tokens before → after | Seconds before → after | Correct before → after |
+| --- | ---: | ---: | ---: |
+| Code function | 5,718 → 5,350 | 12.79 → 13.86 | 2/3 → 3/3 |
+| Frontend interaction | 5,562 → 5,176 | 11.80 → 11.90 | 3/3 → 3/3 |
+| Qualitative tasks | 8,925 → 8,098 | 38.78 → 33.35 | 12/12 → 12/12 |
+
+Use `node scripts/benchmark-acceptance.mjs` with `correct`, `typo`, `blank`
+or `trailing` to test the real file variants. Use
+`node scripts/benchmark-qualitative.mjs --protocol` with `code`, `api`,
+`frontend` or no task for the qualitative set. Add `--surface` to name the
+simulated collection source. Luna calls are metered. Each comparison is one
+sample. Speed and quality can vary, and the measurements exclude planning and
+builder costs.

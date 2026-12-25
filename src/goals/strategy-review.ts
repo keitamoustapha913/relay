@@ -1,3 +1,4 @@
+import { charge } from "./inspection-cost.ts";
 import { criteria, core, expertKey, contract, compactContract, fingerprint, readiness } from "./contracts.ts";
 import { eligibleRows } from "./discovery.ts";
 import { safeText } from "./evidence.ts";
@@ -101,7 +102,7 @@ export async function reviewStrategies(s: Specification, read: Inspector, signal
       p.calls = (p.calls ?? 0) + 1;
       if (s.inspection) {
         s.inspection.calls++;
-        s.inspection.tokens += result.tokens;
+        charge(s.inspection, "plan", result);
       }
       const { reviews } = JSON.parse(result.response);
       if (!Array.isArray(reviews) || reviews.length !== batch.length)

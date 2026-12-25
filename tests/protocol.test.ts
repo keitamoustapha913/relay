@@ -453,3 +453,157 @@ test("a new applicable path adds evidence requirements without changing the appr
   assert.ok(found?.contract.oracle.source.some((r) => r.id === "R002"));
   assert.notEqual(completion(goal).state, "clear");
 });
+
+const { independentInspection, inspectionLines } = await import("../src/goals/inspection.ts");
+async function exactFile(
+  value: string | undefined,
+  options: { extra?: boolean; conflicting?: boolean; fake?: boolean; altered?: boolean; other?: string } = {},
+) {
+  const objective = "Create instructions.txt containing exactly one line that says Start here.";
+  const { goal, s } = start(objective, ["The file has one line", "Text exactly matches the sentence"], {
+    ...strategy,
+    surfaces: ["filesystem"],
+    scenarios: ["Read the complete file"],
+    evidence: ["Full saved text"],
+    fault: "An additional line",
+  });
+  const dir = mkdtempSync(join(tmpdir(), "relay-exact-"));
+  try {
+    const scanner = independentInspection(dir);
+    scanner.start(goal);
+    if (value !== undefined) writeFileSync(join(dir, "instructions.txt"), value);
+    if (options.extra) writeFileSync(join(dir, "other.txt"), "extra work");
+    if (options.altered) s.protocol!.request = objective + " later";
+    const tool = toolEvidence({
+      type: "commandExecution",
+      command: "cat instructions.txt",
+      exitCode: 0,
+      aggregatedOutput: options.other ?? "Start here.",
+    })!;
+    const reports = s.verification!.checks.map((c, i) => ({
+      id: c.id,
+      version: c.version,
+      result: "passed",
+      implementation: "implemented",
+      artifact: "instructions.txt",
+      method: "Read the complete saved file",
+      receipt: tool.text,
+      limitation: "",
+      observed: i
+        ? options.conflicting
+          ? "The sentence is incorrect."
+          : "The text matches exactly."
+        : "The file contains a single line of text.",
+    }));
+    linkTools(reports, [options.fake ? structuredClone(tool) : tool]);
+    recordVerification(goal, reports);
+    const calls: string[] = [];
+    const read: Inspector = async (prompt) => {
+      calls.push(prompt);
+      return { response: '{"findings":[]}', tokens: 9, usage: { input: 7, cached: 1, output: 2, reasoning: 1 } };
+    };
+    await scanner.review(goal, [tool], true, read, signal);
+    return { calls, s, summary: assessment(s) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("one complete snapshot supports distinct current claims and replaces only fully covered discovery", async () => {
+  for (const end of ["", "\n", "\r\n"]) {
+    const { calls, s, summary } = await exactFile("Start here." + end);
+    assert.equal(summary.passed, 2);
+    assert.equal(calls.length, 0);
+    assert.equal(s.inspection!.localScans, 1);
+    const audits = summary.items.map((i) => i.report!.audit!);
+    assert.equal(new Set(audits.map((a) => a.run!.events[0].id)).size, 1);
+    assert.equal(new Set(audits.map((a) => a.binding)).size, 2);
+    assert.equal(new Set(audits.map((a) => a.run!.contract)).size, 2);
+    assert.match(inspectionLines(s).join(" "), /Checked locally/);
+  }
+  const { calls, s } = await exactFile("Start here.", { extra: true });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /other.txt/);
+  assert.equal(s.inspection!.costs!.discovery!.tokens, 9);
+  assert.equal(s.inspection!.usage!.input, 7);
+});
+test("a stale positive receipt cannot hide wrong files, bytes or counterfeit evidence", async () => {
+  for (const value of [
+    undefined,
+    "",
+    "Start here.\n\n",
+    "Start here. ",
+    "start here.",
+    "Start here",
+    "Start here.\nmore",
+    "\ufeffStart here.",
+  ]) {
+    const { summary } = await exactFile(value);
+    assert.equal(summary.passed, 0, JSON.stringify(value));
+  }
+  for (const option of [
+    { fake: true },
+    { conflicting: true },
+    { altered: true },
+    { other: "Read returned a different sentence" },
+  ]) {
+    const { s, summary } = await exactFile("Start here.", option);
+    assert.ok(summary.passed < 2);
+    assert.ok(!s.inspection!.localScans);
+  }
+});
+
+test("packing precedes batching and a missing citation only rejects its own check", async () => {
+  const { goal, s } = start(
+    rule,
+    Array.from({ length: 11 }, (_, i) => "Inspect help entry " + String.fromCharCode(65 + i)),
+  );
+  const receipt = "The complete guide contains these help entries: " + "entry ".repeat(110).trim();
+  const tool = toolEvidence({
+    type: "mcpToolCall",
+    server: "library",
+    tool: "inspect",
+    status: "completed",
+    result: { content: [{ text: receipt }] },
+  })!;
+  const reports = s.verification!.checks.map((c, i) => ({
+    id: c.id,
+    version: c.version,
+    result: "passed",
+    implementation: "implemented",
+    artifact: "Guide",
+    method: "Read every entry",
+    receipt,
+    limitation: "",
+    observed: "Found help entry " + String.fromCharCode(65 + i),
+  }));
+  linkTools(reports, [tool]);
+  recordVerification(goal, reports);
+  const prompts: string[] = [];
+  const scanner = independentInspection(root);
+  scanner.start(goal);
+  await reviewMethods(
+    s,
+    async (prompt) => {
+      prompts.push(prompt);
+      const { cases } = JSON.parse(prompt.split("\n").at(-1)!);
+      return {
+        tokens: 29,
+        response: JSON.stringify({
+          reviews: cases.map(({ id, target }: { id: number; target: { test: { required: number[] } } }) => ({
+            id,
+            ...supported,
+            citations: target.test.required.map(() => (id === 3 ? 2 : 1)),
+          })),
+        }),
+      };
+    },
+    signal,
+    snapshot(root),
+  );
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0].split(receipt).length, 2);
+  assert.equal(s.inspection!.costs!.evidence!.tokens, 29);
+  assert.equal(assessment(s).passed, 10);
+  assert.equal(assessment(s).items[3].status, "unknown");
+});
