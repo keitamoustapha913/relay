@@ -1,3 +1,4 @@
+import { clearWorkerDrafts } from "../adaptive/files.ts";
 import { collect } from "./governing.ts";
 import { conflicts } from "../adaptive/schedule.ts";
 import type { Specification } from "./specification.ts";
@@ -108,6 +109,10 @@ export function resumeReview(goal: Goal) {
   delete draft.amendment;
   delete draft.files;
   delete draft.plannedAccess;
+  if (goal.adaptive) {
+    clearWorkerDrafts(draft.approved);
+    delete goal.adaptive.parallelBatches;
+  }
   delete draft.approved;
   delete draft.plan;
   delete draft.actions;

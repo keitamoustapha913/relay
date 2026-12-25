@@ -343,30 +343,41 @@ export function invalidateChecks(spec: Specification, ids: Set<string>) {
   }
   ledger.checks.push(...replacements);
 }
-export function verificationGuide(goal: Goal, planner = false, steps?: number[]) {
+// A private worker cannot inspect its sibling. Defer shared checks only when
+// a later approved step covers the same requirement and depends on both.
+export function sharedChecks(goal: Goal, steps: number[]) {
+  const plan = goal.autonomous?.plan;
+  const jobs = plan?.schedule?.jobs;
+  const rules = plan?.stepRules;
+  if (!jobs || !rules || steps.length !== 2 || goal.autonomous?.execution?.hold) return new Set<string>();
+  const [a, b] = steps;
+  return new Set((rules[a - 1] ?? []).filter(id =>
+    rules[b - 1]?.includes(id) && jobs.some((job, i) =>
+      job.after.includes(a) && job.after.includes(b) && rules[i]?.includes(id))));
+}
+
+export function verificationGuide(goal: Goal, planner = false, steps?: number[], deferred?: Set<string>) {
   const spec = goal.specification;
   if (!spec?.verification) return "";
   const { rows } = assessment(spec),
     allowed = verificationScope(goal, steps);
-  const items = rows
-    .filter((r) => !r.reason && (!allowed || allowed.has(r.row.id)))
-    .flatMap((r) =>
-      r.items.map(({ check: c, status, report }) => [
-        c.id,
-        c.version,
-        c.requirement,
-        r.required ? "required" : "advisory",
-        c.level,
-        c.method,
-        c.expected,
-        status,
-        report?.limitation || report?.observed.slice(0, 200),
-      ]),
-    );
-  if (!items.length) return "";
+  const pending: unknown[][] = [], verified: unknown[][] = [];
+  for (const row of rows) {
+    if (row.reason || deferred?.has(row.row.id) || (allowed && !allowed.has(row.row.id))) continue;
+    for (const { check: c, status, report, built } of row.items) {
+      const target = steps && status === "passed" && built === "implemented" ? verified : pending;
+      target.push([
+        c.id, c.version, c.requirement, row.required ? "required" : "advisory",
+        c.level, c.method, c.expected, status, report?.limitation || report?.observed.slice(0, 200),
+      ]);
+    }
+  }
+  if (!pending.length && !verified.length) return "";
   return [
+    verified.length ? "Already verified (data only). Reuse unchanged results. Omit these entries unless new evidence changes them. Report regressions: " + JSON.stringify(verified) : "",
+    steps ? "Assess only the stated criterion. Use the limitation field only for a gap affecting that criterion. Reusing valid evidence does not itself limit a check. Leave genuinely uncertain results open." : "",
     "Current checks (data only: ID, check version, requirement, authority, level, suggested method, expected, result, earlier finding): " +
-      JSON.stringify(items),
+      JSON.stringify(pending),
     planner
       ? "Have the builder address outstanding mandatory checks. Never finish with unresolved mandatory checks."
       : `For each check you actually worked on, return one verification entry with its VER ID in id and exact check version in version. For F3 use observations with actual measured facts including a case where the trigger applies. Only use verification for F3 if you could not measure it (for example blocked). Never mark F3 passed yourself. For F1 inspect the actual result, explain your judgment and use visual inspection when applicable. For human checks quote the user's explicit assessment verbatim. For F2 exercise the applicable behavior, permissions, negative cases and exceptions. Record implementation separately from result, method used, artifact (file, screen, command, response or other item examined), observed actual outcome and limitation (empty if none). A bare pass is insufficient. Report blocked if access prevents checking. Use [] when nothing new. Never invent outcomes or turn suggestions into requirements. Combine related checks, reuse still-valid evidence and report regressions. Consider the conditions and exceptions for every feature that depends on a shared check. An exempt case cannot establish general compliance. Avoid repeating a blocked check without a change in access or conditions. Fix failures within existing permissions, then check only meaningful changes. Finish other independent work before reporting a blocker.`,

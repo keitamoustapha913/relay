@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { direction, labels as linkLabels } from "./relationships.ts";
 import type { Meaning } from "./meaning.ts";
 import type { Specification } from "./specification.ts";
@@ -44,7 +45,7 @@ function checkQuantity(t: Term, quote: string, source: string) {
 
 export function checkedGroups(groups: Group[], quote: string, id: string) {
   function fail(reason: string): never {
-    throw new Error(id + " · " + reason + " Review the original wording and use /goal resume.");
+    throw new ReviewValidationError(id + " · " + reason);
   }
   if (!Array.isArray(groups)) fail("Missing structured rules.");
   for (const g of groups) {

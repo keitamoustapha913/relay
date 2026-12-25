@@ -7,6 +7,7 @@
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
+    "@openai/agents": "0.25.0",
     "@openai/codex": "0.180.0",
     "@openai/codex-sdk": "^0.180.0",
     "markdown-it": "15.2.1",

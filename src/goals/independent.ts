@@ -1,5 +1,5 @@
 import { candidates } from "./reconciliation.ts";
-import type { Thread, ThreadOptions } from "@openai/codex-sdk";
+import type { ThreadOptions } from "@openai/codex-sdk";
 import { linkBuilder } from "../codex/usage.ts";
 import { referenceInputs, type Goal } from "./goal.ts";
 import { draftSchema, revisions } from "./meaning.ts";
@@ -16,7 +16,7 @@ export type Reading = {
   unmatched: number;
 };
 export type Reader = {
-  open: (options: ThreadOptions) => Thread;
+  open: (options: ThreadOptions) => import("../execution/workflows.ts").SessionThread;
   options: ThreadOptions;
   home: string;
   start: () => void;

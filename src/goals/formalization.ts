@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { numbered, type Drafts } from "./reconciliation.ts";
 import type { Meaning, Review } from "./meaning.ts";
 import type { Requirement } from "./specification.ts";
@@ -97,14 +98,14 @@ export function classify(row: Requirement, requested: Part[] | undefined, review
       parts.push(part);
   };
   if (requested !== undefined && !Array.isArray(requested))
-    throw new Error("Invalid requirement parts. Use /goal resume to retry.");
+    throw new ReviewValidationError("Invalid requirement parts.");
   if (m.logic && (row.match !== "exact" || subjectiveFact(m.logic))) {
     delete m.logic;
     notes.push("The proposed rule needs judgment or lacks an exact text source.");
   }
   for (const p of requested ?? []) {
     if (!levels.includes(p?.level) || typeof p.quote !== "string" || !methods.includes(p.method))
-      throw new Error("Invalid formalization level or review method.");
+      throw new ReviewValidationError("Invalid formalization level or review method.");
     if (!p.quote.trim() || !excerpt.includes(p.quote)) {
       notes.push("An excerpt did not match the original wording.");
       continue;
@@ -121,7 +122,7 @@ export function classify(row: Requirement, requested: Part[] | undefined, review
     const fallback = p.level === "F1" ? "qualitative" : p.level === "F2" ? "scenario" : methodFor(m.logic!);
     const checks = p.checks ?? [];
     if (!Array.isArray(checks) || checks.some((c) => typeof c !== "string" || !c.trim() || c.length > 500))
-      throw new Error("Invalid verification criteria.");
+      throw new ReviewValidationError("Invalid verification criteria.");
     const method = allowed.includes(p.method) ? p.method : fallback;
     const existing = parts.find((x) => x.level === p.level && x.quote === p.quote && x.method === method);
     const part = existing ?? { level: p.level, quote: p.quote, method };

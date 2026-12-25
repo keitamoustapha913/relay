@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { reconcileChecks } from "./verification.ts";
 import { recordChanges } from "./changes.ts";
 import { investigate, conflictGuide, disputeLines } from "./conflicts.ts";
@@ -11,7 +12,7 @@ import { assess, validationGuide, needsRecheck } from "./readiness.ts";
 import { fidelityAudit } from "./fidelity.ts";
 import { counterexampleGuide, auditScenarios } from "./counterexamples.ts";
 import { passageGuide } from "./passages.ts";
-import { candidates, comparisonGuide, checkComparison } from "./reconciliation.ts";
+import { candidates, comparisonGuide, checkComparison, numbered } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
 import { checkedGroups, rulesGuide } from "./rules.ts";
 import type { Goal } from "./goal.ts";
@@ -79,7 +80,7 @@ export function applyReview(
       (v) => Array.isArray(v) && v.every(nonempty),
     )
   )
-    throw new Error("The meaning review is incomplete. Use /goal resume to retry.");
+    throw new ReviewValidationError("The meaning review is incomplete.");
   const limitations = [...review.limitations];
   const meanings: Meaning[] = requirements.map((r, i) => {
     if (
@@ -98,8 +99,8 @@ export function applyReview(
           l.target !== i + 1,
       )
     )
-      throw new Error(
-        "Invalid classification or relationship for item " + (i + 1) + ". Use /goal resume to retry.",
+      throw new ReviewValidationError(
+        "Invalid classification or relationship for item " + (i + 1) + ".",
       );
     const groups = checkedGroups(
       r.groups === undefined ? [] : r.groups,
@@ -136,7 +137,7 @@ export function applyReview(
   const next = { ...spec };
   extract({ ...goal, specification: next }, requirements);
   if (next.unmatched)
-    throw new Error("Some reviewed wording did not match its source. Use /goal resume to retry.");
+    throw new ReviewValidationError("Some reviewed wording did not match its source.");
   next.requirements!.forEach((row, i) => (row.meaning = meanings[i]));
   const scoped = meanings.some((m) => m.scope);
   prepare(next.requirements!, !scoped);
@@ -150,7 +151,7 @@ export function applyReview(
         excluded.map((d) => ({ source: d.source, quote: d.quote, text: d.reason })),
       );
       if (evidence.unmatched || evidence.rows.some((r) => r.match === "unchecked"))
-        throw new Error("Unverified comparison evidence. Use /goal resume to retry.");
+        throw new ReviewValidationError("Unverified comparison evidence.");
       for (const d of excluded) if (d.outcome === "ask" && !questions.includes(d.reason)) questions.push(d.reason);
     }
   }
@@ -243,13 +244,14 @@ export async function finalReview<
     try {
       passages = applyReview({ ...goal, specification: staged }, result.requirements, review, reading, draft);
     } catch (error) {
-      if (
-        attempt ||
-        !(error instanceof Error) ||
-        !error.message.includes("A category cannot carry a measurement unit.")
-      )
-        throw error;
-      retry = ['Use an empty string for unit in every "is" or "is not" comparison. Recheck the original wording.'];
+      if (attempt || !(error instanceof ReviewValidationError)) throw error;
+      const inputs = reading ?? (draft === undefined ? undefined : {first:candidates(draft),second:[]});
+      retry = [
+        error.problem,
+        ...(inputs ? ["Complete draft ID checklist: " + numbered(inputs).map(item=>item.id).join(", ")] : []),
+        "Use each supplied draft ID exactly once across all decisions. Map splits to multiple targets in one decision. Cover every final item and check links.",
+        'Use groups: [] for simple actions. Copy each group quote verbatim from the parent quote. Use numeric terms only for digits and units present together in that quote. Keep spelled-out counts and ranges in words. Use an empty string for unit in every "is" or "is not" comparison.',
+      ];
       progress();
       continue;
     }

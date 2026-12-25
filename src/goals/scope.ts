@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { describeExpression } from "./logic.ts";
 import type { Meaning, Review } from "./meaning.ts";
 import type { Requirement } from "./specification.ts";
@@ -15,13 +16,13 @@ function label(value: unknown) {
     /[\x00-\x1f]/.test(value) ||
     value.trim() === "*"
   )
-    throw new Error("Invalid scope category.");
+    throw new ReviewValidationError("Invalid scope category.");
   return value.trim().toLowerCase();
 }
 export function readScope(raw: Scope | undefined, quote: string): Scope | undefined {
   if (raw === undefined) return;
   if (!raw || typeof raw.feature !== "boolean" || !Array.isArray(raw.allOf) || !Array.isArray(raw.definitions))
-    throw new Error("Incomplete scope classification.");
+    throw new ReviewValidationError("Incomplete scope classification.");
   const definitions = raw.definitions.map((d) => {
     if (
       !d ||
@@ -30,10 +31,10 @@ export function readScope(raw: Scope | undefined, quote: string): Scope | undefi
       !d.evidence.trim() ||
       !quote.includes(d.evidence)
     )
-      throw new Error("Check the original wording of the category definition.");
+      throw new ReviewValidationError("Check the original wording of the category definition.");
     const child = label(d.child),
       parent = label(d.parent);
-    if (child === parent) throw new Error("A category cannot define itself.");
+    if (child === parent) throw new ReviewValidationError("A category cannot define itself.");
     return { child, parent, relation: d.relation, evidence: d.evidence };
   });
   return { feature: raw.feature, allOf: [...new Set(raw.allOf.map(label))].sort(), definitions };
@@ -140,7 +141,7 @@ export function assignScopes(rows: Requirement[], review: Review) {
     const any = m.governs ?? [],
       all = m.scope?.allOf ?? [];
     if (any.includes("*") && any.length > 1)
-      throw new Error("Check the project-wide scope and category alternatives.");
+      throw new ReviewValidationError("Check the project-wide scope and category alternatives.");
     for (const name of [...any, ...all]) wanted.add(root(name));
     rules.set(i, { any, all });
   });

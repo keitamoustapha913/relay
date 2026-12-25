@@ -16,6 +16,7 @@ export type Adaptive = Pair & {
   overlapMs: number;
   corrections?: string;
   lastAttempt?: string;
+  parallelBatches?: { steps: number[]; copy: string; started: number; finished: number; published: string[] }[][];
 };
 
 export const scheduleField = {

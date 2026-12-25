@@ -39,10 +39,12 @@ export function withObservations(goal: Goal, schema: { required: string[]; prope
   };
 }
 
-export function observationGuide(goal: Goal, planner = false) {
+export function observationGuide(goal: Goal, planner = false, deferred?: Set<string>) {
   const spec = goal.specification;
-  if (!spec || !rules(spec).length) return "";
-  const prior = results(spec).flatMap(({ row, cases }) =>
+  if (!spec) return "";
+  const active = rules(spec).filter(r => !deferred?.has(r.id));
+  if (!active.length) return "";
+  const prior = results(spec).filter(r => !deferred?.has(r.row.id)).flatMap(({ row, cases }) =>
     cases.map(({ sample, tree, applies }) => [
       row.id,
       sample,
@@ -54,10 +56,10 @@ export function observationGuide(goal: Goal, planner = false) {
   return [
     planner
       ? "Review reported rule checks."
-      : `For rules in the goal, return observations from actual checks only, [] if none. Each has id (R number), revision, sample (short stable case name, reuse to update), evidence (what you examined, how you checked it and the concrete result), facts (JSON object encoded as a string). One independent case per sample. Include facts for all nested exception triggers in the affected rule sample. No secrets, guesses, expected values or hypothetical examples. Use exact field names. Omit unknown fields. Fact: boolean. Quantity: {"value":"10","unit":"MB"}. Collection: {"complete":true,"items":[{"authenticated":true}]} (complete only for all members). Events: integer milliseconds on one timeline. Until: {"heldThrough":1000,"failedAt":null} means continuous truth from time zero up to 1000 ms, optionally supply first failure time. Never claim an unknown check passed.`,
+      : `For rules in the goal, return observations from actual checks only, [] if none. Each has id (R number), revision, sample (short stable case name, reuse to update), evidence (what you examined, how you checked it and the concrete result), facts (JSON object encoded as a string). One independent case per sample. Include facts for all nested exception triggers in the affected rule sample. No secrets, guesses, expected values or hypothetical examples. Use exact field names. Omit unknown fields. Fact: boolean. Quantity: {"value":"10","unit":"MB"}. Collection: {"complete":true,"items":[{"authenticated":true}]} (complete only for all members). Events: integer milliseconds on one timeline. If the same key is also a boolean fact, use {"inspected":true,"timestamps":{"inspected":1000}} for an observed event. Until: {"heldThrough":1000,"failedAt":null} means continuous truth from time zero up to 1000 ms, optionally supply first failure time. Never claim an unknown check passed.`,
     !planner
       ? "Exact checks (requirement, revision, expression): " +
-        JSON.stringify(rules(spec).map((r) => [r.id, r.revision, r.meaning!.logic]))
+        JSON.stringify(active.map((r) => [r.id, r.revision, r.meaning!.logic]))
       : "",
     !planner && spec.disputes?.length
       ? "Exception triggers (exception ID, affected rule, case expression): " +

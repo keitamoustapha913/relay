@@ -74,7 +74,7 @@ const requirementField = {
   },
 };
 
-const list = (items: object) => ({ type: "array", items });
+const list = <T extends object>(items: T) => ({ type: "array", items });
 const object = (properties: Record<string, unknown>) => ({
   type: "object",
   additionalProperties: false,
@@ -82,7 +82,7 @@ const object = (properties: Record<string, unknown>) => ({
   properties,
 });
 export const draftSchema = object(requirementField);
-export const reviewFields = {
+export const planReviewFields = (ids: string[]) => ({
   requirements: list(
     object({
       ...requirementField.requirements.items.properties,
@@ -184,14 +184,15 @@ export const reviewFields = {
         why: string,
       }),
     ),
-    passages: list(object({ ids: list(string), kind: { type: "string", enum: classifications }, reason: string })),
+    passages: list(object({ ids: list(ids.length ? { type: "string", enum: ids } : string), kind: { type: "string", enum: classifications }, reason: string })),
     forbidden: string,
     allowed: string,
     findings: list(object({ kind: { type: "string", enum: problems }, issue: string, resolution: string })),
     questions: list(string),
     limitations: list(string),
   }),
-};
+});
+export const reviewFields = planReviewFields([]);
 export const reviewSchema = object(reviewFields);
 
 export function revisions(goal: Goal) {
@@ -240,4 +241,32 @@ export function describeReview(r: Review, details: boolean, showQuestions = true
         ]
       : []),
   ].join("\n");
+}
+
+// Keep draft IDs unique by construction. Derive target positions from
+// the returned rows so a split cannot accidentally reuse a decision.
+export async function retryReview(
+  ids: string[], prompt: string, read: (text: string, schema: object) => Promise<any>,
+) {
+  if (!ids.length || ids.length > 100) return read(prompt,reviewSchema);
+  const slot = object({outcome:{type:"string",enum:outcomes.filter(o=>o!=="add")}, reason:string, source:string, quote:string});
+  const decisions = object(Object.fromEntries(ids.map(id=>[id,{$ref:"#/$defs/slot"}])));
+  const review = object({...reviewFields.review.properties, decisions});
+  const requirements = list(object({...reviewFields.requirements.items.properties,
+    draftIds:list({type:"string",enum:ids}), additionReason:string}));
+  const schema = {...object({requirements,review}), $defs:{slot}};
+  const result = await read(prompt + `
+For this recheck use the keyed decisions object. In each final requirement list every matching draft ID in draftIds, including equivalent IDs from both readings. Reuse an ID across rows for a split. If neither draft contains this requirement, use empty draftIds and explain the addition in additionReason. Give every draft ID a decision. Only rejected, invented or questioned items can lack a final row. Use one-based final positions for example and relationship targets.`,schema);
+  const targets = new Map(ids.map(id=>[id,[] as number[]]));
+  const added: Decision[] = [];
+  result.requirements = result.requirements.map(({draftIds,additionReason,...row}: {draftIds:string[],additionReason:string}, i:number)=>{
+    for (const id of draftIds) targets.get(id)!.push(i+1);
+    if (!draftIds.length) added.push({inputs:[],outcome:"add",targets:[i+1],reason:additionReason,source:"",quote:""});
+    return row;
+  });
+  result.review.decisions = [
+    ...ids.map(id=>({...result.review.decisions[id],inputs:[id],targets:targets.get(id)})),
+    ...added,
+  ];
+  return result;
 }

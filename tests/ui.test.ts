@@ -241,3 +241,19 @@ test("the draft stays below menus and scrolling output, including after resizing
     term.close();
   `], { cwd: import.meta.dirname, stdio:["pipe","pipe","inherit"]});
 });
+
+test("resumed goals retain verified progress across placeholders and allow real corrections",()=>{
+  const output=execFileSync(process.execPath,["--input-type=module","-e",`
+    import {liveProgress} from "../src/terminal/progress.ts";
+    const panel=liveProgress({objective:"Collect pages",status:"paused",step:1,
+      reconciled:{verified:"Pages 1 through 2 are recorded in receipts.jsonl."}},
+      {chat:[],draft:"",onProgress:s=>console.log("source",s)});
+    for(const text of ["Nothing yet","None","Not yet.","Nothing checked yet.","Receipt 2 is invalid"]){
+      panel.update({type:"agent_message",id:text,phase:"commentary",text:"Now: Checking receipts\\nFinished: "+text+"\\nLeft: Verify results"},true);
+    }
+    panel.stop();
+  `],{cwd:import.meta.dirname,encoding:"utf8"});
+  assert.equal(output.match(/Finished: Pages 1 through 2/g)?.length,5);
+  assert.equal(output.match(/source placeholder-ignored/g)?.length,4);
+  assert.match(output,/Finished: Receipt 2 is invalid/);
+});

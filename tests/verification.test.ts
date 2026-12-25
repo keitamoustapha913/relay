@@ -12,8 +12,8 @@ const { preserve, reviewRequest } = await import("../src/goals/specification.ts"
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal, checkpointSchema } = await import("../src/goals/goal.ts");
 const { approve, approvedDocument } = await import("../src/goals/autonomous.ts");
-const { observe, checkCompletion } = await import("../src/goals/observations.ts");
-const { assessment, counts, ensureChecks, recordVerification, verificationGuide, withVerification } = await import(
+const { observe, checkCompletion, observationGuide } = await import("../src/goals/observations.ts");
+const { assessment, counts, ensureChecks, recordVerification, sharedChecks, verificationGuide, withVerification } = await import(
   "../src/goals/verification.ts"
 );
 const review = { questions: [], findings: [], limitations: [], allowed: "Use it", forbidden: "Break it" };
@@ -308,4 +308,40 @@ test("a change to expectations cannot add an unsupported numeric target", () => 
     },
   ]);
   assert.equal(g.specification!.review!.readiness!.state, "retry");
+});
+
+test("shared verification waits for an approved integration step covering both workers", () => {
+  const g = start([sidebar, row("Export data.")]);
+  const jobs = [[], [], [1, 2]].map(after => ({after, files: [], brief: "Inspect"}));
+  g.autonomous = {revisions: [], plan: {
+    understanding: "Combine", needs: [], steps: ["A", "B", "Review"],
+    schedule: {strategy: "parallel", reason: "Independent", jobs},
+    stepRules: [["R001", "R002"], ["R001"], ["R001", "R002"]],
+  }};
+  const deferred = sharedChecks(g, [1, 2]);
+  assert.deepEqual([...deferred], ["R001"]);
+  const worker = verificationGuide(g, false, [1], deferred);
+  assert.match(worker, /R002/);
+  assert.doesNotMatch(worker, /R001/);
+  assert.equal(observationGuide(g, false, deferred), "");
+  assert.match(observationGuide(g), /width/);
+  assert.match(verificationGuide(g, false, [3]), /R001/);
+  jobs[2].after = [1];
+  assert.equal(sharedChecks(g, [1, 2]).size, 0);
+  jobs[2].after = [1, 2];
+  g.autonomous.plan!.stepRules![2] = ["R002"];
+  assert.equal(sharedChecks(g, [1, 2]).size, 0);
+});
+
+test("a reviewer sees prior proof separately and can still report regressions", () => {
+  const g = start([sidebar]);
+  const pass = proof("VER-0002", "Sidebar shrank to icons");
+  recordVerification(g, [pass]);
+  const [history, pending] = verificationGuide(g, false, [1]).split("Current checks");
+  assert.match(history, /Sidebar shrank to icons/);
+  assert.doesNotMatch(pending, /VER-0002/);
+  assert.match(pending, /VER-0003/);
+  recordVerification(g, [{...pass, result: "failed", observed: "Sidebar no longer collapses"}]);
+  assert.equal(assessment(g.specification!).failed, 1);
+  assert.match(verificationGuide(g, false, [1]), /Sidebar no longer collapses/);
 });

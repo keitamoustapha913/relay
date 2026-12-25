@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { lineRange, type Passage, type Structure, type Location } from "./structure.ts";
 import type { Specification } from "./specification.ts";
 
@@ -30,6 +31,18 @@ function units(source: string, doc: Structure) {
     entries.set(id, unit);
   }
   return [...entries.values()];
+}
+
+// Keep the full set or leave the schema open for large outlines. Never truncate valid IDs.
+export function passageIds(index: Record<string, Structure>) {
+  const ids: string[] = [];
+  for (const [source, doc] of Object.entries(index)) {
+    for (const unit of units(source, doc)) {
+      if (ids.length === 180) return [];
+      ids.push(unit.id);
+    }
+  }
+  return ids;
 }
 
 export function passageGuide(index: Record<string, Structure>) {
@@ -67,7 +80,7 @@ export function auditPassages(
   text: (id: string) => string,
   notes: Classification[],
 ) {
-  if (!Array.isArray(notes)) throw new Error("Missing passage classifications.");
+  if (!Array.isArray(notes)) throw new ReviewValidationError("Missing passage classifications.");
   const labels = new Map<string, Classification>();
   for (const note of notes) {
     if (
@@ -77,10 +90,10 @@ export function auditPassages(
       typeof note.reason !== "string" ||
       !note.reason.trim()
     )
-      throw new Error("Incomplete passage classification. Use /goal resume to retry.");
+      throw new ReviewValidationError("Incomplete passage classification.");
     for (const id of note.ids) {
       if (typeof id !== "string" || labels.has(id))
-        throw new Error("Invalid or repeated passage ID. Use /goal resume to retry.");
+        throw new ReviewValidationError("Invalid or repeated passage ID.");
       labels.set(id, note);
     }
   }
@@ -150,7 +163,7 @@ export function auditPassages(
     }
   }
   if (labels.size)
-    throw new Error("Unknown passage ID " + labels.keys().next().value + ". Use /goal resume to retry.");
+    throw new ReviewValidationError("Unknown passage ID " + labels.keys().next().value + ".");
   const summary =
     "Passages · " +
     checked.length +

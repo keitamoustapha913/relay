@@ -239,8 +239,15 @@ export function evaluate(expr: Expression, facts: unknown = {}): Result {
       case "before":
       case "after":
       case "within": {
-        const start = get(a),
-          end = get(b);
+        // A rule can check both the occurrence and the order of the same event.
+        const eventTime = (key: string) => {
+          const value = get(key);
+          const timestamps = get("timestamps");
+          return value === true && record(timestamps) && Object.hasOwn(timestamps, key)
+            ? timestamps[key] : value;
+        };
+        const start = eventTime(a),
+          end = eventTime(b);
         if (op === "within") {
           const limit = fraction(c);
           return result(

@@ -3,10 +3,11 @@ import {readySteps,runtimeLines,type Execution} from "./execution.ts";
 import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
 import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
-import {draftSchema,reviewFields,type Review} from "./meaning.ts";
+import {draftSchema,planReviewFields,type Review} from "./meaning.ts";
 import { briefing } from "./governing.ts";
 import { mapSteps } from "./relationships.ts";
-import { originalRequest, requirementList } from "./specification.ts";
+import { passageIds } from "./passages.ts";
+import { indexes, originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
 import { canCopy } from "../adaptive/files.ts";
 import { policy, scheduleField, summary, validate, type Schedule } from "../adaptive/schedule.ts";
@@ -16,7 +17,7 @@ import { accessCheck, gapField } from "../codex/access.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Thread } from "@openai/codex-sdk";
+import type { SessionThread as Thread } from "../execution/workflows.ts";
 import { checkpointSchema, directory, referenceInputs, type Goal } from "./goal.ts";
 
 export type Plan = {
@@ -79,7 +80,7 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   const forced=goal.adaptive ? preference(goal) : undefined;
   const short=depth==="short";
   const fields={
-    ...(goal.specification ? {...reviewFields, stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
+    ...(goal.specification ? {...planReviewFields(passageIds(indexes(goal))), stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
     ...(short ? {understanding:planSchema.properties.understanding,needs:strings} : planSchema.properties),
     ...(pair ? gapField : {}),
     ...(pair && !short ? directionField : {}),

@@ -10,6 +10,7 @@ export type Work = {
   request: string;
   readOnly: boolean;
   goal?: Goal;
+  reportRun?: string;
   updated?: string;
 };
 
@@ -17,22 +18,54 @@ export function projectKey(home: string, cwd = process.cwd(), name = "default") 
   return createHash("sha256").update(JSON.stringify([resolve(home),realpathSync(cwd),...(name === "default" ? [] : [name])])).digest("hex").slice(0,32);
 }
 
+function runId(work:Work){
+  return work.reportRun??work.goal?.reportRun;
+}
+
 export function checkpoints(home: string, cwd = process.cwd(), name = "default") {
   const dir = join(home,"terminal-goals","recovery");
   const file = join(dir,projectKey(home,cwd,name)+".json");
-  function read(): Work | undefined {
-    try { return JSON.parse(readFileSync(file,"utf8")); }
-    catch (e) {
+  // Keep the newest unfinished run first. Older single-checkpoint files
+  // have no suspended list and can be read without a migration step.
+  function list(): Work[] {
+    try {
+      const {suspended=[],...latest}=JSON.parse(readFileSync(file,"utf8"));
+      return [latest,...suspended];
+    } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      return [];
     }
   }
-  function save(work: Work) {
+  function write([latest,...suspended]:Work[]) {
+    if(!latest)return rmSync(file,{force:true});
     mkdirSync(dir,{recursive:true,mode:0o700});
     const tmp = file+"."+randomUUID();
-    writeFileSync(tmp,JSON.stringify({...work,updated:new Date().toISOString()}),{mode:0o600,flush:true});
+    writeFileSync(tmp,JSON.stringify({...latest,suspended:suspended.length?suspended:undefined}),{mode:0o600,flush:true});
     renameSync(tmp,file);
   }
-  return {read,save,clear:()=>rmSync(file,{force:true})};
+  function save(work:Work){
+    const id=runId(work);
+    const others=list().filter(old=>{
+      if(old.phase==="done")return false;
+      const previous=runId(old);
+      if(previous)return previous!==id;
+      // Original prompt checkpoints had no run ID.
+      return old.kind!==work.kind || old.thread!==work.thread || old.request!==work.request;
+    });
+    if(work.phase!=="done" || !others.length)others.unshift({...work,updated:new Date().toISOString()});
+    write(others);
+  }
+  function read(thread?:string|null){
+    return list().find(w=>thread===undefined||w.thread===thread);
+  }
+  function moveThread(from:string,to:string){
+    const all=list();
+    if(all.some(w=>w.thread===from))write(all.map(w=>w.thread===from?{...w,thread:to}:w));
+  }
+  function clear(id?:string){
+    write(id?list().filter(w=>runId(w)!==id):[]);
+  }
+  return {read,save,clear,moveThread};
 }
 
 export function describeWork(work: Work | undefined, live = false) {

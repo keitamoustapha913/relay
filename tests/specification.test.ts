@@ -1530,3 +1530,55 @@ test("a recheck cannot erase a disputed passage by dropping its classification",
   assert.equal(g.specification!.review!.readiness?.state, "retry");
   assert.match(requirementList(g, true), /Still to verify · P:P002/);
 });
+
+test("repair a repeated draft ID once without changing the saved draft or replaying execution", async () => {
+  const { finalReview } = await import("../src/goals/coverage.ts");
+  const g = goal();
+  g.objective = rule.quote;
+  preserve(g);
+  const original = JSON.stringify(g.specification);
+  const response = (inputs: string[]) => ({
+    requirements: [rule],
+    review: { ...review, resolved: ["Checked the IDs."], decisions: [
+      { inputs, targets: [1], outcome: "keep" as const, reason: "Required.", source: "", quote: "" },
+    ] },
+  });
+  let calls = 0, retries = 0;
+  await assert.rejects(finalReview(g, [rule], undefined, async () => {
+    calls++;
+    return response(["A1","A2"]);
+  }, () => retries++), /Repeated or unknown draft item/);
+  assert.equal(calls, 2);
+  assert.equal(retries, 1);
+  assert.equal(JSON.stringify(g.specification), original);
+  calls = 0;
+  await finalReview(g, [rule], undefined, async extra => {
+    if (++calls === 1) return response(["A1","A1"]);
+    assert.match(extra, /Repeated or unknown draft item/);
+    assert.match(extra, /exactly once/);
+    assert.match(extra, /draft ID checklist: A1/);
+    assert.equal(JSON.stringify(g.specification), original);
+    return response(["A1"]);
+  }, () => retries++);
+  assert.equal(calls, 2);
+  assert.equal(retries, 2);
+  assert.equal(g.specification!.requirements?.length, 1);
+  assert.notEqual(g.specification!.review!.readiness?.state, "retry");
+});
+
+test("keyed retry preserves equivalent drafts and additions for normal validation", async()=>{
+  const {retryReview}=await import("../src/goals/meaning.ts");
+  const {checkComparison}=await import("../src/goals/reconciliation.ts");
+  const keep={outcome:"keep",targets:[1],reason:"Required",source:"",quote:""};
+  const result=await retryReview(["A1","B1"],"check",async(_,schema)=>{
+    const fields=JSON.parse(JSON.stringify(schema)).properties.review.properties;
+    assert.deepEqual(fields.decisions.required,["A1","B1"]);
+    assert.equal(fields.decisions.additionalProperties,false);
+    return {requirements:[{draftIds:["A1","B1"],additionReason:""},{draftIds:[],additionReason:"Missing constraint"}],
+      review:{decisions:{A1:keep,B1:keep}}};
+  });
+  assert.deepEqual(result.review.decisions.map((d:{inputs:string[]})=>d.inputs),[["A1"],["B1"],[]]);
+  const drafts={first:[rule],second:[rule]};
+  assert.deepEqual(checkComparison(drafts,result.review,2),[]);
+  assert.throws(()=>checkComparison(drafts,result.review,3),/no decision/);
+});

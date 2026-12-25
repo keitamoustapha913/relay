@@ -1,3 +1,4 @@
+import { briefReview } from "./brief-review.ts";
 import { approvedDocument, sealRevision } from "./autonomous.ts";
 import { reuseMeasurements } from "./changes.ts";
 import { finalReview, readingPrompt, reviewGuide } from "./coverage.ts";
@@ -16,6 +17,11 @@ async function reconcile(goal: Goal, messages: string[], read: Reader, signal?: 
     next = staged.specification!;
   const revisions = staged.autonomous?.revisions ?? (next.clarifications ??= []);
   revisions.push(...messages);
+  if (next.brief && messages.length===1 && await briefReview(staged,read,signal)) {
+    const change = (next.changes?.length ?? 0) > (goal.specification?.changes?.length ?? 0) ? next.changes!.at(-1) : undefined;
+    return {staged,next,change};
+  }
+  delete next.brief;
   const items = next.requirements!.map(({ source, quote, text }) => ({ source, quote, text }));
   const prompt =
     readingPrompt(staged) +
@@ -41,6 +47,7 @@ async function reconcile(goal: Goal, messages: string[], read: Reader, signal?: 
 export async function reviseDefault(goal: Goal, messages: string[], read: Reader, signal?: AbortSignal) {
   const { next, change } = await reconcile(goal, messages, read, signal);
   Object.assign(goal.specification!, next);
+  if (!next.brief) delete goal.specification!.brief;
   goal.status = reviewBlocked(next.review) ? "blocked" : "continue";
   if (goal.note) {
     goal.note.remaining = next.review?.questions.join(" ") || "Check the work against your latest requirements.";

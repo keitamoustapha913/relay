@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import type { Session } from "./sessions.ts";
@@ -51,4 +51,38 @@ export function workspace(home: string, cwd = process.cwd(), name = "default") {
     if (session) return {session};
   }
   return {save,previous,owns};
+}
+
+// Agents-first chats have no Codex thread until the first native prompt.
+export function localChats(home:string) {
+  const dir=join(home,"terminal-goals","local");
+  const cwd=realpathSync(process.cwd());
+  return {
+    create(preview:string) {
+      const id="local-"+randomUUID();
+      mkdirSync(dir,{recursive:true,mode:0o700});
+      writeFileSync(join(dir,id),JSON.stringify({id,cwd,preview:preview.slice(0,160),
+        name:null,updatedAt:Math.floor(Date.now()/1000),model:null,reasoningEffort:null}),{mode:0o600});
+      return id;
+    },
+    list():Session[] {
+      if(!existsSync(dir)) return [];
+      return readdirSync(dir).filter(id=>/^local-[a-f0-9-]+$/.test(id)).flatMap(id=>{
+        try {
+          const chat=JSON.parse(readFileSync(join(dir,id),"utf8"));
+          if(chat.id===id && chat.cwd===cwd) return [chat];
+        } catch { /* Skip incomplete records. */ }
+        return [];
+      });
+    },
+    retire(id:string,threadId?:string) {
+      if(threadId) {
+        const records=join(home,"terminal-goals");
+        const reports=join(records,id+".reports.jsonl");
+        if(existsSync(reports)) renameSync(reports,join(records,threadId+".reports.jsonl"));
+        rmSync(join(records,id+".messages.jsonl"),{force:true});
+      }
+      rmSync(join(dir,id),{force:true});
+    }
+  };
 }

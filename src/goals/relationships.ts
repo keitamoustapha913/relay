@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import type { Requirement, Specification } from "./specification.ts";
 import type { Schedule } from "../adaptive/schedule.ts";
 
@@ -90,7 +91,7 @@ export function direction(type: Link["relation"]) {
 export function names(values: unknown): string[] {
   if (values === undefined) return [];
   if (!Array.isArray(values) || values.some((v) => typeof v !== "string" || !v.trim()))
-    throw new Error("Invalid requirement categories.");
+    throw new ReviewValidationError("Invalid requirement categories.");
   return [...new Set(values.map((v) => v.trim().toLowerCase()))].sort();
 }
 export function prepare(rows: Requirement[], legacy = true) {
@@ -116,7 +117,7 @@ export function prepare(rows: Requirement[], legacy = true) {
             !l.evidence.trim() ||
             ![r, other].some((x) => x.quote.includes(l.evidence!))))
       )
-        throw new Error("Invalid relationship evidence or scope for item " + (i + 1) + ".");
+        throw new ReviewValidationError("Invalid relationship evidence or scope for item " + (i + 1) + ".");
       const states = [m.state, other.meaning!.state];
       if (states.includes("not_applicable"))
         return { ...l, applies: "excluded", scope: l.scope || "Outside the current request" };

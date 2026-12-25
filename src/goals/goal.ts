@@ -14,6 +14,7 @@ const fields = ["current", "verified", "decisions", "remaining", "next"] as cons
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
+  guardKey?:string;
   specification?: Specification;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;
@@ -24,6 +25,10 @@ export type Goal = {
   step: number;
   status: "continue" | "blocked" | "done" | "paused";
   note?: Note;
+  checkpointActivity?:number;
+  reconciled?:Note;
+  finalAnswer?: string;
+  receiptRetry?: boolean;
   pending?: string[];
   chat?: ChatLine[];
 };
@@ -49,10 +54,21 @@ export function saveGoal(id: string, goal: Goal) {
   renameSync(temp, path);
 }
 
-export function showGoal(goal: Goal) {
+export function goalTitle(goal: Goal) {
+  return goal.specification?.clarifications?.length && !goal.autonomous
+    ? "Updated requirements · /goal review" : goal.objective;
+}
+
+export function showGoal(goal: Goal, deferAnswer=false) {
   const report=goal.specification?checks(goal.specification):[];
   const status = { continue: "Step finished", blocked: "Needs attention", done: report.length?"Work finished":"Goal reached", paused: "Paused" };
-  terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
+  if (goal.finalAnswer && goal.status === "done") {
+    terminalOutput.log(status.done, "·", goal.step, "steps saved");
+    if (goal.specification?.verification) terminalOutput.log(counts(assessment(goal.specification)));
+    if (!deferAnswer) terminalOutput.log(goal.finalAnswer);
+    return;
+  }
+  terminalOutput.log(`Your goal: ${goalTitle(goal)}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
   if(goal.specification?.verification)terminalOutput.log(counts(assessment(goal.specification)));
   for(const line of report)terminalOutput.log(line);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
@@ -69,9 +85,10 @@ export function showGoal(goal: Goal) {
     if(partial)terminalOutput.log("Limited approval · Original steps "+partial.numbers.join(", ")+" only. "+(partial.original.steps.length-partial.numbers.length)+" on hold. Use /goal review for details.");
   }
   if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule));
-  if (!goal.note) return;
+  const note=goal.reconciled??goal.note;
+  if (!note) return;
   const labels = { current: "Progress", verified: "What worked", decisions: "What we learned", remaining: "Still left", next: "Next" };
-  for (const key of fields) if (goal.note[key]) terminalOutput.log(labels[key] + ":", goal.note[key]);
+  for (const key of fields) if (note[key]) terminalOutput.log(labels[key] + ":", note[key]);
 }
 
 export function referencePath(input: string) {
@@ -91,30 +108,36 @@ export const checkpointSchema = {
 
 export const defaultGoalSchema={
   ...checkpointSchema,
-  required:[...checkpointSchema.required,"revise"],
-  properties:{...checkpointSchema.properties,revise:{type:"boolean"}},
+  required:[...checkpointSchema.required,"revise","finalAnswer"],
+  properties:{...checkpointSchema.properties,revise:{type:"boolean"},finalAnswer:{type:"string"}},
 };
 
 // Include the full handoff on every turn, even if Codex compacted the previous one.
 export function handoff(goal: Goal, guidance = ""): UserInput[] {
   const spec = goal.specification;
+  // Keep the entire small input list visible across switches and compaction.
+  const list = spec?.brief && spec.files[0]?.copy
+    ? readFileSync(sourcePath(spec,spec.files[0]),"utf8").trim().split(/\s+/) : [];
   const roots = !goal.autonomous && spec?.graph
     ? spec.requirements?.filter(r => r.meaning?.scope?.feature).map(r => r.id) : undefined;
   const summary = roots?.length ? explain(collect(spec!,roots),false).join("\n") : "";
   const input: UserInput[] = [{
     type: "text",
-    text: `Goal: ${goal.objective}
+    text: `Goal: ${spec?.clarifications?.length && !goal.autonomous ? "Use the current reviewed requirements below. Later corrections supersede earlier values throughout the work and reply. Do not repeat replaced values." : goal.objective}
 
-The goal above is the original request. Honor later user corrections recorded in the note,
+Honor later user corrections recorded in the note,
 even when they replace parts of that request. The newest user guidance takes priority. Apply messages received during
 work before declaring completion. Carry any lasting changes forward in the decisions field.
-Work autonomously on one substantial milestone toward the goal. Check the actual state first.
+Work autonomously on one substantial milestone toward the goal. A completed milestone is not completion of the whole goal. For separate foreground launches issue one direct command per item, with no shell wrapper, loop or pipeline. Wait for each to finish. Check the actual state first.
 Use the referenced files as source material and read them as needed. Respect the user's scope.
 Reference paths: ${JSON.stringify(goal.references)}
+${list.length ? "Complete saved input list ("+list.length+" entries): "+JSON.stringify(list)+". Check the result against this entire list before declaring completion. A partial checkpoint does not shorten the requested scope." : ""}
 ${goal.autonomous ? "" : requirementList(goal)}${summary ? "\n"+summary : ""}
 ${goal.autonomous?"":changeGuide(goal)}
 ${spec&&!goal.autonomous?"Set revise=true only when a new message changes a requirement. Stop at a safe checkpoint before implementing the correction so Relay can update the saved rules. Otherwise return revise=false.":""}
-Latest checkpoint: ${JSON.stringify(goal.note ?? null)}
+${spec && !goal.autonomous ? "Corrections in order, newest wins: "+JSON.stringify(spec.clarifications ?? [])+"\nWhen done, put the complete user-facing reply in finalAnswer. Honor exact output formatting there, including required endings. Use only current values. Leave next empty when done and finalAnswer empty while working. Do not put the answer in next." : ""}
+${goal.reconciled ? "Historical note only. Preserve corrections and decisions, ignore prior progress and next actions: "+JSON.stringify(goal.note) : ""}
+Latest checkpoint: ${JSON.stringify(goal.reconciled ?? goal.note ?? null)}
 User guidance for this step: ${guidance || "none"}
 
 The user is a beginner. Write all progress messages and note fields in plain everyday language.
@@ -122,7 +145,7 @@ If a technical word is necessary, explain it immediately in simple words. Avoid 
 codes and unexplained abbreviations. Before starting work and when changing tasks, tell the user
 what you are doing in a short commentary message using these three plain lines:
 Now: what you are doing and why
-Finished: what is already checked, or "Nothing yet"
+Finished: cumulative verified progress across turns and backend changes. Keep earlier verified work while rechecking. Use "Nothing yet" only when nothing has been established.
 Left: concrete tasks still needed to meet the goal
 Keep each line under 100 characters and update it as work progresses.
 For an important discovery, fix or blocker, add a Report: line in everyday language explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets.
@@ -164,5 +187,7 @@ export function checkpoint(goal: Goal, response: string): Goal {
   if (!goal.autonomous && result.status === "continue" && JSON.stringify(note) === JSON.stringify(goal.note)) {
     throw new Error("No change since the previous checkpoint.");
   }
-  return { ...goal, step: goal.step + 1, status: result.status, note };
+  const finalAnswer = !goal.autonomous && !goal.pair && result.status==="done" && typeof result.finalAnswer==="string"
+    ? result.finalAnswer.trim() || undefined : undefined;
+  return { ...goal, step: goal.step + 1, status: result.status, note, finalAnswer };
 }

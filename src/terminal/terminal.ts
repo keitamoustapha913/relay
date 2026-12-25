@@ -18,13 +18,14 @@ const commands = [
   ["/resume", "Continue a saved session"],
   ["/agent", "Start a background task · shared files"],
   ["/agents", "See agents in this project"],
-  ["/recover", "Review interrupted work"],
+  ["/recover", "Continue interrupted work"],
   ["/rename", "Name this session"],
   ["/compact", "Make room by summarizing the chat"],
   ["/copy", "Copy replies, code or diagrams"],
   ["/export", "Save or copy the conversation"],
   ["/handoff", "Prepare a project summary"],
-  ["/model", "Choose model and reasoning effort", "Settings and usage"],
+  ["/backend", "Switch between Codex and Agents", "Settings and usage"],
+  ["/model", "Choose model and reasoning effort"],
   ["/permissions", "Change what Relay can access"],
   ["/reports", "Read saved progress reports"],
   ["/tokens", "See token use by model"],
@@ -187,7 +188,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
         " Access   Can edit this folder.", "",
         " " + accent("/goal   ") + "Start a goal and track it",
         " " + accent("/resume ") + "Continue a saved session",
-        " " + accent("/model  ") + "Choose model and effort");
+        " " + accent("/backend") + " Switch between Codex and Agents");
     }
     while (body.length < available) body.push("");
     let hint = kind === "commands" ? "/ Commands    Enter Send" : "Enter Send";
@@ -216,6 +217,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     stdout.write("\x1b[H" + rows.map(row => row + "\x1b[K").join("\r\n") + `\x1b[${height};${cursor}H`);
   }
 
+  let pausePrompt:(()=>void)|undefined;
   let goalKey: ((text: string, key: Key) => void) | undefined;
 
   let paste: string | undefined;
@@ -240,6 +242,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
   function onKey(text: string, key: Key) {
     if (share?.key(key)) return;
     if (detach && paste === undefined && key.ctrl && key.name === "d") return detach();
+    if (pausePrompt && key.ctrl && key.name==="c")return pausePrompt();
     if (goalKey) return goalKey(text, key);
     if (share && paste === undefined && key.ctrl && key.name === "y" && !rl.line) return share.open("quick");
     if (share && paste === undefined && key.ctrl && key.name === "k" && !rl.line) return share.open("/copy");
@@ -377,7 +380,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     }
   }
 
-  return { ask, close, draw, showActivity, clearHistory, restoreHistory, prompt, interactive, onGoalKey(handler?: typeof goalKey) { goalKey = handler; if (!handler) draw(); } };
+  return { ask, close, draw, showActivity, clearHistory, restoreHistory, prompt, interactive, onPromptPause(handler?:()=>void){pausePrompt=handler;}, onGoalKey(handler?: typeof goalKey) { goalKey = handler; if (!handler) draw(); } };
 }
 
 // Only offer a unique one-letter fix. Never change arguments or run it on Tab.

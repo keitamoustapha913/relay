@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { combinations, type Term } from "./rules.ts";
 import type { Specification } from "./specification.ts";
 
@@ -49,7 +50,7 @@ function numericExample(c: Scenario, t: Term) {
 
 export function auditScenarios(rows: Row[], cases: Scenario[]) {
   function fail(message: string): never {
-    throw new Error("Example review · " + message + " Use /goal resume to retry.");
+    throw new ReviewValidationError("Example review · " + message + "");
   }
   if (!Array.isArray(cases)) fail("Missing examples.");
   const seen = new Map<string, Scenario>();

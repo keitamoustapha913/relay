@@ -1,6 +1,6 @@
 # Relay
 
-Relay is a full-screen terminal assistant built with TypeScript and the OpenAI Codex SDK. Use it to discuss a project, edit code, run tests, or follow a longer task through a live checklist.
+Relay is a full-screen terminal assistant built with TypeScript, the OpenAI Codex SDK and the OpenAI Agents SDK. Use it to discuss a project, edit code, run tests, or follow a longer task through a live checklist.
 
 ## Install
 
@@ -19,7 +19,27 @@ cd ~/your-project
 relay
 ```
 
-Relay uses your local Codex sign-in. Model requests use your account's allowance or billing. Relay starts with permission to edit files in the current folder. Use `/permissions` to review access. Full access allows commands to run with your computer user's permissions.
+Relay starts with your local Codex ChatGPT sign-in. Model requests use your account's allowance or billing. Relay starts with permission to edit files in the current folder. Use `/permissions` to review access. Full access allows commands to run with your computer user's permissions.
+
+## Switch backends
+
+At an idle prompt, type `/backend` to choose an SDK. Use `/backend agents` for paid API execution or `/backend codex` for Codex with ChatGPT. New interactive sessions start on Codex. Reattaching keeps the running backend. Relay never switches automatically.
+
+Set `OPENAI_API_KEY` in your environment before launching Relay to enable Agents. Its default model is `gpt-5.4-mini`. Set `RELAY_AGENTS_MODEL` to choose another supported API model. The next Agents prompt sends the visible chat history to the API. Returning to Codex includes the intervening exchanges in your next ordinary prompt. Large histories can exceed model limits. Both backends work in the same project folder.
+
+Use `/model` for the active backend. Relay remembers each model and reasoning choice separately for the folder and named agent. Agents lists recognized text models available to your API key. Model capabilities and account restrictions can vary. `/tokens` reports usage for the selected backend. Codex credits may apply under your ChatGPT account settings.
+
+Both backends support the same slash commands. `/rename` updates the Relay session. `/compact` on Agents summarizes the conversation with the selected API model while keeping the original messages for export. During Agents goals, new instructions enter at the next checkpoint. `/recover` continues the saved task on the selected backend. During a switch, paired workflows retain the assignment and use the destination backend’s selected model for both roles. Returning restores the original role choices.
+
+### Conversation context
+
+Relay keeps the full transcript locally for resume and export. When rebuilding chat history for Agents or handing work to Codex, it sends at most 48 KiB of serialized history before SDK formatting. Longer chats use a saved summary when available, the opening requests, recent exchanges and selected earlier user messages. Very long messages may be excerpted. Selecting excerpts runs locally. Use `/tokens` to see the saved message count and replay size.
+
+Agents automatically requests a summary after 48 KiB of new serialized messages or a combination of messages and completed Agents goal command output. Relay checks after a prompt, at goal checkpoints and on resume. This uses the selected API model and incurs API usage. It keeps selected original user directions and corrections separately, with bounded excerpts of long requests. During goals it includes checkpoint and action evidence, including recent numeric IDs from small local receipt ledgers named in the goal and observed changing. Relay asks for tracked identifiers explicitly. If a summary omits one, Relay keeps the narrative and supplies the identifier from saved directions. Empty, oversized or one-word replies trigger fallback to saved context. The local session keeps the last 50 compaction outcomes, missing identifier counts and fallback reasons. Relay tracks actions and file changes since the last goal report. If that report is stale, pause and resume show observed receipts or flag work for verification. Goal summaries cover decisions and constraints while Relay supplies execution evidence separately. During goal compaction Relay rebuilds the narrative from the original conversation, excluding the active run’s checkpoint reports, fulfilled single-token “reply only” acknowledgements and previous generated summaries. The full transcript remains available locally. Compaction diagnostics count exclusions. The action journal records the source of displayed progress and when Relay ignores placeholder updates, without copying commentary text into those entries. Always verify important work against the workspace.
+
+Codex keeps its native thread and automatic compaction. Relay sends only missing Agents exchanges to an existing Codex thread. Isolated builders continue to receive their assignments separately. The replay budget excludes the current request, approved plans, tool output and native context, so it cannot guarantee a particular token cost or prevent every context overflow. Earlier details can fall outside the replay. Use `/compact` to request an earlier summary.
+
+Both use the local Codex runtime to enforce shell access. `/permissions` offers read-only, workspace, workspace plus a folder, and full access. Agents runs shell commands through the local command service without starting a Codex model turn. It discovers enabled skills and MCP tools from the same installation. Read-only MCP discovery filters for tools marked read-only by the server. External services have their own permissions. Full access allows network access and commands as your user. Use it only with trusted projects.
 
 ## Sessions and updates
 
@@ -34,7 +54,7 @@ Relay uses your local Codex sign-in. Model requests use your account's allowance
 | `relay update` | Install the latest main branch after checking the new release |
 | `relay uninstall` | Remove the installed application and keep session data, Node.js and NVM |
 
-Interactive startup remembers each folder separately. On first use, Relay looks for the most recent session with Relay records in that folder. It checks the current Codex account's session list before restoring history. Read-only access is retained. Full Access and additional folder permissions must be selected again. Piped input starts fresh.
+Interactive startup remembers each folder separately. On first use, Relay looks for the most recent session with Relay records in that folder. Codex threads are checked against the current account. Agents-first chats are local to the folder and named agent. Read-only access is retained. Full Access and additional folder permissions must be selected again. Piped input starts fresh.
 
 ## Run several agents at once
 
@@ -46,7 +66,7 @@ relay start tests "Add tests for the parser in tests/parser.test.ts"
 relay agents
 ```
 
-**Agents share your project files.** Give them different files to edit, or use separate project folders for overlapping work. Each agent uses your Codex allowance, keeps its own conversation and recovery record, and can run one task at a time.
+**Agents share your project files.** Give them different files to edit, or use separate project folders for overlapping work. Each agent keeps its own conversation and recovery record and can run one task at a time. The `/agent` command inherits the current backend. Shell launches via `relay start` use Codex.
 
 | Command | What it does |
 | --- | --- |
@@ -55,7 +75,7 @@ relay agents
 | `relay attach docs` | Follow the docs agent in this terminal. Press Ctrl+D to leave it running |
 | `relay status tests` | Check only the tests agent |
 | `relay stop tests` | Stop only the tests agent |
-| `relay recover tests` | Review its interrupted work before continuing |
+| `relay recover tests` | Continue its interrupted work |
 
 Inside Relay, type `/agent` for guided setup or `/agent docs Write a setup guide` to start immediately. Use `/agents` for a status snapshot. Omitting the name from status, attach, stop and recover selects the original `default` agent. Names use up to 32 lowercase letters, digits, hyphens or underscores and start with a letter or digit.
 
@@ -70,15 +90,51 @@ Start a prompt, goal, `/pair` or `/lean` in an interactive terminal. Once work s
 | `relay status` | Check whether work is running, waiting, interrupted or finished |
 | `relay attach` | Return to the live screen, taking over from another terminal if connected |
 | `relay stop` | Request a stop and save progress. Changes already made remain in place |
-| `relay recover` | Review interrupted work and choose whether to continue |
+| `relay recover` | Continue the latest interrupted task |
 
 A detached worker exits when work finishes. Open `relay` to read the saved conversation. Close open sessions before updating or uninstalling.
 
+### Pause and resume work
+
+Press Ctrl+C during a prompt, `/pair`, `/lean` or `/goal` and wait for Relay to report the pause. Optionally select `/backend agents` or `/backend codex`, then type `continue` in the same paused conversation. Use `/recover` for the latest unfinished task or `/goal resume` for a saved goal in the current conversation. Recovery starts immediately on the selected backend and uses its allowance or billing. Existing access policies and plan reviews still apply.
+
+No configuration is required. Agents shell and foreground commands can run until they finish or you interrupt them. Individual programs and external services can still have their own time limits. Recovery information travels with the work. Test, build and inspection commands may run repeatedly. The journal provides context and does not decide which commands may run. Use `/goal status` for goal requirements and progress.
+
+A completed command records an observation. It does not mark a requirement as verified. Relay includes recent activity, changed paths and uncertain actions in the next execution context and asks the selected backend to inspect existing work before retrying. An interrupted tool may already have caused a side effect. Check external services before repeating irreversible work.
+
+During prompt and workflow execution Relay writes a local action log and progress snapshot under `$CODEX_HOME/terminal-goals/progress`, keyed by run. They contain action categories, exit codes, timestamps, short progress notes and relative filenames. Relay records the backend and observation times. Agents can launch foreground processes directly using an argument array in the existing sandbox. Relay records the requested mode for these launches. It also recognizes simple foreground Python, Node and shell script commands and retains a sanitized interpreter and script name when available. This describes the requested launch, without proving completion or side effects. Other command forms have no inferred mode. Relay omits raw command lines, argument values and tool output from action records. File tracking compares metadata in the project folder, skips links, common sensitive paths and generated directories, and limits scans to 6,000 entries. Other processes can change these files too. The snapshot keeps the latest 100 paths and 10 action outcomes. Large or unreadable trees may have partial coverage.
+
+### Execution Guard for local batches
+
+For a standard `/goal`, start a fresh Relay session with `RELAY_GUARD=/absolute/path/profile.json npm start`. Keep the trusted profile outside the project. Use the same profile when reopening the session. A guarded goal refuses to resume without its matching profile. The default without a profile is ordinary execution.
+
+Example profile for a trusted foreground script that accepts integer IDs and appends JSON lines to a local ledger. Set the canonical project root and the actual SHA-256 digest of the script before starting.
+
+```json
+{
+  "root": "/absolute/project",
+  "interpreter": "python3",
+  "script": "batch.py",
+  "sha256": "<64 lowercase hex characters>",
+  "ledger": "events.jsonl",
+  "event": "committed",
+  "field": "id",
+  "ids": [1, 2, 3, 4],
+  "output": "summary.txt"
+}
+```
+
+Codex and Agents call the same `relay_batch` operation. The ordinary goal shell is read-only. The registered script runs with workspace write access, so trust the script and its dependencies. Use `python3` or `node`, with plain filenames in the project root. The optional action `relay_output` can create the configured output file once. Start with a new thread because Codex registers these tools at thread creation.
+
+Use this adapter only when the ledger authoritatively records the effect. Each row needs a string `event` and an integer ID in the configured field. A matching success event confirms the ID, even after interruption. Other records for an ID without success leave it unknown. Only IDs with no evidence of an attempt are eligible. One duplicate, unknown or disallowed ID rejects the entire request. Reconcile uncertain effects against the authoritative system before retrying. Never delete records to force a retry.
+
+The local guard stores numeric IDs, decisions, backend, run and outcomes under `$CODEX_HOME/terminal-goals/operations`. The workspace, ledger, event and ID field define the identity scope across restarts and goals. Use non-sensitive, stable IDs. A lock serializes submissions. After a crash, inspect the ledger and verify that no writer survives before manually removing an abandoned empty `busy` directory. These protections apply to registered operations. Other processes, ordinary chats, unregistered tools and external services need their own controls. Shared services should enforce idempotency at the destination.
+
 ### After a crash or restart
 
-A reboot stops the worker. Logging out may also stop it. Relay saves the latest task for each agent in each folder under `$CODEX_HOME/terminal-goals/recovery` (normally `~/.codex/terminal-goals/recovery`). This includes request text and, for goals, the last saved steps and messages. Avoid putting secrets in prompts. Starting another task replaces this checkpoint.
+A reboot stops the worker. Logging out may also stop it. Relay saves unfinished tasks for each agent in each folder under `$CODEX_HOME/terminal-goals/recovery` (normally `~/.codex/terminal-goals/recovery`). This includes request text and, for goals, the last saved steps and messages. Avoid putting secrets in prompts. A side question leaves earlier paused work available. With several unfinished tasks, `/recover` resumes the most recent one and `continue` targets a paused task in the current conversation. Finishing that task makes the previous unfinished task available again. When a local Agents conversation acquires a Codex thread, its checkpoints follow it.
 
-Use `relay recover` or type `/recover` inside Relay. Review the request and select **Resume** to continue. Cancel is selected by default. Relay asks the model to inspect existing work before continuing. Check any external actions yourself if repeating them could have consequences. Work since the last save may be incomplete. For an older unfinished goal, reopen its session and use `/goal resume`.
+Use `relay recover` or type `/recover` inside Relay. Use `relay status` first if you want to inspect the saved task without starting it. Relay asks the model to inspect existing work before continuing. Check any external actions yourself if repeating them could have consequences. Work since the last save may be incomplete. For an older unfinished goal, reopen its session and use `/goal resume`.
 
 The launcher lives in `~/.local/bin/relay`, and application files live under `~/.local/share/relay`. Updates and uninstall leave Codex data alone.
 
@@ -107,6 +163,7 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | `/goal adaptive` | Review a plan that chooses how many builders to use |
 | `/goal` | Start or resume a longer task with progress updates |
 | `/pair`, `/lean` | Choose a planner and builder for a task |
+| `/backend` | Choose Codex or Agents |
 | `/model` | Choose a model and reasoning effort |
 | `/visual` | Ask for a diagram |
 | `/new`, `/resume`, `/rename` | Manage conversations |
@@ -125,7 +182,7 @@ New goals keep the original request and make private local copies of supported a
 
 - **P** refers to your prompt. **F1**, **F2** and so on refer to files in the original order. **V1** is your first planning revision.
 - Relay matches quotes against the saved prompt, revisions and text files. It pauses if the reviewed list contains unmatched text or broken links between items. Image observations and wording from PDF and Office files are labelled separately. A matching quote does not prove that the interpretation is correct or that all requirements were found.
-- Most goals use two read-only turns with the selected model or planner. One extracts a draft and one checks it against the original and prepares any approval plan. Minimal Adaptive edits keep their local check. Saved reviews are reused on resume.
+- Short default goals with no attachments or one small numeric text list can use a single read-only review. Explicit “Correction:” messages update these requirements before work resumes. Complex requests and failed citation checks fall back to the full review. Other goals generally use two read-only turns with the selected model or planner. One extracts a draft and one checks it against the original and prepares any approval plan. Minimal Adaptive edits keep their local check. Saved reviews are reused on resume.
 - For more complex goals, Relay adds one independent reading before the final review. It uses the same model in a fresh read-only session with the original request, revisions and saved references. It gets no first draft or conversation history. It looks especially for exceptions, prohibitions, constraints and observable outcomes. The final review sees both drafts. Only the reviewed list goes into the plan.
 - The extra reading runs for six or more draft items, a request including revisions of at least 1,500 characters, two or more saved files, or an indexed source with a section reference, a table, at least three headings or at least 30 lines. These are practical triggers and can miss short but complex instructions.
 - `/goal review` shows why the extra reading ran, both draft counts, elapsed time and token use. The session total includes the extra reading. The same model can repeat mistakes, and matching counts do not guarantee matching interpretations.

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assignments, ready, safeFile, validate, type Schedule } from "../src/adaptive/schedule.ts";
@@ -147,7 +147,6 @@ test("preflight and publish stop when project paths are unsafe", async (t) => {
 test("parallel handoff saves both results and resumes at integration", async (t) => {
   const { execute } = await import("../src/adaptive/run.ts");
   const { documentText } = await import("../src/goals/autonomous.ts");
-  const { mkdirSync } = await import("node:fs");
   const home = mkdtempSync(join(tmpdir(), "adaptive-"));
   const cwd = process.cwd();
   t.after(() => {
@@ -175,7 +174,7 @@ test("parallel handoff saves both results and resumes at integration", async (t)
       if(id===3) {
         const assigned=params.input[0].text.match(/Work ONLY on steps ([0-9, ]+)/)[1].split(",").map(Number);
         const step=assigned[0];
-        if(step===3 && !params.input[0].text.includes("Step 2 already checked: check passed")) process.exit(1);
+        if(step===3 && !params.input[0].text.includes('Step 2 already checked: Relay published ["two.ts"] for steps 2. check passed')) process.exit(1);
         if(step===3 && (!existsSync(join(dir,"one.ts")) || !existsSync(join(dir,"two.ts")))) process.exit(1);
         if(step!==3) writeFileSync(join(dir,step===1?"one.ts":"two.ts"),String(step));
         const event=(method,values)=>send({method,params:{threadId:params.threadId,...values}});
@@ -234,14 +233,70 @@ test("parallel handoff saves both results and resumes at integration", async (t)
       if (goal.step === 2) stop.abort();
     },
   };
+  // Interrupt both workers twice, including after a serialized session handoff.
+  const interrupted = structuredClone(goal);
+  for (const backend of ["agents", "codex"]) {
+    const controller = new AbortController();
+    const seen: string[] = [];
+    await execute(structuredClone(interrupted), {
+      ...context,
+      signal: controller.signal,
+      async turn(...args) {
+        const file = seen.length ? "two.ts" : "one.ts";
+        const path = join(args[11]!, file);
+        seen.push(existsSync(path) ? readFileSync(path, "utf8") : "");
+        writeFileSync(path, backend + file);
+        if (seen.length === 2) controller.abort();
+        throw new Error("paused");
+      },
+    });
+    assert.deepEqual(seen, backend === "agents" ? ["", ""] : ["agentsone.ts", "agentstwo.ts"]);
+    assert.ok(!existsSync("one.ts") && !existsSync("two.ts"));
+  }
   await execute(goal, context);
+  for (const i of [0, 1]) assert.equal(existsSync(goal.autonomous!.approved + ".worker-" + i), false);
   assert.equal(goal.step, 2);
   assert.equal(goal.adaptive!.calls, 2);
   assert.equal(goal.adaptive!.builderTokens, 200);
   const resumed = structuredClone(goal);
   await execute(resumed, { ...context, signal: new AbortController().signal, save() {} });
   assert.equal(resumed.status, "done");
+  const [batch] = resumed.adaptive!.parallelBatches!;
+  assert.notEqual(batch[0].copy, batch[1].copy);
+  assert.deepEqual(batch.map(b => b.published), [["one.ts"], ["two.ts"]]);
+  assert.ok(batch.every(b => b.started <= b.finished));
   assert.equal(resumed.adaptive!.calls, 3);
   assert.equal(resumed.adaptive!.builderTokens, 300);
   assert.equal(resumed.step, 4);
+});
+
+test("paused edits stay private and require the same project, assignment and allowed files", t => {
+  const root = mkdtempSync(join(tmpdir(), "paused-project-"));
+  const path = root + ".draft";
+  t.after(() => {
+    rmSync(path, { force: true });
+    rmSync(root, { recursive: true, force: true });
+  });
+  const first = projectCopy(root);
+  t.after(first.close);
+  writeFileSync(join(first.cwd, "one.ts"), "unfinished");
+  mkdirSync(join(first.cwd, ".codex"));
+  first.draft(path, "step 1", ["one.ts"]).save();
+  writeFileSync(join(first.cwd, ".codex", "unexpected"), "data");
+  assert.throws(() => first.changes(["one.ts"]), /Unexpected output/);
+  assert.equal(existsSync(join(root, "one.ts")), false);
+  const resumed = projectCopy(root);
+  t.after(resumed.close);
+  assert.equal(resumed.draft(path, "step 2", ["one.ts"]).restore(), false);
+  assert.throws(() => resumed.draft(path, "step 1", ["two.ts"]).restore(), /Unapproved/);
+  const draft = resumed.draft(path, "step 1", ["one.ts"]);
+  assert.ok(draft.restore());
+  assert.equal(readFileSync(join(resumed.cwd, "one.ts"), "utf8"), "unfinished");
+  writeFileSync(join(root, "one.ts"), "newer");
+  const changed = projectCopy(root);
+  t.after(changed.close);
+  assert.equal(changed.draft(path, "step 1", ["one.ts"]).restore(), false);
+  assert.equal(readFileSync(join(changed.cwd, "one.ts"), "utf8"), "newer");
+  draft.clear();
+  assert.equal(existsSync(path), false);
 });

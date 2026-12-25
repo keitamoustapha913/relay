@@ -105,3 +105,15 @@ test("section references skip headings, code, images and web URLs", () => {
     ],
   );
 });
+
+test("planning offers source-qualified passage IDs without truncating large outlines", async () => {
+  const { passageIds } = await import("../src/goals/passages.ts");
+  const { planReviewFields } = await import("../src/goals/meaning.ts");
+  const doc = structure("One paragraph.");
+  const ids = passageIds({ P: doc, F1: doc });
+  assert.deepEqual(ids, ["P:P001", "F1:P001"]);
+  const fields = JSON.parse(JSON.stringify(planReviewFields(ids)));
+  assert.deepEqual(fields.review.properties.passages.items.properties.ids.items.enum, ids);
+  const large = Object.fromEntries(Array.from({ length: 181 }, (_, i) => ["F" + i, doc]));
+  assert.deepEqual(passageIds(large), []);
+});

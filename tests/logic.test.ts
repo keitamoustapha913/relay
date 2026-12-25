@@ -266,3 +266,12 @@ test("a false input to a successful prohibition is not labeled as a failed check
   assert.match(report, /Confirmed · Not\s+False · edited/);
   assert.doesNotMatch(report, /Failed · edited/);
 });
+
+test("an observed event can be a boolean fact and participate in ordering", () => {
+  const expr: Parameters<typeof evaluate>[0] = ["all_of", ["fact", "read"], ["before", "read", "restart"]];
+  const check = (facts: object) => evaluate(expr, facts).value;
+  assert.equal(check({ read: true, restart: 2, timestamps: { read: 1 } }), true);
+  assert.equal(check({ read: true, restart: 2, timestamps: { read: 3 } }), false);
+  assert.equal(check({ read: false, restart: 2, timestamps: { read: 1 } }), false);
+  assert.equal(check({ read: true, restart: 2 }), evaluate(["fact", "missing"], {}).value);
+});

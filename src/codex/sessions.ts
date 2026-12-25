@@ -4,21 +4,24 @@ import { createInterface } from "node:readline";
 import type { ThreadOptions } from "@openai/codex-sdk";
 
 // Share the SDK's bundled Codex app server for history and compaction.
-export async function* connection(cli: string, goal = false) {
-  const server = spawn(process.execPath, [cli, "app-server"], { stdio: ["pipe", "pipe", "ignore"] });
+export async function* connection(cli: string, mode:"rpc"|"goal"|"command"="rpc", dynamic=false, cwd?: string) {
+  const server = spawn(process.execPath, [cli, "app-server", "-c", 'forced_login_method="chatgpt"'], { cwd, stdio: ["pipe", "pipe", "ignore"] });
   const exited = new Promise<void>(resolve => server.once("close", () => resolve()));
   const lines = createInterface({ input: server.stdout });
-  const timeout = goal ? undefined : setTimeout(() => server.kill(), 180_000);
-  const send = (method: string, id?: number, params?: object) =>
-    server.stdin.write(JSON.stringify({ method, id, params }) + "\n");
+  const timeout = mode==="goal" ? undefined : setTimeout(() => server.kill(), 180_000);
+  const send = (method: string, id?: number, params?: object) => {
+    // Keep the startup watchdog, but let foreground work run until cancelled.
+    if(mode==="command" && method==="command/exec")clearTimeout(timeout);
+    return server.stdin.write(JSON.stringify({ method, id, params }) + "\n");
+  };
 
   try {
-    send("initialize", 1, { clientInfo: { name: "terminal_harness", version: "1.0" } });
+    send("initialize", 1, { ...(dynamic?{capabilities:{experimentalApi:true}}:{}), clientInfo: { name: "terminal_harness", version: "1.0" } });
     for await (const line of lines) {
       const message = JSON.parse(line);
-      if (message.error && !(goal && message.id >= 10)) throw new Error(message.error.message);
-      if (message.id === 1) send("initialized");
-      yield { ...message, send };
+      if (message.error && !(mode==="goal" && message.id >= 10)) throw new Error(message.error.message);
+      if (!message.method && message.id === 1) send("initialized");
+      yield { ...message, send, reply:(result:object)=>server.stdin.write(JSON.stringify({id:message.id,result})+"\n") };
     }
     throw new Error("Codex stopped before completing the request.");
   } finally {
@@ -119,4 +122,20 @@ export async function compact(cli: string, threadId: string, options: ThreadOpti
       }
     }
   }
+}
+
+// Import only missing Relay history into the parent thread without a model turn.
+export async function seedThread(cli:string,options:ThreadOptions,history:{who:string;text:string}[],dynamicTools?:object[],existing?:string|null){
+  let threadId="";
+  for await(const {id,result,send} of connection(cli,"rpc",!!dynamicTools)){
+    if(id===1)send(existing?"thread/resume":"thread/start",2,{...(existing?{threadId:existing,excludeTurns:true}:{dynamicTools,threadSource:"terminal_harness"}),cwd:process.cwd(),
+      sandbox:options.sandboxMode,approvalPolicy:"never",model:options.model});
+    if(id===2){
+      threadId=result.thread.id;
+      send("thread/inject_items",3,{threadId,items:history.map(m=>({type:"message",
+        role:m.who==="You"?"user":"assistant",content:[{type:m.who==="You"?"input_text":"output_text",text:m.text}]}))});
+    }
+    if(id===3)return threadId;
+  }
+  throw Error("Could not initialize the Codex thread.");
 }

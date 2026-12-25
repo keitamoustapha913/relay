@@ -6,8 +6,9 @@ import type { ModelReasoningEffort, UserInput } from "@openai/codex-sdk";
 import { workSchema, stepDocument, instructions } from "../goals/autonomous.ts";
 import { checkpointSchema, handoff, referenceInputs, type Goal } from "../goals/goal.ts";
 
-export type Choice = { model: string; modelReasoningEffort: ModelReasoningEffort };
+export type Choice = { model: string; modelReasoningEffort?: ModelReasoningEffort };
 export type Pair = {
+  backend?:import("../execution/backend.ts").Backend;
   board?: Board;
   direction?: Direction;
   optimized?: boolean;
@@ -71,7 +72,7 @@ export function syncAccess(pair: Pair, access: string) {
 }
 
 export function describe(choice: Choice) {
-  return choice.model + " · " + choice.modelReasoningEffort;
+  return choice.model + " · " + (choice.modelReasoningEffort ?? "default");
 }
 
 export function pairedInput(goal: Goal, guidance: string, access: string): UserInput[] {

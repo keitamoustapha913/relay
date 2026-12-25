@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { verificationLines,type Verification } from "./verification.ts";
 import { changeLines, type ChangeRecord } from "./changes.ts";
 import { runtimeLines } from "./execution.ts";
@@ -53,6 +54,7 @@ export type Specification = {
   requirements?: Requirement[];
   unmatched?: number;
   review?: Review;
+  brief?: boolean;
   clarifications?: string[];
 };
 
@@ -322,7 +324,7 @@ export function locateItems(goal: Goal, data: unknown, draft = false) {
       continue;
     }
     if (line && !citation)
-      throw new Error("The quotation does not match " + row.source + ". Use /goal resume to retry.");
+      throw new ReviewValidationError("The quotation does not match " + row.source + ".");
     const match = visual && !quote ? "visual" : citation ? "exact" : "unchecked";
     // Planning instructions share the same turn. Do not pass an unsupported prompt
     // or text-file claim on to execution as something the user requested.

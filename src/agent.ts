@@ -1,18 +1,24 @@
+import { briefReview } from "./goals/brief-review.ts";
+import { clearWorkerDrafts } from "./adaptive/files.ts";
 import {ensureChecks,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
 import { resumeReview } from "./goals/partial.ts";
+import {checkReceipts} from "./goals/receipt-check.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
 import {finalReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
-import {draftSchema, reviewSchema} from "./goals/meaning.ts";
+import {numbered, candidates} from "./goals/reconciliation.ts";
+import {draftSchema, reviewSchema, retryReview} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
-import { describeWork, type Work } from "./runtime/checkpoint.ts";
+import {codexGuardTools,protection} from "./runtime/guard.ts";
+import { journal,readProgress,describeProgress } from "./runtime/journal.ts";
+import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
 import { parseVisual, visualGuide } from "./terminal/visual.ts";
@@ -26,18 +32,24 @@ import { fileURLToPath } from "node:url";
 import { globSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { workspace } from "./codex/workspace.ts";
-import { compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
+import { workspace, localChats } from "./codex/workspace.ts";
+import { seedThread, compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
 import { defaultGoalSchema, checkpointSchema, clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
 import { approve, approvedDocument, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
-import { goalTurn, type Messages } from "./goals/goal-turn.ts";
+import { goalTurn as nativeTurn, type Messages } from "./goals/goal-turn.ts";
 import { liveProgress, addChat } from "./terminal/progress.ts";
 import { linkBuilder, sessionUsage, printUsage, splitLabel, type Usage } from "./codex/usage.ts";
 import { accent } from "./terminal/ui.ts";
 import { createTerminal, menu } from "./terminal/terminal.ts";
-import { Codex, type Thread, type Input, type ThreadOptions, type ModelReasoningEffort } from "@openai/codex-sdk";
+import {preferences,apiModels} from "./execution/models.ts";
+import {goalContext, reconcileProgress, type ProgressContext} from "./execution/essentials.ts";
+import {sessionData} from "./execution/session.ts";
+import {workflows,type SessionThread} from "./execution/workflows.ts";
+import { openThread as nativeThread, codexAdapter } from "./execution/codex.ts";
+import { labels, selectBackend, type Backend, type Adapter } from "./execution/backend.ts";
+import type { ThreadOptions, ModelReasoningEffort } from "@openai/codex-sdk";
 
 type Model = {
   slug: string;
@@ -104,15 +116,6 @@ function displayDefaults() {
   return { model: model ?? "default model", effort: effort ?? "default effort" };
 }
 
-function openThread(options: ThreadOptions, id?: string | null, folder?: string) {
-  // Explicitly clear old writable roots when resuming without an extra folder.
-  const codex = new Codex({
-    config: { sandbox_workspace_write: { writable_roots: folder ? [folder] : [] } },
-  });
-
-  return id ? codex.resumeThread(id, options) : codex.startThread(options);
-}
-
 const AUTO_COMPACT_REMAINING = 30;
 
 function sessionTitle(session: Session) {
@@ -121,6 +124,15 @@ function sessionTitle(session: Session) {
 }
 
 async function main(args:string[], runtime?: Runtime) {
+  // Keep the API credential out of Codex and its subprocesses.
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.CODEX_API_KEY;
+  const local = localChats(home);
+  async function availableSessions(current:string|null) {
+    const chats=local.list().filter(s=>s.id!==current);
+    return [...chats,...await listSessions(cli,current)].map(s=>({...s,name:sessionData(home,s.id).read().name??s.name}));
+  }
   const command = !runtime?.background && args.length === 1 ? args[0] : "";
   if (command === "--version" || command === "-v") {
     const pkg = JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
@@ -134,7 +146,7 @@ relay start NAME "task"  Run a prompt in the background (agents share files)
 relay attach [NAME]    Reconnect here, switching terminals if needed
 relay status [NAME]    Check running or saved work
 relay stop [NAME]      Interrupt the current task and keep its checkpoint
-relay recover [NAME]   Review interrupted work before continuing
+relay recover [NAME]   Continue interrupted work
 relay new              Start a fresh conversation
 relay resume           Choose a saved session
 relay sessions         List sessions in this folder
@@ -146,23 +158,94 @@ relay uninstall        Remove Relay and keep saved sessions
 relay --version        Show the installed version`);
   }
   if (command === "sessions") {
-    const sessions = await listSessions(cli,null);
+    const sessions = await availableSessions(null);
     if (!sessions.length) console.log("No saved sessions in this folder.");
     for (const saved of sessions) console.log(new Date(saved.updatedAt*1000).toLocaleString(),sessionTitle(saved));
     return;
   }
+  const workStore=runtime??checkpoints(home);
   const project = workspace(home,process.cwd(),runtime?.name);
   const options: ThreadOptions = { sandboxMode: runtime?.readOnly ? "read-only" : "workspace-write", approvalPolicy: "never", skipGitRepoCheck: true };
   let folder: string | undefined;
+  const prefs=preferences(home,runtime?.name);
+  let backend:Backend=runtime?.background && process.env.RELAY_WORKER_BACKEND==="agents" ? selectBackend("agents",apiKey) : "codex";
+  const apiDefault=process.env.RELAY_AGENTS_MODEL||"gpt-5.4-mini";
+  function settings(b:Backend){
+    return prefs.get(b)??(b==="agents"?{model:apiDefault,modelReasoningEffort:undefined}:{model:undefined,modelReasoningEffort:undefined});
+  }
+  Object.assign(options,settings(backend));
+  if(backend==="agents" && runtime?.background){
+    options.model=process.env.RELAY_WORKER_MODEL||options.model;
+    options.modelReasoningEffort=(process.env.RELAY_WORKER_EFFORT as ModelReasoningEffort)||options.modelReasoningEffort;
+  }
+  const modelsForBackend=async()=>backend==="agents"?apiModels(apiKey!):listModels();
+  function apiAdapter():Adapter {
+    return {async *run(request,signal) {
+      const {agentsAdapter}=await import("./execution/agents.ts");
+      const events=agentsAdapter(apiKey!).run({...request,history:request.schema||request.compact?request.history:data().history(request.history),model:request.model??options.model,
+        effort:request.model?request.effort:options.modelReasoningEffort},signal);
+      for await(const event of events){
+        if(event.type==="turn.completed" && chatId()){
+          const model=request.model??options.model??apiDefault;
+          const models=data().read().models??{};
+          models[model]=(models[model]??0)+event.usage.input_tokens+event.usage.output_tokens;
+          data().save({models});
+        }
+        yield event;
+      }
+    }};
+  }
+  const api=workflows(apiAdapter(),()=>data().history(conversation.messages),countApi);
+  const executeTurn:typeof nativeTurn=(...args)=>(backend==="agents"?api.execute:nativeTurn)(...args);
+  function openThread(opts:ThreadOptions,id?:string|null,root?:string):SessionThread {
+    return backend==="agents"?api.planner(opts,id,root):nativeThread(opts,id,root);
+  }
   let thread = openThread(options);
+  let localId:string|undefined;
+  const chatId=()=>localId ?? thread.id;
+  const data=()=>sessionData(home,chatId());
+  let apiTokens=0;
+  function countApi(n:number) {
+    apiTokens+=n;
+    if(chatId())data().save({tokens:apiTokens});
+  }
+  function ensureLocal(preview:string) {
+    if(backend==="agents" && !chatId()){
+      localId=local.create(preview);
+      thread=openThread(options,localId,folder);
+      remember();
+      conversation.flush();
+    }
+  }
+  function promote(){
+    if(!localId||!thread.id||backend!=="codex")return;
+    const old=localId;
+    const meta=data().read();
+    const saved=loadGoal(old);
+    localId=undefined;
+    conversation.copyToThread();
+    if(saved)saveGoal(thread.id,saved);
+    data().save(meta);
+    remember();
+    workStore.moveThread(old,thread.id);
+    if(!conversation.warning)local.retire(old,thread.id);
+  }
+  async function prepareNativeHistory() {
+    const history=localId ? data().history(conversation.messages) : data().pending(conversation.messages);
+    if (!localId && !history.length) return;
+    const id=await seedThread(cli,options,history,process.env.RELAY_GUARD?codexGuardTools:undefined,localId ? null : thread.id);
+    thread=openThread(options,id,folder);
+    promote();
+    data().markSynced(conversation.messages);
+  }
   let mode = runtime?.readOnly ? "read-only" : "workspace";
   function track(goal: Goal, phase: Work["phase"], stop?: () => void) {
-    runtime?.save({kind: goal.pair && !goal.autonomous ? "pair" : "goal", phase,
+    workStore.save({kind: goal.pair && !goal.autonomous ? "pair" : "goal", phase,
       thread:thread.id,request:goal.objective,readOnly:mode === "read-only",goal},stop);
   }
   function remember(fresh = false) {
-    if (!thread.id && !fresh) return;
-    try { project.save(thread.id,options); }
+    if (!chatId() && !fresh) return;
+    try { project.save(chatId(),backend==="agents"?{...settings("codex"),sandboxMode:options.sandboxMode}:options); }
     catch { terminalOutput.error("Could not remember this folder’s session. Use /resume next time."); }
   }
   let context: ReturnType<typeof readContext>;
@@ -170,10 +253,12 @@ relay --version        Show the installed version`);
   const readUsage = sessionUsage(home);
   let usage: Usage | undefined;
   async function refreshUsage() {
+    if(backend==="agents"){usage=undefined;context=undefined;return;}
     usage = await readUsage(thread.id);
     context = readContext(thread.id);
   }
   function sessionTotal() {
+    if(backend==="agents")return apiTokens;
     if (!usage) return context?.total;
     const { Planner, Builder, Other } = usage.roles;
     return Planner + Builder + Other;
@@ -183,9 +268,10 @@ relay --version        Show the installed version`);
   let sessionName: string | undefined;
   let pendingName: string | undefined;
   async function saveName() {
-    if (!pendingName || !thread.id) return;
+    if (!pendingName || !chatId()) return;
     try {
-      await renameSession(cli, thread.id, pendingName);
+      if(!localId && backend==="codex")await renameSession(cli,thread.id!,pendingName);
+      data().save({name:pendingName});
       sessionName = pendingName;
       terminalOutput.log("Session renamed to", pendingName);
       pendingName = undefined;
@@ -199,8 +285,23 @@ relay --version        Show the installed version`);
     return context && 100 * (context.limit - context.used) <= AUTO_COMPACT_REMAINING * context.limit;
   }
 
+  async function compactAgentsIfNeeded(signal:AbortSignal, progress?:ProgressContext) {
+    if (backend!=="agents" || signal.aborted) return;
+    try {
+      const session=data();
+      const tokens=await session.autoCompact(apiAdapter(),conversation.messages,signal,progress);
+      if (tokens===undefined) return;
+      countApi(tokens);
+      terminalOutput.log(session.read().summary?.fallback
+        ? "Agents history compacted automatically using saved context."
+        : "Agents history compacted automatically.");
+    } catch {
+      if (!signal.aborted) terminalOutput.error("Automatic summary unavailable. Continuing with bounded history.");
+    }
+  }
+
   async function compactConversation(automatic = false, report: (text: string) => void = terminalOutput.log) {
-    if (!thread.id) {
+    if (!chatId()) {
       terminalOutput.log("Nothing to compact yet.");
       return;
     }
@@ -211,7 +312,14 @@ relay --version        Show the installed version`);
     activity.start("Summarizing the conversation");
     const stop = report === terminalOutput.log ? showActivity(activity) : () => {};
     try {
-      const compacted = await compact(cli, thread.id, options, folder);
+      if(backend==="agents"){
+        const goal=conversation.goal;
+        const progress=goal?.reportRun ? goalContext(goal,readProgress(home,goal.reportRun)) : undefined;
+        countApi(await data().compact(apiAdapter(),conversation.messages,new AbortController().signal,progress));
+        report("Conversation summarized.");
+        return true;
+      }
+      const compacted = await compact(cli, thread.id!, options, folder);
       await refreshUsage();
       context ??= compacted;
       report("Conversation summarized.");
@@ -222,13 +330,13 @@ relay --version        Show the installed version`);
   }
 
   const defaults = displayDefaults();
-  const conversation = new Conversation(() => thread.id);
+  const conversation = new Conversation(chatId);
   const share = new Share(conversation);
-  const { ask, close, draw, showActivity, clearHistory, restoreHistory, onGoalKey, prompt, interactive } = createTerminal(share,runtime?.name);
+  const { ask, close, draw, showActivity, clearHistory, restoreHistory, onGoalKey, onPromptPause, prompt, interactive } = createTerminal(share,runtime?.name);
   share.refresh = draw;
   function startGoal(goal: Goal) {
     conversation.goal = goal;
-    conversation.add("You",goal.objective,goal.reportRun ??= randomUUID());
+    conversation.add("You",goal.objective,goal.reportRun ??= randomUUID(),backend==="agents");
   }
   function status(model: string, access = mode) {
     return {
@@ -246,6 +354,7 @@ relay --version        Show the installed version`);
     const model = models.find(m => m.slug === name);
     if (!model) return;
     const levels = model.supported_reasoning_levels;
+    if(!levels.length)return {model:model.slug};
     const current = name === preferred && effort ? effort : model.default_reasoning_level;
     const selected = await ask(role ? role + " reasoning › " : "Reasoning › ", levels.map(l => [l.effort, l.description]), current);
     const level = levels.find(l => l.effort === selected);
@@ -253,13 +362,13 @@ relay --version        Show the installed version`);
   }
 
   async function choosePair(optimized = false): Promise<Pair | undefined> {
-    const models = listModels();
+    const models = await modelsForBackend();
     const planner = await chooseModel(models, "Planner", models.find(m => m.slug.includes("astra"))?.slug, "medium");
     if (!planner) return;
     const builder = await chooseModel(models, "Builder", models.find(m => m.slug.includes("luna"))?.slug, "medium");
     if (!builder) return;
     terminalOutput.log("Planner:", describe(planner), "· Builder:", describe(builder));
-    return { planner, builder, optimized };
+    return { planner, builder, optimized, backend };
   }
 
   const accessNow = () => describeAccess(options.sandboxMode, folder);
@@ -313,8 +422,12 @@ relay --version        Show the installed version`);
     return true;
   }
 
+  function switchedRoles(goal:Goal){
+    const roles=goal.adaptive??goal.pair;
+    return !!roles?.backend && roles.backend!==backend;
+  }
   function readerFor(goal:Goal, start:()=>void):Reader {
-    return {open:opts=>openThread(opts), options:{...options,...(goal.adaptive??goal.pair)?.planner},home,start};
+    return {open:opts=>openThread(opts), options:{...options,...(switchedRoles(goal)?{}:(goal.adaptive??goal.pair)?.planner)},home,start};
   }
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
@@ -332,6 +445,7 @@ relay --version        Show the installed version`);
   }
 
   async function reviewGoal(goal:Goal,revision=""){
+    ensureLocal(goal.objective);
     const state=goal.autonomous!;
     while(true){
       if(state.approved && (state.execution?.change || state.plannedAccess && state.plannedAccess!==goalAccess(goal))){
@@ -372,7 +486,7 @@ relay --version        Show the installed version`);
           if (thread.id) saveGoal(thread.id, goal);
         }
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
-        const planner = openThread({ ...options, ...pair?.planner, sandboxMode: "read-only" }, thread.id);
+        const planner = openThread({ ...options, ...(switchedRoles(goal)?{}:pair?.planner), sandboxMode: "read-only" }, thread.id);
         const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
         planning.start(goal.specification ? "Reading the original requirements" : "Preparing a plan", "Planner");
         const stop = showActivity(planning);
@@ -411,7 +525,7 @@ relay --version        Show the installed version`);
       }
       if (pair) terminalOutput.log("Planner:", describe(pair.planner), "· Builder:", describe(pair.builder));
       showPlan(goal);
-      conversation.add("Relay",documentText(goal),goal.reportRun);
+      conversation.add("Relay",documentText(goal),goal.reportRun,backend==="agents","discussion");
       if(needsRecheck(goal.specification?.review)){
         goal.status="paused";
         if(thread.id) saveGoal(thread.id,goal);
@@ -458,12 +572,13 @@ relay --version        Show the installed version`);
         terminalOutput.log("Please give only a file path or setting name. Never paste the secret.");
         continue;
       }
-      conversation.add("You",answer,goal.reportRun);
+      conversation.add("You",answer,goal.reportRun,backend==="agents");
       revision = answer;
     }
   }
 
   async function runGoal(goal: Goal, guidance = "") {
+    ensureLocal(goal.objective);
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
     ensureChecks(goal.specification);
@@ -471,6 +586,7 @@ relay --version        Show the installed version`);
     conversation.goal = goal;
     const ordinary = Boolean(goal.pair && !goal.autonomous);
     if (goal.pair) {
+      goal.pair.backend??=backend;
       syncAccess(goal.pair, accessNow());
       if (guidance) {
         goal.pair.lastAssignment = undefined;
@@ -483,12 +599,56 @@ relay --version        Show the installed version`);
       track(goal,goal.status === "done" || goal.status === "blocked" ? goal.status : "running",pause);
     }
     const controller = new AbortController();
-    const pause = () => controller.abort();
+    const guard=protection(home,backend,goal.reportRun!);
+    if(goal.guardKey && goal.guardKey!==guard?.key)throw Error("Restore the original RELAY_GUARD configuration to resume.");
+    if(guard){
+      if(goal.pair||goal.autonomous)throw Error("Guarded batches require a standard /goal.");
+      goal.guardKey=guard.key;
+      terminalOutput.log("Execution Guard active · registered batch only · ordinary shell read-only");
+    }
+    const log=journal(home,goal.reportRun!,backend);
+    const pause = () => {
+      if(controller.signal.aborted)return;
+      messages.notice="Pausing and checking workspace changes…";
+      controller.abort();
+      messages.refresh?.();
+    };
+    const goalTurn:typeof nativeTurn=async (...args)=>{
+      if(goal.adaptive && switchedRoles(goal)){
+        args[2]={...args[2],model:options.model,modelReasoningEffort:options.modelReasoningEffort};
+      }
+      // Reviews and corrections can consume several native turns between
+      // checkpoints. Only compact the parent, never a private worker.
+      if (backend==="codex" && args[1] && args[1]===thread.id && args[10]!=="isolated") {
+        context=readContext(thread.id);
+        if (context && !lowContext()) autoCompactReady=true;
+        if (autoCompactReady && lowContext() && !args[5].aborted) {
+          if (!await compactConversation(true)) throw Error("Could not make room for the next goal turn.");
+          args[5].throwIfAborted();
+        }
+      }
+      const capture=log.turn(args[5]);
+      const update=args[8];
+      args[8]=(item,done)=>{capture(item,done);update(item,done);};
+      if(log.context && (!args[11] || args[11]===process.cwd())) {
+        const latest=goal.reconciled ? "\nActivity since the report supersedes previous progress and next actions. Verify current files first. "+goal.reconciled.verified : "";
+        args[4]=[...args[4],{type:"text",text:log.context+latest}];
+      }
+      if(guard){
+        const enabled=args[2].sandboxMode==="workspace-write"||args[2].sandboxMode==="danger-full-access";
+        args[6].guard=enabled?guard:undefined;
+        args[6].protected=true;
+        args[2]={...args[2],sandboxMode:"read-only",approvalPolicy:"never"};
+        if(enabled)args[4]=[...args[4],{type:"text",text:guard.guide()}];
+      }
+      return executeTurn(...args);
+    };
     track(goal,"running",pause);
     const feed = new Activity(goal.reportRun ??= randomUUID(), () => thread.id);
     const messages: Messages = {
-      share, activity: feed, defer:!!goal.autonomous,
-      record: (who,text) => conversation.add(who === "You" ? "You" : "Relay",text,feed.run),
+      share, activity: feed, defer:!!goal.autonomous, onProgress:log.display,
+      recorded:()=>log.progress.completed+" completed · "+log.progress.files.length+" files changed",
+      record: (who,text) => conversation.add(who === "You" ? "You" : "Relay",text,feed.run,backend==="agents","discussion"),
       tokens: context?.total ?? (thread.id ? undefined : 0),
       chat: goal.chat ?? [], draft: "", notice: "", pending: goal.pending ?? [],
     };
@@ -508,6 +668,18 @@ relay --version        Show the installed version`);
     };
     // Check messages and newly discovered conflicts in read-only mode. No
     // extra turn for the usual case of uninterrupted approved work.
+    async function reconcileMessages(sent:string[]) {
+      const change=await reviseDefault(goal,sent,async(text,schema)=>{
+        const checked=await goalTurn(cli,thread.id,{...options,sandboxMode:"read-only"},undefined,[
+          {type:"text",text},...referenceInputs(goal)
+        ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},()=>{},()=>{},schema);
+        return JSON.parse(checked.response);
+      },controller.signal);
+      if(change){
+        addChat(messages,"Agent",changeSummary(change));
+        terminalOutput.log(changeSummary(change));
+      }
+    }
     async function beforeWork(){
       const state=goal.autonomous;
       if(!state)return true;
@@ -520,8 +692,8 @@ relay --version        Show the installed version`);
         const read=async(text:string,schema:object)=>{
           const panel=liveProgress(goal,messages);
           let reviewTokens=0;
-          const baseline=readContext(thread.id)?.total??0;
-          const result=await goalTurn(cli,thread.id,{...options,...(goal.adaptive??goal.pair)?.planner,sandboxMode:"read-only"},undefined,[
+          const baseline=backend==="agents"?0:readContext(thread.id)?.total??0;
+          const result=await goalTurn(cli,thread.id,{...options,...(switchedRoles(goal)?{}:(goal.adaptive??goal.pair)?.planner),sandboxMode:"read-only"},undefined,[
             {type:"text",text},...referenceInputs(goal)
           ],controller.signal,{...messages,pending:[],send:undefined,updateTokens(total){
             reviewTokens=Math.max(0,total-baseline);
@@ -605,7 +777,10 @@ relay --version        Show the installed version`);
     process.on("SIGINT", pause);
     terminalOutput.log(ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
     try {
+      reconcileProgress(goal,log.progress);
+      if (log.recovery) terminalOutput.log(log.recovery);
       if (thread.id) saveRun(thread.id);
+      await compactAgentsIfNeeded(controller.signal,goalContext(goal,log.progress));
       const spec = goal.specification;
       if (spec && !goal.autonomous && (!spec.requirements || reviewBlocked(spec.review))) {
         seedRegistry(spec,spec.clarifications?.length??0);
@@ -624,14 +799,22 @@ relay --version        Show the installed version`);
             },()=>{},schema);
             return JSON.parse(reading.response);
           };
-          const prompt = readingPrompt(goal);
-          const draft = await read(prompt,draftSchema);
-          const reading = await independentReading(goal,draft.requirements,thread.id,
-            readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
-          terminalOutput.log("Checking for missing or changed requirements…");
-          const check=prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading);
-          await finalReview(goal,draft.requirements,reading,extra=>read(check+extra,reviewSchema),
-            ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal);
+          if (await briefReview(goal,read,controller.signal)) {
+            terminalOutput.log("Reviewed the request in one pass.");
+          } else {
+            const prompt = readingPrompt(goal);
+            const draft = await read(prompt,draftSchema);
+            const reading = await independentReading(goal,draft.requirements,thread.id,
+              readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
+            terminalOutput.log("Checking for missing or changed requirements…");
+            const check=prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading);
+            await finalReview(goal,draft.requirements,reading,extra=>{
+              if (!extra) return read(check,reviewSchema);
+              const inputs=reading ?? {first:candidates(draft.requirements),second:[]};
+              return retryReview(numbered(inputs).map(r=>r.id),check+extra,read);
+            },
+              ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal);
+          }
         }
         terminalOutput.log(requirementList(goal));
         if(needsRecheck(spec.review)){
@@ -649,15 +832,24 @@ relay --version        Show the installed version`);
           return;
         }
       }
+      // Persist explicit corrections before another interruption can lose them.
+      if (spec?.requirements && !goal.autonomous && !reviewBlocked(spec.review) &&
+          messages.pending.some(text=>/^\s*correction\s*:/i.test(text))) {
+        const sent=messages.pending.slice();
+        await reconcileMessages(sent);
+        messages.pending.splice(0,sent.length);
+        saveRun(thread.id!);
+        if (goal.status==="blocked") return showGoal(goal);
+      }
       if (goal.adaptive) {
         const stats=goal.adaptive;
         const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
-        messages.status=status(describe(choice));
+        messages.status=status(switchedRoles(goal)?options.model??labels[backend]:describe(choice));
         messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:0};
         messages.tokens=stats.plannerTokens+stats.builderTokens;
         const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
-          await execute(goal,{beforeWork,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
+          await execute(goal,{usageDelta:backend==="agents",turn:goalTurn,beforeWork,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
             started(id) {
               thread=openThread(options,id,folder);
               remember();
@@ -686,7 +878,10 @@ relay --version        Show the installed version`);
         const planning = Boolean(pair && !pair.assignment);
         const role = planning ? pair?.planner : pair?.builder;
         const isolated = Boolean(pair?.optimized && !planning);
-        const settings = { ...options, ...role };
+        // Preserve the original role choices for the return trip. A different
+        // provider may not expose either role's original model or effort.
+        const switched=switchedRoles(goal);
+        const settings = switched?{...options}:{ ...options, ...role };
         if (planning) settings.sandboxMode = "read-only";
         const guidance = messages.pending.join("\n");
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
@@ -696,11 +891,11 @@ relay --version        Show the installed version`);
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
-        if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", describe(role));
+        if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
         messages.tokens = sessionTotal() ?? messages.tokens;
         if (pair) {
-          const base = { ...(usage?.roles ?? { Planner: 0, Builder: 0, Other: 0 }) };
+          const base = { ...((backend==="agents"?messages.roles:usage?.roles) ?? { Planner: 0, Builder: 0, Other: 0 }) };
           const before = isolated ? 0 : context?.total ?? 0;
           const key = planning ? "Planner" : "Builder";
           messages.roles = { ...base };
@@ -710,7 +905,7 @@ relay --version        Show the installed version`);
             messages.tokens = base.Planner + base.Builder + base.Other + added;
           };
         }
-        messages.status = status(role ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,
+        messages.status = status(role && !switched ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,
           planning ? "read-only" : mode);
         if (ordinary && pair?.board && (!sessionName || sessionName === goal.objective)) {
           messages.status.name = pair.board.title;
@@ -777,6 +972,8 @@ relay --version        Show the installed version`);
               }
             }
             goal = next;
+            goal.checkpointActivity=log.progress.activity??0;
+            delete goal.reconciled;
             const report=JSON.parse(turn.response);
             linkFiles(goal,report.artifacts);
             observe(goal,report.observations);
@@ -784,16 +981,7 @@ relay --version        Show the installed version`);
             if(!goal.autonomous&&goal.specification&&report.revise){
               const sent=messages.pending.slice(0,turn.included).filter(m=>!turn.unsent.includes(m));
               if(sent.length){
-                const change=await reviseDefault(goal,sent,async(text,schema)=>{
-                  const checked=await goalTurn(cli,thread.id,{...options,sandboxMode:"read-only"},undefined,[
-                    {type:"text",text},...referenceInputs(goal)
-                  ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},()=>{},()=>{},schema);
-                  return JSON.parse(checked.response);
-                },controller.signal);
-                if(change){
-                  addChat(messages,"Agent",changeSummary(change));
-                  terminalOutput.log(changeSummary(change));
-                }
+                await reconcileMessages(sent);
               }
             }
             if (pair) {
@@ -802,6 +990,7 @@ relay --version        Show the installed version`);
             }
           }
           checkCompletion(goal);
+          checkReceipts(goal);
           conversation.goal = goal;
           feed.checkpoint(goal, planning);
           failures = 0;
@@ -823,8 +1012,8 @@ relay --version        Show the installed version`);
         if (!messages.pending.length && messages.chat.at(-1)?.who === "You") {
           addChat(messages, "Agent", planning ? pair!.summary! : goal.note?.current ?? "");
         }
-        const result = planning ? pair?.summary : goal.note?.current;
-        if (result && conversation.messages.at(-1)?.text !== result) conversation.add("Relay",result,feed.run);
+        const result = planning ? pair?.summary : goal.status==="done" && goal.finalAnswer || goal.note?.current;
+        if (result && conversation.messages.at(-1)?.text !== result) conversation.add("Relay",result,feed.run,backend==="agents","checkpoint");
         sessionName ??= ordinary ? pair?.board?.title ?? goal.objective : goal.objective;
         await saveName();
         if (messages.pending.length) {
@@ -832,17 +1021,19 @@ relay --version        Show the installed version`);
           if (pair) pair.ready = false;
         }
         saveRun(thread.id);
+        await compactAgentsIfNeeded(controller.signal,goalContext(goal,log.progress));
         if (pair && !planning && (!interactive || !ordinary || goal.status === "blocked")) {
           terminalOutput.log("Builder report:", goal.note?.current, goal.note?.verified);
           if (pair.unavailable) terminalOutput.log("Could not do:", pair.unavailable);
         }
-        if (!ordinary && (!pair || goal.status !== "continue")) showGoal(goal);
+        if (!ordinary && (!pair || goal.status !== "continue")) showGoal(goal,true);
         await refreshUsage();
         if (ordinary && pair?.board && goal.status !== "continue") {
           terminalOutput.log(accent(goal.status === "done" ? "Task complete" : "Needs attention"));
           pair.board.steps.forEach((step, i) => terminalOutput.log(pair.board!.results[i + 1] ? "✓ Done" : "○ Not confirmed", step));
         }
-        if (pair && usage && goal.status !== "continue") terminalOutput.log(splitLabel(usage.roles));
+        const roles=usage?.roles??messages.roles;
+        if (pair && roles && goal.status !== "continue") terminalOutput.log(splitLabel(roles));
         if (!ordinary && goal.status === "blocked") terminalOutput.log("Use /goal resume [guidance] when ready.");
         if(goal.autonomous&&messages.pending.length){goal.status="continue";continue;}
         if (goal.status !== "continue") return;
@@ -867,12 +1058,16 @@ relay --version        Show the installed version`);
     } catch (error) {
       if (!controller.signal.aborted) terminalOutput.error(String(error));
     } finally {
+      try { log.finish(controller.signal.aborted?"paused":goal.status); }
+      catch(e){terminalOutput.error("Could not save final action summary.",String(e));}
       process.off("SIGINT", pause);
       share.refresh = draw;
       onGoalKey();
-      if (feed.latest) terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
+      const answer = goal.status==="done" && goal.finalAnswer;
+      reconcileProgress(goal,log.progress);
+      if (!answer && feed.latest && !goal.reconciled) terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
       if (feed.warning) terminalOutput.error(feed.warning);
-      if (messages.chat.length) {
+      if (!answer && messages.chat.length) {
         terminalOutput.log("Recent chat");
         for (const line of messages.chat.slice(-6)) {
           if (line.who === "Agent" && parseVisual(line.text)) terminalOutput.log(line.text);
@@ -880,7 +1075,11 @@ relay --version        Show the installed version`);
         }
       }
       if (messages.draft) terminalOutput.log("Unsent draft:", messages.draft);
+      if (answer) terminalOutput.log(answer);
     }
+    goal.status="paused";
+    terminalOutput.log(describeProgress(log.progress));
+    if(goal.reconciled)terminalOutput.log(goal.reconciled.verified);
     track(goal,"paused");
     if (ordinary) {
       await refreshUsage();
@@ -898,7 +1097,7 @@ relay --version        Show the installed version`);
   async function goalCommand(command: string) {
     // Planning can pause before Codex assigns a thread.
     const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
-    const saved = loadGoal(thread.id) ?? pending;
+    const saved = loadGoal(chatId()) ?? pending;
     const report = reviewRequest(saved, command);
     if (report !== undefined) {
       terminalOutput.log(report);
@@ -913,15 +1112,21 @@ relay --version        Show the installed version`);
       return;
     }
     if (command === "status") {
-      if (saved) showGoal(saved);
+      if (saved) {
+        showGoal(saved);
+        if(saved.reportRun){
+          const p=readProgress(home,saved.reportRun);
+          if(p.offset)terminalOutput.log(describeProgress(p));
+        }
+      }
       else terminalOutput.log("No goal in this session.");
       return;
     }
     if (command === "clear") {
       conversation.clearGoal();
-      if (thread.id) clearGoal(thread.id);
-      const last = runtime?.read();
-      if (last?.kind === "goal" && last.thread === thread.id) runtime?.clear();
+      if (chatId()) clearGoal(chatId()!);
+      if(saved?.reportRun)workStore.clear(saved.reportRun);
+      if (saved?.adaptive) clearWorkerDrafts(saved.autonomous?.approved);
       forgetSpecification(saved);
       terminalOutput.log("Goal and saved goal chat cleared.");
       if (saved?.autonomous?.approved) terminalOutput.log("The approved plan is still saved at", saved.autonomous.approved);
@@ -983,22 +1188,26 @@ relay --version        Show the installed version`);
     }
     pendingName = undefined;
     sessionName = sessionTitle(saved);
-    options.model = last ? last.model : saved.model ?? undefined;
-    options.modelReasoningEffort = last ? last.effort : saved.reasoningEffort ?? undefined;
-    thread = openThread(options, saved.id, folder);
+    if(backend==="codex"){
+      options.model = prefs.get("codex")?.model??(last ? last.model : saved.model ?? undefined);
+      options.modelReasoningEffort = prefs.get("codex")?.modelReasoningEffort??(last ? last.effort : saved.reasoningEffort ?? undefined);
+    }
+    localId=saved.id.startsWith("local-") ? saved.id : undefined;
+    apiTokens=sessionData(home,saved.id).read().tokens??0;
+    thread = openThread(options, localId && backend==="codex" ? null : saved.id, folder);
     conversation.reset(home);
     await refreshUsage();
-    autoCompactReady = !lowContext();
+    autoCompactReady = true;
     remember();
     restoreHistory(conversation.messages);
     if (!interactive) terminalOutput.log(transcript(conversation.messages,false));
     terminalOutput.log("Resumed", sessionName);
     if (!conversation.messages.length) terminalOutput.log("No earlier messages were available to display.");
     try {
-      const latest = readReports(thread.id).at(-1);
+      const latest = readReports(chatId()).at(-1);
       if (latest) terminalOutput.log("Latest report ·", latest.title, "\n" + latest.text, "\n/reports · Read earlier updates");
     } catch { terminalOutput.error("Could not read saved reports."); }
-    const savedGoal = loadGoal(thread.id);
+    const savedGoal = loadGoal(chatId());
     if (savedGoal && savedGoal.status !== "done") {
       showGoal(savedGoal);
       terminalOutput.log("Use /goal resume to continue.");
@@ -1006,59 +1215,49 @@ relay --version        Show the installed version`);
   }
 
   const recoveryGuide = "The previous run was interrupted. Inspect actual files and results before continuing. Skip finished work. If an external action may already have occurred, check for confirmation and never repeat it blindly.";
-  async function recover() {
-    const work = runtime?.read();
+  async function recover(work=workStore.read()) {
     if (!work || work.phase === "done") {
       terminalOutput.log("No unfinished work to recover.");
       return;
     }
-    const saved = work.thread && work.thread !== thread.id
-      ? (await listSessions(cli,null)).find(s => s.id === work.thread) : undefined;
-    if (work.thread && work.thread !== thread.id && !saved) throw new Error("The original session is unavailable for this folder and account.");
+    const saved = work.thread && work.thread !== chatId()
+      ? (await availableSessions(null)).find(s => s.id === work.thread) : undefined;
+    if (work.thread && work.thread !== chatId() && !saved) throw new Error("The original session is unavailable for this folder and account.");
     terminalOutput.log(describeWork(work));
-    const choice = await ask("Resume saved work? › ", [
-      ["Cancel","Keep the checkpoint without starting work."],
-      ["Resume","Check existing work first, then continue. Model usage applies."],
-    ]);
-    if (choice !== "Resume") return;
     if (work.readOnly) { options.sandboxMode = "read-only"; mode = "read-only"; folder = undefined; }
     if (saved) await restore(saved);
     else if (!work.thread || work.readOnly) {
-      thread = openThread(options,work.thread,folder);
+      thread = openThread(options,work.thread && !(backend==="codex" && work.thread.startsWith("local-")) ? work.thread : null,folder);
       if (!work.thread) {
+        localId=undefined;
         conversation.reset(home);
         sessionName = undefined;
         context = usage = undefined;
         clearHistory();
       }
     }
+    if (work.goal && backend==="codex") await prepareNativeHistory();
     if (work.goal) {
       const goal = work.goal;
       conversation.goal = goal;
       if (!work.thread) startGoal(goal);
       if (goal.autonomous && !goal.autonomous.approved) await reviewGoal(goal);
-      else {
-        goal.pending ??= [];
-        if(goal.autonomous){
-          goal.autonomous.recovery=recoveryGuide;
-          await reviewGoal(goal);
-        }else{
-          if (!goal.pending.includes(recoveryGuide)) goal.pending.push(recoveryGuide);
-          await runGoal(goal);
-        }
-      }
+      else if(goal.autonomous){
+        goal.autonomous.recovery=recoveryGuide;
+        await reviewGoal(goal);
+      }else await runGoal(goal);
       return;
     }
-    return work.request;
+    return work;
   }
 
   let welcome = true;
-  if (!interactive) terminalOutput.log("Relay ·", process.cwd(), "· /permissions · /model · /compact · /new · /resume · /rename · /goal · /pair · /lean · /tokens · /exit");
+  if (!interactive) terminalOutput.log("Relay ·", process.cwd(), "· /backend · /permissions · /model · /compact · /new · /resume · /rename · /goal · /pair · /lean · /tokens · /exit");
   let initial = command === "recover" ? "/recover" : command === "new" ? "/new" : command === "resume" ? "/resume" : args.join(" ").trim();
   try {
     if (interactive && initial !== "/new" && initial !== "/resume") {
       try {
-        const previous = await project.previous(() => listSessions(cli,null));
+        const previous = await project.previous(() => availableSessions(null));
         if (previous) {
           await restore(previous.session,previous.last);
           welcome = false;
@@ -1070,25 +1269,26 @@ relay --version        Show the installed version`);
       }
     }
     if (runtime && !initial) {
-      const work = runtime.read();
-      if (work && work.phase !== "done" && work.thread === thread.id) {
+      const work = runtime.read(chatId());
+      if (work && work.phase !== "done" && work.thread === chatId()) {
         welcome = false;
-        terminalOutput.log(describeWork(work),"\nUse /recover to review and continue.");
+        terminalOutput.log(describeWork(work),"\nUse /recover to continue.");
       }
     }
     while (true) {
       if (!initial) runtime?.idle();
       if (context && !lowContext()) autoCompactReady = true;
-      if (autoCompactReady && lowContext()) {
+      if (backend==="codex" && autoCompactReady && lowContext()) {
         await compactConversation(true);
         continue;
       }
       const activeModel = options.model ?? defaults.model;
-      const activeEffort = options.modelReasoningEffort ?? defaults.effort;
-      const info = status(`${activeModel} · ${activeEffort}`);
+      const activeEffort = options.modelReasoningEffort ?? (backend==="agents"?"default":defaults.effort);
+      const info = status(`${labels[backend]} · ${activeModel} · ${activeEffort}`);
+      if (backend==="agents") info.remaining="?";
       const remaining = info.remaining;
       const count = (value?: number) => value?.toLocaleString("en-US") ?? (thread.id ? "?" : "0");
-      const tokens = count(sessionTotal()) + " tokens";
+      const tokens = count(backend==="agents" ? apiTokens : sessionTotal()) + " tokens";
       if (conversation.warning) { terminalOutput.error(conversation.warning); conversation.warning = ""; }
       const label = prompt(info, tokens, welcome && !initial);
       let task = initial || await ask(label, "commands");
@@ -1096,6 +1296,31 @@ relay --version        Show the installed version`);
       initial = "";
       if (task === undefined || task === "/exit") break;
       if (!task) continue;
+      if (/^\/backend(?:\s|$)/.test(task)) {
+        const choice=task.slice(8).trim() || await ask("Backend › ",[
+          ["codex","ChatGPT subscription"],["agents","OpenAI API · Pay-per-use"]
+        ],backend);
+        if (!choice) continue;
+        try {
+          const selected=selectBackend(choice,apiKey);
+          if(selected!==backend){
+            const id=chatId();
+            backend=selected;
+            options.model=settings(backend).model;
+            options.modelReasoningEffort=settings(backend).modelReasoningEffort;
+            thread=openThread(options,backend==="codex"&&localId?null:id,folder);
+            await refreshUsage();
+          }
+          terminalOutput.log("Switched to",labels[backend]);
+        } catch(error) { terminalOutput.error(String(error)); }
+        continue;
+      }
+      const inspectGoal=/^\/goal\s+(status|review|plan|clear|requirements|coverage|rules|structure)(?:\s|$)/i.test(task);
+      if(backend==="codex" && !inspectGoal && /^\/(goal|pair|lean|compact)(?:\s|$)/.test(task)){
+        try {
+          await prepareNativeHistory();
+        } catch(e){terminalOutput.error(String(e));continue;}
+      }
       if (["/copy","/export","/handoff"].includes(task)) {
         if (interactive) share.open(task);
         else terminalOutput.log(task === "/handoff" ? conversation.handoff() :
@@ -1103,12 +1328,13 @@ relay --version        Show the installed version`);
           conversation.messages.findLast(m => m.who === "Relay")?.text || "Nothing to copy yet.");
         continue;
       }
-      const recovering = task === "/recover";
-      if (recovering) {
+      let resumed:Work|undefined;
+      const paused=/^continue$/i.test(task)?workStore.read(chatId()):undefined;
+      if (task === "/recover" || (paused?.phase==="paused" && paused.thread===chatId())) {
         try {
-          const request = await recover();
-          if (!request) continue;
-          task = request;
+          resumed = await recover(paused);
+          if (!resumed) continue;
+          task = resumed.request;
         } catch (e) { terminalOutput.error(String(e)); continue; }
       }
       let originalTask = task;
@@ -1141,14 +1367,14 @@ relay --version        Show the installed version`);
             if (!name) continue;
             const request = givenTask || await ask("Agents share files. What should "+name+" do? › ");
             if (!request) continue;
-            terminalOutput.log(await startAgent(home,name,request,mode === "read-only"));
+            terminalOutput.log(await startAgent(home,name,request,mode === "read-only",backend==="agents"?apiKey:undefined,options.model,options.modelReasoningEffort));
           }
         } catch (error) { terminalOutput.error(String(error)); }
         continue;
       }
       if (task === "/reports") {
         try {
-          const reports = readReports(thread.id).reverse();
+          const reports = readReports(chatId()).reverse();
           if (!reports.length) terminalOutput.log("No reports yet in this conversation.");
           else if (!interactive) for (const r of reports) terminalOutput.log(r.title, r.text);
           else {
@@ -1161,6 +1387,15 @@ relay --version        Show the installed version`);
         continue;
       }
       if (task === "/tokens") {
+        const replay=data().history(conversation.messages);
+        const bytes=Buffer.byteLength(JSON.stringify(replay));
+        terminalOutput.log("Relay history:",conversation.messages.length,"saved messages ·",
+          replay.length,"replay entries ·",replay.length ? Math.ceil(bytes/1024) : 0,"KiB before SDK formatting");
+        if(backend==="agents"){
+          terminalOutput.log("Agents session tokens:",apiTokens);
+          for(const [model,total] of Object.entries(data().read().models??{}))terminalOutput.log(model,"·",total,"tokens");
+          continue;
+        }
         if (usage) printUsage(usage);
         else {
           terminalOutput.log(`Session total: ${count(context?.total)} tokens`);
@@ -1182,11 +1417,12 @@ relay --version        Show the installed version`);
         const name = task.slice("/rename".length).trim() || await ask("Session name (Enter cancels) › ");
         if (!name) continue;
         pendingName = name;
-        if (thread.id) await saveName();
+        if (chatId()) await saveName();
         else terminalOutput.log("Will save the name after your first prompt.");
         continue;
       }
       if (task === "/new") {
+        localId=undefined; apiTokens=0;
         sessionName = undefined;
         pendingName = undefined;
         thread = openThread(options, null, folder);
@@ -1201,7 +1437,7 @@ relay --version        Show the installed version`);
       }
       if (task === "/resume") {
         try {
-          const sessions = (await listSessions(cli, thread.id)).filter(s=>project.owns(s.id));
+          const sessions = (await availableSessions(chatId())).filter(s=>project.owns(s.id));
           if (!sessions.length) {
             terminalOutput.log("No other saved sessions in this folder.");
             continue;
@@ -1227,7 +1463,7 @@ relay --version        Show the installed version`);
       }
       if (task === "/model") {
         try {
-          const models = listModels();
+          const models = await modelsForBackend();
           if (!models.length) throw new Error("No models available.");
           const choice = await chooseModel(models, "", activeModel, activeEffort);
           if (!choice) continue;
@@ -1236,11 +1472,12 @@ relay --version        Show the installed version`);
             const limit = model.context_window * (model.effective_context_window_percent ?? 100) / 100;
             context = limit > 0 ? { ...context, limit } : undefined;
           }
+          prefs.save(backend,choice);
           options.model = model.slug;
           options.modelReasoningEffort = choice.modelReasoningEffort;
           thread = openThread(options, thread.id, folder);
           remember();
-          terminalOutput.log("Model:", model.slug, "· Reasoning:", choice.modelReasoningEffort);
+          terminalOutput.log("Model:", model.slug, "· Reasoning:", choice.modelReasoningEffort??"default");
         } catch (error) {
           terminalOutput.error(String(error));
         }
@@ -1248,32 +1485,52 @@ relay --version        Show the installed version`);
       }
       if (!/^\/permissions(?:\s|$)/.test(task)) {
         try {
-          const feed = new Activity(randomUUID(), () => thread.id);
+          const paid=backend==="agents";
+          const adapter=paid ? apiAdapter() : codexAdapter(thread,localId ? data().history : data().pending);
+          ensureLocal(originalTask);
+          const reportRun=resumed?.reportRun??randomUUID();
+          const log=journal(home,reportRun,backend);
+          const feed = new Activity(reportRun, chatId);
           feed.start("Reading your request");
           const stop = showActivity(feed);
-          conversation.add("You",originalTask);
+          if(!resumed || conversation.messages.at(-1)?.text!==originalTask)
+            conversation.add("You",originalTask,undefined,paid);
           const controller = new AbortController();
-          const record = (phase: Work["phase"]) => runtime?.save({kind:"prompt",phase,thread:thread.id,
-            request:originalTask,readOnly:mode === "read-only"},()=>controller.abort());
+          const pause=()=>controller.abort();
+          const capture=log.turn(controller.signal);
+          const record = (phase: Work["phase"]) => workStore.save({kind:"prompt",phase,thread:chatId(),
+            request:originalTask,reportRun,readOnly:mode === "read-only"},pause);
+          let completed=false;
+          onPromptPause(pause);
+          process.on("SIGINT",pause);
           try {
             record("running");
-            await runTask(thread, recovering ? recoveryGuide + "\nOriginal request: " + task : task, feed, interactive, conversation, () => {
+            if(log.recovery)terminalOutput.log(log.recovery);
+            const input=resumed?[recoveryGuide,log.context,"Original request: "+task].join("\n"):task;
+            await runTask(adapter,paid,options,folder,countApi,input,feed,interactive,conversation,()=>{
+              promote();
               remember(); conversation.flush(); record("running");
-            },controller.signal);
-            record(controller.signal.aborted ? "paused" : "done");
+            },controller.signal,capture);
+            completed=!controller.signal.aborted;
+            if (completed) await compactAgentsIfNeeded(controller.signal);
           } catch (error) {
-            record("paused");
             if (!controller.signal.aborted) throw error;
-            terminalOutput.log("Task stopped. Use /recover to review it.");
+          } finally {
+            process.off("SIGINT",pause);
+            onPromptPause();
+            stop();
+            try{log.finish(completed?"done":"paused");}
+            catch(e){terminalOutput.error("Could not save final action summary.",String(e));}
+            conversation.flush();remember();
+            record(completed?"done":"paused");
+            if(!completed)terminalOutput.log(describeProgress(log.progress),"\nTask paused. Use /recover to continue.");
           }
-          finally { stop(); conversation.flush(); remember(); }
           if (feed.warning) terminalOutput.error(feed.warning);
         } catch (error) {
-          terminalOutput.error(String(error));
+          terminalOutput.error(apiKey ? String(error).replaceAll(apiKey,"[redacted]") : String(error));
         }
-        if (thread.id) sessionName ??= originalTask;
-        await saveName();
-        await refreshUsage();
+        if (chatId()) sessionName ??= originalTask;
+        await saveName(); await refreshUsage();
         continue;
       }
 
@@ -1284,19 +1541,29 @@ relay --version        Show the installed version`);
   }
 }
 
-async function runTask(thread: Thread, task: Input, feed: Activity, interactive: boolean, conversation: Conversation, started: () => void, signal: AbortSignal) {
+async function runTask(
+  adapter: Adapter, paid: boolean, options: ThreadOptions, folder: string | undefined,
+  tokens: (n:number)=>void, task: string, feed: Activity, interactive: boolean,
+  conversation: Conversation, started: () => void, signal: AbortSignal,
+  capture:ReturnType<ReturnType<typeof journal>["turn"]>,
+) {
   const label = (text: string) => interactive ? accent(text) : text;
   if (!interactive) terminalOutput.log(label("Working…"));
-  const input: Input = interactive && typeof task === "string" ? [
-    {type:"text", text:task},
-    {type:"text", text:visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. Do not change the requested final format."},
-  ] : task;
-  const { events } = await thread.runStreamed(input,{signal});
+  const instructions = interactive ? visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. Do not change the requested final format." : "";
+  let preview="";
+  const events=adapter.run({prompt:task,instructions,history:conversation.messages.slice(0,-1),
+    sandbox:options.sandboxMode,folder},signal);
   for await (const event of events) {
+    if (paid && event.type==="turn.completed") tokens(event.usage.input_tokens+event.usage.output_tokens);
+    if (paid && event.type==="item.updated" && event.item.type==="agent_message") {
+      preview=(preview+event.item.text).slice(-150);
+      feed.current=preview;
+    }
     if (event.type === "thread.started") started();
     if (event.type === "turn.failed") throw new Error(event.error.message);
     if (event.type === "error") throw new Error(event.message);
     if (event.type === "item.started" || event.type === "item.completed" || event.type === "item.updated") {
+      capture(event.item,event.type==="item.completed");
       feed.update(event.item, event.type === "item.completed");
       if (event.item.type === "todo_list") {
         for (const [i,t] of event.item.items.entries()) if (t.completed) feed.report("Step " + (i+1), t.text, i+1);
@@ -1313,7 +1580,7 @@ async function runTask(thread: Thread, task: Input, feed: Activity, interactive:
     if (item.type === "agent_message") {
       if (item.phase === "commentary" && interactive) {
         for (const line of item.text.split("\n")) if (parseVisual(line)) {
-          conversation.add("Relay",line);
+          conversation.add("Relay",line,undefined,paid);
           terminalOutput.log(line);
         }
         continue;
@@ -1324,7 +1591,7 @@ async function runTask(thread: Thread, task: Input, feed: Activity, interactive:
       if (interactive && item.phase !== "commentary" && feed.latest && feed.latest.title !== "Task update") {
         terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
       }
-      if (item.phase !== "commentary") conversation.add("Relay",item.text);
+      if (item.phase !== "commentary") conversation.add("Relay",item.text,undefined,paid);
       if (interactive) terminalOutput.log("\n" + label("Relay"));
       terminalOutput.log(item.text);
     }

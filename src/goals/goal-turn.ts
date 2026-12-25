@@ -1,9 +1,14 @@
+import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
 import { checkpointSchema, type ChatLine } from "./goal.ts";
 import type { liveProgress } from "../terminal/progress.ts";
 
 export type Messages = {
+  guard?:Protection;
+  protected?:boolean;
+  recorded?:()=>string;
+  onProgress?:(source:"checkpoint"|"reconciled"|"commentary"|"placeholder-ignored")=>void;
   share?: import("../sharing/share.ts").Share;
   record?: (who: "You" | "Agent", text:string) => void;
   activity?: import("../terminal/activity.ts").Activity;
@@ -48,13 +53,26 @@ export async function goalTurn(
     messages.refresh?.();
   };
   try {
-    for await (const { id, method, params, result, error, send } of connection(cli, true)) {
-      if (id === 1) {
+    for await (const { id, method, params, result, error, send,reply } of connection(cli, "goal", messages.protected, cwd)) {
+      if(method==="item/tool/call"){
+        let success=false,text="";
+        try{
+          if(!messages.guard || params.threadId!==threadId)throw Error("Guard unavailable during read-only review.");
+          text=await messages.guard.call(params.tool,params.arguments,signal);
+          success=true;
+        }catch(e){text=String(e);}
+        reply({success,contentItems:[{type:"inputText",text}]});
+      }else if (id === 1) {
         send(threadId ? "thread/resume" : "thread/start", 2, {
           ...(threadId ? { threadId, excludeTurns: true } : { threadSource: pairMode === "isolated" ? "terminal_builder" : "terminal_harness" }),
+          ...(!threadId&&messages.protected?{dynamicTools:codexGuardTools}:{}),
           cwd, model: options.model, sandbox: options.sandboxMode,
           approvalPolicy: options.approvalPolicy,
           config: {
+            ...(cwd !== process.cwd() ? {
+              "sandbox_workspace_write.exclude_slash_tmp": true,
+              "sandbox_workspace_write.exclude_tmpdir_env_var": true,
+            } : {}),
             "sandbox_workspace_write.writable_roots": folder ? [folder] : [],
             ...(pairMode && options.sandboxMode === "workspace-write" ? { "sandbox_workspace_write.network_access": false } : {}),
           },

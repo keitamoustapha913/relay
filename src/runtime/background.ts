@@ -16,9 +16,10 @@ export type Runtime = {
   background:boolean;
   readOnly:boolean;
   save: (work: Work, stop?: () => void) => void;
-  clear: () => void;
+  clear: (id?:string) => void;
+  moveThread: (from:string,to:string)=>void;
   idle: () => void;
-  read: () => Work | undefined;
+  read: (thread?:string|null) => Work | undefined;
 };
 type Main = (args:string[], runtime?:Runtime) => Promise<void>;
 
@@ -65,6 +66,7 @@ async function serve(path:string, home:string, main:Main, args:string[], name:st
     name, background:launching, readOnly:mode === "read-only",
     read:store.read,
     clear:store.clear,
+    moveThread:store.moveThread,
     save(work,stop) {
       store.save(work);
       active = work;
@@ -166,9 +168,9 @@ function connect(path:string) {
   });
 }
 
-async function start(args:string[],name:string,mode="interactive") {
+async function start(args:string[],name:string,mode="interactive",env=process.env) {
   // Send prompts over the private channel so they stay out of the worker process listing.
-  const child = fork(process.argv[1],["--relay-worker","--named",name,mode],{detached:true,stdio:["ignore","ignore","ignore","ipc"]});
+  const child = fork(process.argv[1],["--relay-worker","--named",name,mode],{env,detached:true,stdio:["ignore","ignore","ignore","ipc"]});
   await new Promise<void>((resolve,reject)=>{
     child.once("error",reject);
     child.once("message",message=>message === "ready" ? resolve() : reject(new Error(String(message))));
@@ -215,7 +217,7 @@ function attach(socket:Socket, takeover:boolean, hasArgs:boolean,suffix:string) 
   send({op:"attach",takeover,hasArgs,cols:stdout.columns,rows:stdout.rows});
 }
 
-export async function startAgent(home:string, value:string, prompt:string, readOnly=false) {
+export async function startAgent(home:string, value:string, prompt:string, readOnly=false,key?:string,model?:string,effort?:string) {
   const name = agentName(value);
   if (!prompt.trim() || prompt.trim().startsWith("/")) {
     throw new Error('Give a plain task, for example relay start docs "Write the guide". For slash commands use relay agent '+name+".");
@@ -227,7 +229,8 @@ export async function startAgent(home:string, value:string, prompt:string, readO
   }
   const last = checkpoints(home,process.cwd(),name).read();
   if (last && last.phase !== "done") throw new Error("Unfinished work. Use relay recover "+name+" or choose another name.");
-  await start([prompt.trim()],name,readOnly ? "read-only" : "background");
+  await start([prompt.trim()],name,readOnly ? "read-only" : "background",{...process.env,OPENAI_API_KEY:key,
+    RELAY_WORKER_BACKEND:key?"agents":"codex",RELAY_WORKER_MODEL:model,RELAY_WORKER_EFFORT:effort});
   return "Started "+name+". Use relay attach "+name+" to follow along.";
 }
 
@@ -237,7 +240,7 @@ async function control(home:string,name:string,op:string) {
     if (op === "stop") return "No running task.";
     const last = checkpoints(home,process.cwd(),name).read();
     return clean(describeWork(last).replaceAll("\n"," · "))+
-      (last && last.phase !== "done" ? "\nUse relay recover"+(name===defaultAgent ? "" : " "+name)+" to review the saved work." : "");
+      (last && last.phase !== "done" ? "\nUse relay recover"+(name===defaultAgent ? "" : " "+name)+" to continue the saved work." : "");
   }
   socket.setTimeout(3000,()=>socket.destroy(new Error("Agent is not responding.")));
   socket.write(JSON.stringify({op})+"\n");

@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import type { Reading } from "./independent.ts";
 import type { Review } from "./meaning.ts";
 
@@ -49,7 +50,7 @@ export function checkComparison(r: Drafts, review: Review, count: number) {
   const covered = new Set<number>();
   const added = new Set<number>();
   function fail(message: string): never {
-    throw new Error("Incomplete comparison. " + message + " Use /goal resume to retry.");
+    throw new ReviewValidationError("Incomplete comparison. " + message);
   }
   const decisions = review.decisions;
   if (!Array.isArray(decisions)) fail("Missing decisions.");

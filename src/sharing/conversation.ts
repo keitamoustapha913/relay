@@ -6,7 +6,7 @@ import { documentText } from "../goals/autonomous.ts";
 import { readReports } from "../terminal/activity.ts";
 import { parseVisual, renderVisual } from "../terminal/visual.ts";
 
-export type Message = { who: "You" | "Relay" | "Report"; text: string; time: number; run?: string };
+export type Message = { who: "You" | "Relay" | "Report"; text: string; time: number; run?: string; kind?:"checkpoint"|"discussion"; agents?:boolean };
 const path = (id: string) => resolve(directory, id + ".messages.jsonl");
 export const plain = (s: string) => stripVTControlCharacters(s).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g,"");
 
@@ -83,10 +83,11 @@ export class Conversation {
       } catch { this.warning = "Could not recover all older messages."; }
     }
   }
-  add(who: "You"|"Relay", text: string, run?: string) {
-    if (text.trim()) this.messages.push({who,text:plain(text),run,time:Date.now()});
+  add(who: "You"|"Relay", text: string, run?: string, agents?:boolean, kind?:Message["kind"]) {
+    if (text.trim()) this.messages.push({who,text:plain(text),run,...(kind?{kind}:{}),agents,time:Date.now()});
     this.flush();
   }
+  copyToThread() { this.written = 0; this.flush(); }
   flush() {
     const id = this.id();
     if (!id || this.written === this.messages.length) return;

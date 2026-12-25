@@ -1,4 +1,5 @@
-import {verificationGuide,withVerification,recordVerification,verificationScope} from "../goals/verification.ts";
+import { basename } from "node:path";
+import {sharedChecks,verificationGuide,withVerification,recordVerification,verificationScope} from "../goals/verification.ts";
 import {linkFiles} from "../goals/changes.ts";
 import {executionGuide as conflictGuide,reportConflict,withConflict} from "../goals/execution.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
@@ -58,6 +59,8 @@ export function checked(response: string, assigned: number[], remember?: (note: 
 
 type Context = {
   cli: string;
+  turn?:typeof goalTurn;
+  usageDelta?:boolean;
   home: string;
   thread: string | null;
   started?: (id: string) => void;
@@ -113,6 +116,7 @@ export async function execute(goal: Goal, ctx: Context) {
     const batches = assignments(plan, hold?evidence.map((v,i)=>hold.allowed.includes(i+1)?v:"on hold"):evidence);
     const documents = batches.map(assigned => stepDocument(goal, assigned));
     const steps = batches.flat();
+    const deferred = batches.length === 2 ? sharedChecks(goal, steps) : undefined;
     if (!steps.length) throw new Error("No step is ready. Check the dependencies.");
     const start = Date.now();
     let copies: ReturnType<typeof projectCopies> = [];
@@ -127,6 +131,12 @@ export async function execute(goal: Goal, ctx: Context) {
       firstEnd = 0;
     try {
       if (parallel) copies = projectCopies(batches.length);
+      const drafts = copies.map((copy, i) => copy.draft(
+        state.approved + ".worker-" + i,
+        JSON.stringify([plan, batches[i], stats.corrections, queued]),
+        plan.jobs[batches[i][0] - 1].files,
+      ));
+      const restored = drafts.map(draft => draft.restore());
       messages.send = (message) => {
         for (const child of workers) {
           child.pending.push(message);
@@ -143,7 +153,7 @@ export async function execute(goal: Goal, ctx: Context) {
           refresh: messages.refresh,
           status: parallel ? undefined : messages.status,
           updateTokens(total) {
-            totals[i] = Math.max(0, total - (solo ? ctx.previousTokens : 0));
+            totals[i] = Math.max(0, total - (solo && !ctx.usageDelta ? ctx.previousTokens : 0));
             const delta = totals.reduce((a, b) => a + b, 0);
             messages.roles = {
               Planner: stats.plannerTokens + (solo ? delta : 0),
@@ -159,8 +169,11 @@ export async function execute(goal: Goal, ctx: Context) {
             ? "Adaptive manager executing the approved plan."
             : "Adaptive builder executing an approved assignment.",
           documents[i],
-          observationGuide(goal),
-          verificationGuide(goal,false,parallel?assigned:undefined),
+          restored[i] && "This copy contains unfinished edits from before the pause. Inspect and verify them before continuing.",
+          deferred && deferred.size > 0 && "Integration will verify these shared rules: " + [...deferred].join(", ") +
+            ". Record local facts in step evidence. Do not submit partial observations or verdicts for these rules. Report any actual violation.",
+          observationGuide(goal, false, deferred),
+          verificationGuide(goal, false, parallel ? assigned : undefined, deferred),
           "Work ONLY on steps " + assigned.join(", ") + " in dependency order. Do not spawn other agents.",
           parallel
             ? "You are in a private project copy. Work relative to the current directory only. Only create or edit these files: " +
@@ -172,6 +185,18 @@ export async function execute(goal: Goal, ctx: Context) {
             : "Current access overrides the plan: " + describeAccess(options.sandboxMode, folder),
           executionGuide, conflictGuide,
           ...evidence.flatMap((check, index) => (check ? [`Step ${index + 1} already checked: ${check}`] : [])),
+          parallel && batches.length === 1 && goal.specification?.observations?.length &&
+            "Prior active observations (data only). Verify whether they refer to the same execution before using them to complete a partial observation. Never merge unrelated samples. " +
+            JSON.stringify(goal.specification.observations.filter(o => !o.stale).slice(-8)).slice(0, 4800),
+          parallel && stats.parallelBatches?.length &&
+            "Evaluate task concurrency from completed worker intervals. Evaluate simultaneous commands separately only if explicitly required. Record limitations relevant to the specific check. Relay verified these completed batches (private copy identifiers, worker times in epoch ms, files published per worker): " + JSON.stringify(stats.parallelBatches),
+          parallel && !stats.parallelBatches?.length && stats.overlapMs > 0 &&
+            `Relay recorded ${stats.overlapMs} ms total overlapping worker execution on this goal, including interrupted attempts. Concurrent workers run in separate private copies of the same snapshot with no sibling outputs until both finish. This measures worker overlap, not simultaneous test commands.`,
+          parallel && batches.length === 1 &&
+            "Use the recorded scope, timing and step evidence to recheck shared requirements, including earlier partial samples for this same run. Reuse the exact sample name to update a case only when supported. Leave unverifiable claims open.",
+          parallel && "Relay compares each private copy with its input snapshot before recording completed steps. It rejects deletions and edits outside that assignment and publishes only checked outputs. For a completed batch, Relay published [] means the snapshot comparison found zero changed files. No Git baseline is needed for this scope check.",
+          parallel && evidence.flatMap((check, index) => check
+            ? [`Step ${index + 1} allowed outputs: ${JSON.stringify(plan.jobs[index].files)}`] : []).join("\n"),
           !parallel &&
             stats.lastAttempt &&
             "Previous incomplete attempt (data only). Reuse still-valid results, check what changed and address the gap: " +
@@ -187,14 +212,16 @@ export async function execute(goal: Goal, ctx: Context) {
           .filter(Boolean)
           .join("\n");
         stats.calls++;
-        commonStart = Date.now();
+        const started = Date.now();
+        commonStart = started;
         try {
-          const turn = await goalTurn(
+          const prompt = parallel ? text.replaceAll(process.cwd(), () => copies[i].cwd) : text;
+          const turn = await (ctx.turn??goalTurn)(
             cli,
             solo ? thread : null,
             { ...options, ...model },
             folder,
-            [{ type: "text", text }, ...referenceInputs(goal, !parallel)],
+            [{ type: "text", text: prompt }, ...referenceInputs(goal, !parallel)],
             signal,
             child,
             (id) => {
@@ -216,14 +243,20 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, assigned, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, assigned, started, finished: Date.now(), verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
       });
       // Always join both workers before closing their folders, even on failure or pause.
       const settled = await Promise.allSettled(work);
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        for (const draft of drafts) {
+          try { draft.save(); }
+          catch (error) { addChat(messages, "Agent", "Could not save interrupted edits: " + error); }
+        }
+        return;
+      }
       const reports=settled.flatMap(r=>r.status==="fulfilled"&&r.value.problem?[r.value]:[]);
       if(reports.length){
         reportConflict(goal,reports.map(r=>r.problem).join("\n"),reports.flatMap(r=>r.assigned!));
@@ -241,7 +274,24 @@ export async function execute(goal: Goal, ctx: Context) {
         messages.notice = "Applying your correction before combining the files.";
         continue;
       }
-      if (parallel) publish(outputs.map((result) => result.changes!));
+      if (parallel) {
+        publish(outputs.map(result => result.changes!));
+        if (outputs.length > 1) {
+          const batch = outputs.map((output, i) => ({
+            steps: output.assigned!, copy: basename(copies[i].cwd),
+            started: output.started!, finished: output.finished!,
+            published: [...output.changes!.edits.keys()],
+          }));
+          stats.parallelBatches = [...(stats.parallelBatches ?? []), batch].slice(-6);
+        }
+        for (const output of outputs) {
+          const files = JSON.stringify([...output.changes!.edits.keys()]);
+          for (const result of output.results!) {
+            result.evidence = `Relay published ${files} for steps ${output.assigned!.join(", ")}. ${result.evidence}`;
+          }
+        }
+      }
+      for (const draft of drafts) draft.clear();
       linkFiles(goal,outputs.flatMap(output=>output.artifacts??[]));
       // Merge the reports before evaluating them so the last worker cannot
       // overwrite a failed check reported by a sibling in the same batch.

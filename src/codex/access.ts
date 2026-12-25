@@ -1,8 +1,8 @@
 import type { ThreadOptions } from "@openai/codex-sdk";
 import type { Pair } from "../pair/pair.ts";
 
-export function describeAccess(sandbox: ThreadOptions["sandboxMode"], folder?: string) {
-  const cwd = JSON.stringify(process.cwd());
+export function describeAccess(sandbox: ThreadOptions["sandboxMode"], folder?: string, directory=process.cwd()) {
+  const cwd = JSON.stringify(directory);
   if (sandbox === "danger-full-access") return "Full access as your computer user, including network access. System permissions and sign-ins still apply.";
   if (sandbox === "read-only") return "Read-only. Inspect files and run read-only commands. No file changes or network access.";
   return `Workspace. Edit files in ${cwd}${folder ? " and " + JSON.stringify(folder) : ""}. Commands run with restricted access. No network access.`;

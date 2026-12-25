@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { numbered, type Decision, type Drafts } from "./reconciliation.ts";
 import type { Specification } from "./specification.ts";
 type Row = NonNullable<Specification["requirements"]>[number];
@@ -93,7 +94,7 @@ export function fidelityAudit(drafts: Drafts, decisions: Decision[], rows: Row[]
               normalize(row.text) === normalize(candidate.text),
           )
         )
-          throw new Error(id + " · An invented demand remains in the final list. Use /goal resume to retry.");
+          throw new ReviewValidationError(id + " · An invented demand remains in the final list.");
         invented.add(id);
         details.push(
           "Invented · " +
@@ -145,8 +146,8 @@ export function fidelityAudit(drafts: Drafts, decisions: Decision[], rows: Row[]
     if (row.match !== "exact") continue;
     const swap = changed(row.quote, row.text);
     if (swap)
-      throw new Error(
-        row.id + " · The final wording still changes the original " + swap + ". Use /goal resume to retry.",
+      throw new ReviewValidationError(
+        row.id + " · The final wording still changes the original " + swap + ".",
       );
   }
   return [
