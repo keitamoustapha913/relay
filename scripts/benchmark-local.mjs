@@ -21,7 +21,8 @@ const server = createServer((_, response) => {
   response.setHeader("Content-Type", "application/json");
   response.end(JSON.stringify({ ready: !faulty }));
 });
-const edges = process.argv.includes("--edges");
+const routine = process.argv.includes("--routine");
+const edges = routine || process.argv.includes("--edges");
 const examples = {
   file: "The file only contains the lowercase spelling installation.",
   json: "The port is stored as a string instead of a number.",
@@ -190,7 +191,27 @@ try {
         });
       linkTools(reports, [event]);
       recordVerification(goal, reports);
-      if (edges) await inspection.review(goal, [event], true, reader, AbortSignal.timeout(180000));
+      const tools = [event];
+      if (routine && task !== "api") {
+        for (const command of ["wc -l " + file, "wc -lc " + file, "stat -c %s " + file, "wc -l " + file]) {
+          const [name, ...args] = command.split(" ");
+          const { stdout } = await exec(name, args, { cwd: root, timeout: 6000 });
+          tools.push(
+            toolEvidence(
+              {
+                type: "commandExecution",
+                command,
+                aggregatedOutput: stdout,
+                cwd: root,
+                exitCode: 0,
+                status: "completed",
+              },
+              "workspace-write",
+            ),
+          );
+        }
+      }
+      if (edges) await inspection.review(goal, tools, true, reader, AbortSignal.timeout(180000));
       else await reviewMethods(s, reader, AbortSignal.timeout(100000), snapshot(root));
       const ms = Math.round(performance.now() - start);
       const items = assessment(s).items;
@@ -217,6 +238,7 @@ try {
           calls: costs.calls,
           ...(edges
             ? {
+                ...(routine ? { diagnostics: tools.length - 1, reconciled: costs.reconciled ?? 0 } : {}),
                 primary: items[0].status,
                 discovery: costs.costs?.discovery?.tokens ?? 0,
                 localScans: costs.localScans ?? 0,

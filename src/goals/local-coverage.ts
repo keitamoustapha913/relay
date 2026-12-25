@@ -1,7 +1,8 @@
 import { lstatSync, opendirSync } from "node:fs";
 import { join } from "node:path";
 import { contract, core } from "./contracts.ts";
-import { commandResult, digest, type Snapshot, type Evidence } from "./evidence.ts";
+import { routine } from "./routine.ts";
+import { digest, type Snapshot, type Evidence } from "./evidence.ts";
 import { ruleFor } from "./local-rules.ts";
 import { baseline } from "./local-observation.ts";
 import type { Specification } from "./specification.ts";
@@ -122,28 +123,8 @@ export function completeChanges(
     }
   }
   if (changes.some((e) => e.kind === "removed" || !accounted.has(e.artifact))) return;
-  for (const tool of tools) {
-    const run = commandResult(tool);
-    if (
-      !run ||
-      run.exit !== 0 ||
-      run.cwd !== now.root ||
-      tool.incomplete ||
-      tool.failed ||
-      tool.ineligibleForExclusion
-    )
-      return;
-    const cmd = run.method.replace(/^\/(?:usr\/)?bin\/(?:ba)?sh -l?c '([^']+)'$/, "$1");
-    if (
-      ![...accounted.keys()].some((path) => {
-        const text = now.files.get(path)!;
-        if (cmd === "wc -c " + path)
-          return run.output.trim().split(/\s+/).join(" ") === Buffer.byteLength(text) + " " + path;
-        return (cmd === "cat " + path || cmd === "cat -- " + path) && run.output === text;
-      })
-    )
-      return;
-  }
+  const paths = [...accounted.keys()];
+  if (!tools.every((tool) => paths.some((path) => routine(tool, path, before, now)))) return;
   return {
     seal: p.seal,
     files: [...accounted],

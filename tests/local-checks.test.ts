@@ -363,6 +363,8 @@ async function edgeFixture(
     executable?: boolean;
     missing?: boolean;
     duplicate?: boolean;
+    reread?: boolean;
+    precheck?: boolean;
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "relay-edges-"));
@@ -397,6 +399,21 @@ async function edgeFixture(
   spec.protocol!.seal = core(spec);
   const scanner = independentInspection(dir);
   scanner.start(goal);
+  const prior = opts.precheck
+    ? toolEvidence(
+        {
+          type: "commandExecution",
+          cwd: dir,
+          command:
+            "if test -e notes.txt || test -L notes.txt; then ls -ld notes.txt; else echo 'notes.txt is absent'; fi",
+          aggregatedOutput: "notes.txt is absent\n",
+          exitCode: 0,
+          status: "completed",
+        },
+        "workspace-write",
+      )
+    : undefined;
+  if (prior) await new Promise((resolve) => setTimeout(resolve, 15));
   const text = opts.text ?? "Installation\n";
   const path = join(dir, "notes.txt");
   writeFileSync(path, text);
@@ -439,10 +456,25 @@ async function edgeFixture(
           }
         : {}),
     }));
-  linkTools(reports, [event]);
+  const reads = [event];
+  if (opts.reread)
+    reads.push(
+      toolEvidence(
+        {
+          type: "commandExecution",
+          command: method,
+          cwd: dir,
+          status: "completed",
+          exitCode: 0,
+          aggregatedOutput: text,
+        },
+        "workspace-write",
+      )!,
+    );
+  linkTools(reports, reads);
   recordVerification(goal, reports);
   if (opts.revised) spec.protocol!.request += " Never alter other files.";
-  const tools = [event];
+  const tools = prior ? [prior, ...reads] : reads;
   if (opts.extraTool) tools.push({ ...event, method: "other command", text: "Installation", failed: true });
   const prompts: string[] = [];
   const read = async (prompt: string) => {
@@ -531,4 +563,32 @@ test("runtime edge checks need the same invocation and an incompatible outcome",
   assert.ok(!supported(api, "The same GET returns HTTP 200 with count set to 3.0."));
   assert.ok(!supported(api, "The same GET returns HTTP 200 with total set to 2."));
   assert.ok(!supported(api, "A different request returns HTTP 400."));
+});
+
+test("repeat reads retain one authentic result per check and only fresh results shorten final review", async () => {
+  const { goal, spec, prompts, items, scanner, path, signal, read } = await edgeFixture({ reread: true });
+  assert.equal(prompts.length, 0);
+  assert.ok(items.every((i) => i.status === "passed"));
+  const summary = verificationGuide(goal);
+  assert.match(summary, /Current independently checked results/);
+  assert.match(summary, /VER-0002/);
+  assert.doesNotMatch(summary, /Direct checks/);
+  spec.inspection!.pending = "Needs review";
+  assert.doesNotMatch(verificationGuide(goal), /Current independently checked results/);
+  delete spec.inspection!.pending;
+  writeFileSync(path, "Changed result");
+  inspect(goal, join(path, ".."));
+  assert.doesNotMatch(verificationGuide(goal), /Current independently checked results/);
+  await scanner.review(goal, [], true, read, signal);
+  assert.equal(prompts.length, 1);
+});
+
+test("a witnessed absence before creation cannot invalidate the checked final file", async () => {
+  const { spec, items, prompts } = await edgeFixture({ precheck: true });
+  assert.equal(prompts.length, 0);
+  assert.equal(spec.inspection?.reconciled, 2);
+  assert.ok(items.every((i) => i.status === "passed"));
+  const changed = await edgeFixture({ precheck: true, text: "Incorrect\n" });
+  assert.ok(changed.items.every((i) => i.status === "failed"));
+  assert.equal(changed.spec.inspection?.coverage, undefined);
 });

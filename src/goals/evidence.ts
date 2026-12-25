@@ -24,6 +24,7 @@ export type Evidence = {
   failed?: boolean;
   incomplete?: boolean;
   ineligibleForExclusion?: boolean;
+  omittedResults?: boolean;
   artifact: string;
   text: string;
   kind: "created" | "modified" | "removed" | "observed";

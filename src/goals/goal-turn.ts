@@ -1,3 +1,4 @@
+import {repeatGuard} from "./routine.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -39,6 +40,8 @@ export async function goalTurn(
   outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(),
 ) {
   let response = "";
+  let activeTurn:string|undefined;
+  const repeated=repeatGuard();
   const observations: Evidence[] = [];
   // A turn can start with many reads. Keep recent verification output
   // separately so it does not increase the feature inspector’s prompt.
@@ -74,6 +77,7 @@ export async function goalTurn(
         });
       } else if (id === 3) {
         const turnId = result.turn.id;
+        activeTurn=turnId;
         interrupt = () => send("turn/interrupt", 4, { threadId, turnId });
         signal.addEventListener("abort", interrupt, { once: true });
         if (signal.aborted) interrupt();
@@ -84,6 +88,7 @@ export async function goalTurn(
             notice("Checking your message at the next safe stopping point.");
             return;
           }
+          repeated({type:"correction"});
           included++;
           const key = request++;
           waiting.set(key, message);
@@ -113,6 +118,9 @@ export async function goalTurn(
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
             const observed = toolEvidence(item,options.sandboxMode);
+            const hint=repeated(item,observed);
+            if(hint && activeTurn && !signal.aborted && !messages.pending.length && options.sandboxMode!=="read-only")
+              send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(hint)]});
             if (observed) {
               // Adaptive copies have their own absolute working directory.
               // Use the corresponding relative path in the published project.
@@ -124,7 +132,10 @@ export async function goalTurn(
             if (observed && discovery && observations.length < 8) observations.push(observed);
             else if (discovery) {
               // An omitted result could contradict an earlier exclusion.
-              for (const prior of observations) prior.ineligibleForExclusion = true;
+              for (const prior of observations) {
+                prior.ineligibleForExclusion = true;
+                prior.omittedResults = true;
+              }
             }
           }
           const types: Record<string, string> = {

@@ -288,3 +288,85 @@ in 85.3 and 90.6 seconds respectively. Extra command output still required
 discovery. The generated plans differed. These wall times include planning
 and execution, while token counts cover only inspection. No general speed
 guarantee follows from this sample.
+
+## Routine observations and evidence reuse (5AD–5AE)
+
+Relay compares supported command results with its own view of the project.
+For example, it checks the byte and newline counts from `wc`, selected
+`stat` fields and file fingerprints from `sha256sum`. The current file,
+command, location, permission context and output must agree. A missing-file
+message before creation can be explained by a complete starting inventory
+and a later verified file. A message saying “Saved” cannot establish a pass.
+Only narrowly recognized operations qualify. No shell text is evaluated.
+
+These rules work across project types. They do not interpret arbitrary shell
+scripts, database queries, test summaries or network responses. Changed files
+and unsupported results remain available for independent review. If the
+sequence is known, the reviewer receives the relative order of tool results
+and subsequent file versions. Historical effects still matter.
+
+Repeated identical direct reads in one turn can share the latest authenticated
+receipt. They cannot count as two independent methods. With current evidence
+for every required result, the builder gets a shorter review listing each
+target and observation. It must still compare them with the approved plan.
+Invalidated checks, failed methods, incomplete scans and new requirements
+retain the ordinary verification path. Relay can send one reminder per turn
+after consecutive identical reads or failures. The model controls its commands.
+The reminder does not veto required repetitions or grant additional access.
+
+### Diagnostics benchmark
+
+Run `node scripts/benchmark-local.mjs --routine --luna` with Node 24, GNU
+coreutils and curl. Model requests are metered. To repeat the baseline, copy
+the script into the scripts directory at commit `29517de`. The same driver
+runs both versions against real outputs wrapped as tool events. Each task
+includes a correct implementation and one defect. Both report success.
+The first four pairs each include four additional diagnostics per case,
+including a repeat. The HTTP pair has none and serves as a control.
+This measures evidence and discovery, excluding the cost of building.
+
+| Case pair | Previous tokens | Updated tokens | Previous seconds | Updated seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Text file | 7,986 | 7,958 | 11.337 | 13.720 |
+| JSON configuration | 12,213 | 8,028 | 19.018 | 12.731 |
+| CSV records | 8,101 | 11,933 | 13.165 | 21.721 |
+| Command output | 16,396 | 11,943 | 27.713 | 19.202 |
+| HTTP response | 12,118 | 12,165 | 17.430 | 18.071 |
+| Total | 56,814 | 52,027 | 88.663 | 85.445 |
+
+In this single comparison, inspector calls fell from 14 to 13. Both versions
+rejected all five defects. Two baseline rejections had unfinished discovery,
+and the baseline incorrectly rejected the working command. The new version
+made ten correct decisions with no pending reviews. The correct text and
+JSON tasks used zero inspector tokens. Finishing the review of failed cases
+can cost more. The changes do not demonstrate consistent speed gains.
+The comparison preceded follow-up improvements to handling earlier absence
+messages, serialized quotes and review timing.
+
+### Live autonomous comparison
+
+The same prompt, `File notes.txt must contain "Installation".`, ran in fresh
+temporary folders with workspace permissions and one approval. Both the
+baseline and final build produced the correct file and passed both checks.
+These totals include cached input. The first three rows group the main
+Astra thread's recorded requests by stage. Luna ran separately.
+
+| Activity | Previous tokens | Updated tokens |
+| --- | ---: | ---: |
+| Reading and planning | 77,506 | 77,591 |
+| Builder work | 74,647 | 102,463 |
+| Final review | 86,752 | 28,536 |
+| Independent inspection | 4,022 | 0 |
+| Total | 242,927 | 208,590 |
+
+Time fell from 75.49 to 69.87 seconds. The updated builder made an extra
+request during implementation. Final review used one request and no tools,
+down from three requests and two tool calls. The initial absence and the
+verified new file were both accounted for locally. The plans and tool choices
+varied, so this is a single comparison and not a prediction of cost savings.
+
+Three interim development runs used 240,491, 213,176 and 309,402 total
+tokens respectively. The first passed. Two paused despite a correct file.
+One uncovered an exact serialized quote including the filename. The other
+treated an earlier absence as a current violation. Both cases now have
+regression tests. Unsupported diagnostics can still require model review.

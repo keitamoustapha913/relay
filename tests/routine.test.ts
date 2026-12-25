@@ -1,0 +1,119 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, rmSync, chmodSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { digest, snapshot, toolEvidence } from "../src/goals/evidence.ts";
+import { identicalReads, metadataOnly, repeatGuard, routine } from "../src/goals/routine.ts";
+
+const root = mkdtempSync(join(tmpdir(), "relay-observation-"));
+test.after(() => rmSync(root, { recursive: true, force: true }));
+function event(command: string, aggregatedOutput: string, exitCode = 0, cwd = root, access = "workspace-write") {
+  return toolEvidence(
+    {
+      type: "commandExecution",
+      command,
+      cwd,
+      exitCode,
+      status: exitCode ? "failed" : "completed",
+      aggregatedOutput,
+    },
+    access,
+  )!;
+}
+test("count real bytes and LF endings, including Unicode and a missing final newline", () => {
+  const text = "Résumé\r\nTwo";
+  writeFileSync(join(root, "result.txt"), text);
+  chmodSync(join(root, "result.txt"), 0o640);
+  const now = snapshot(root);
+  for (const [cmd, out] of [
+    ["wc -l", "1 result.txt"],
+    ["wc -lc", " 1  13 result.txt"],
+    ["wc -cl", "1 13 result.txt"],
+    ["stat -c %s", "13"],
+    ["stat -c %a", "640"],
+    ["stat -c '%n %F'", "result.txt regular file"],
+    ["sha256sum", digest(text) + "  result.txt"],
+  ]) {
+    const tool = event(cmd + " result.txt", out + "\n");
+    assert.ok(metadataOnly(tool, now), cmd);
+    assert.ok(!metadataOnly(event(cmd + " result.txt", out + " wrong"), now));
+    assert.ok(!metadataOnly(structuredClone(tool), now));
+  }
+  assert.ok(metadataOnly(event("/bin/bash -lc 'wc -c result.txt'", "13 result.txt"), now));
+  for (const obs of [
+    event("wc -l result.txt", "2 result.txt"),
+    event("wc -l result.txt", "1 result.txt", 1),
+    event("wc -l result.txt", "1 result.txt", 0, "/tmp"),
+    event("echo 1 result.txt", "1 result.txt"),
+    event("wc -l result.txt && pwd", "1 result.txt"),
+    event("wc -l result.txt", "1 another.txt"),
+  ])
+    assert.equal(metadataOnly(obs, now), false);
+  assert.equal(metadataOnly(event("wc -l result.txt", "1 result.txt"), { ...now, limited: true }), false);
+});
+test("status messages need actual initial and final states and a matching safe operation", async () => {
+  const before = snapshot(root);
+  const missing = event(
+    "/bin/bash -lc 'ls -ld memo.txt'",
+    "ls: cannot access 'memo.txt': No such file or directory",
+    2,
+  );
+  const denied = event("/bin/bash -lc 'ls -ld memo.txt'", "ls: cannot access 'memo.txt': Permission denied", 2);
+  const absent = event("test -e memo.txt || echo 'memo.txt is missing'", "memo.txt is missing");
+  const earlier = event(
+    "if test -e memo.txt || test -L memo.txt; then ls -ld memo.txt; else echo 'memo.txt is absent'; fi",
+    "memo.txt is absent",
+  );
+  // Put the subsequent creation beyond the filesystem timestamp tick.
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  writeFileSync(join(root, "memo.txt"), "Example\n");
+  const now = snapshot(root);
+  const cmd = "set -C; printf 'Example\\n' > memo.txt && test -s memo.txt && echo 'Saved memo.txt'";
+  assert.ok(routine(earlier, "memo.txt", before, now));
+  assert.ok(routine(missing, "memo.txt", before, now));
+  assert.ok(!routine(denied, "memo.txt", before, now));
+  assert.ok(routine(absent, "memo.txt", before, now));
+  assert.ok(!routine(absent, "memo.txt", now, now));
+  assert.ok(routine(event(cmd, "Saved memo.txt"), "memo.txt", before, now));
+  assert.ok(!routine(event("echo 'Saved memo.txt'", "Saved memo.txt"), "memo.txt", before, now));
+  assert.ok(!routine(event(cmd.replace("Example", "Another"), "Saved memo.txt"), "memo.txt", before, now));
+  const diag =
+    "if [ ! -e memo.txt ] && [ ! -L memo.txt ]; then set -C; printf 'Example\\n' > memo.txt && stat -c '%n %F' memo.txt; else echo 'Already exists'; fi";
+  assert.ok(routine(event(diag, "memo.txt regular file"), "memo.txt", before, now));
+  assert.ok(!routine(event(diag, "memo.txt wrong"), "memo.txt", before, now));
+});
+test("only identical authenticated reads can share the latest receipt", () => {
+  const first = event("cat memo.txt", "Example\n");
+  assert.ok(identicalReads([first, event("cat memo.txt", "Example\n")]));
+  for (const other of [
+    event("cat memo.txt", "Example"),
+    event("cat memo.txt", "Example\n", 1),
+    event("cat memo.txt", "Example\n", 0, root, "read-only"),
+    event("cat other.txt", "Example\n"),
+    structuredClone(first),
+  ])
+    assert.ok(!identicalReads([first, other]));
+  const cli = event("node run.mjs", "Example\n");
+  assert.ok(!identicalReads([cli, cli]));
+});
+test("one repeat reminder per turn, with changed inputs and edits breaking the streak", () => {
+  const guard = repeatGuard(),
+    item = { type: "commandExecution" };
+  const a = event("cat memo.txt", "Example\n");
+  assert.equal(guard(item, a), undefined);
+  guard({ type: "fileChange" });
+  assert.equal(guard(item, a), undefined);
+  assert.equal(guard(item, event("cat memo.txt", "Change\n")), undefined);
+  assert.equal(guard(item, a), undefined);
+  assert.match(guard(item, a)!, /Reuse/);
+  assert.equal(guard(item, a), undefined);
+  const second = repeatGuard(),
+    failure = event("node check.mjs", "Failed with error", 1);
+  second(item, failure);
+  assert.match(second(item, failure)!, /failed twice/);
+  const third = repeatGuard(),
+    testRun = event("node check.mjs", "Test passed");
+  third(item, testRun);
+  assert.equal(third(item, testRun), undefined);
+});

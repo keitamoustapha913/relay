@@ -436,3 +436,46 @@ test("only the exact serialized observation may stand for the full input", async
     assert.equal(!!spec.inspection?.pending, !!extra);
   }
 });
+
+test("an inspector quoting both the artifact and full text must match both exactly", async () => {
+  for (const name of ["guide.md", "invented.md"]) {
+    const { goal, session, file, spec } = project();
+    session.start(goal);
+    writeFileSync(file, feature.quote + "\n");
+    const quote = '"artifact":' + JSON.stringify(name) + ',"text":' + JSON.stringify(feature.quote + "\n");
+    await session.review(goal, [], true, async () => answer({ ...feature, quote }), signal);
+    assert.equal(!!spec.inspection?.pending, name !== "guide.md");
+  }
+});
+
+test("fallback review distinguishes earlier observations from the current file", async () => {
+  const { goal, session, root, file } = project(false);
+  session.start(goal);
+  const event = toolEvidence(
+    {
+      type: "commandExecution",
+      command: "node status.mjs",
+      aggregatedOutput: "The file does not exist yet.",
+      cwd: root,
+      exitCode: 0,
+      status: "completed",
+    },
+    "workspace-write",
+  )!;
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  writeFileSync(file, "New guide");
+  let sent = "";
+  await session.review(
+    goal,
+    [event],
+    true,
+    async (prompt) => {
+      sent = prompt;
+      return answer();
+    },
+    signal,
+  );
+  assert.match(sent, /"earlier":\[\[1,\[0\]\]\]/);
+  assert.match(sent, /The file does not exist yet/);
+  assert.match(sent, /New guide/);
+});

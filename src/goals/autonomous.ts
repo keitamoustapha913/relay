@@ -297,7 +297,7 @@ Plan: 2 | 1,3
 The number before | is the approved step you are working on (0 for overall review).
 After | list ALL currently verified approved step numbers, separated by commas, or leave empty.
 Use the original plan numbering, never your own subtask numbers. Do not mark anything complete
-until you have checked it. During final review use the number you are rechecking.
+until you have checked it. During final review use 0 for a single combined update when reviewing current evidence. Only send separate step updates if more work is needed.
 Whenever a step is verified, include a separate line in that same progress message:
 Result 1: What you did | How you checked and what you observed
 Use the actual step number. Explain what changed for the user and why it matters. Keep both parts short, concrete, and beginner-friendly.

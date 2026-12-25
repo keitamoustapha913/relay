@@ -1,3 +1,4 @@
+import { identicalReads } from "./routine.ts";
 import { core } from "./contracts.ts";
 import { ruleFor, localProbe } from "./local-rules.ts";
 import { observeLocal } from "./local-observation.ts";
@@ -208,6 +209,7 @@ export function attach(target: object, item: object, quote: unknown, tools = wor
   }
   const hits = matches(quote.trim());
   if (!hits.length) return;
+  if (hits.length > 1 && identicalReads(hits)) hits.splice(0, hits.length - 1);
   const t = hits[0];
   const problem = hits.some((h) => h.text !== t.text || h.artifact !== t.artifact)
     ? "Quote one unambiguous test result."
