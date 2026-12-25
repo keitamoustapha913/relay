@@ -1,3 +1,4 @@
+import {performanceMode} from "./performance.ts";
 import { sharedSchema } from "./work-report.ts";
 import { checkContext } from "./work-context.ts";
 import { guidanceMode, verificationInstructions } from "./guidance.ts";
@@ -703,6 +704,14 @@ const fields = {
   observed: text,
   limitation: text,
 };
+export function directIds(goal:Goal) {
+  const spec=goal.specification;
+  if (!performanceMode("aw") || !goal.autonomous || goal.pair || goal.adaptive ||
+      !spec?.protocol || !spec.verification || spec.integrityIssue) return [];
+  return assessment(spec).gaps.flatMap(({check:c,report})=>
+    !report && !c.retired && !c.workflow && !c.outdated && !c.challenge?.limits.length &&
+    ruleFor(spec,contract(spec,c)) ? [c.id] : []);
+}
 export function withVerification(goal: Goal, schema: { required: string[]; properties: object }, shared = false) {
   const checks = goal.specification?.verification?.checks.filter((c) => !c.retired);
   if (!checks?.length) return schema;
@@ -729,7 +738,7 @@ export function withVerification(goal: Goal, schema: { required: string[]; prope
       },
       verification: {
         type: "array",
-        items: shared ? sharedSchema(properties) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
+        items: shared ? sharedSchema(properties,directIds(goal)) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
       },
     },
   };
@@ -898,7 +907,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
     allowed = verificationScope(goal, steps);
   const local: string[][] = [];
   const governing = new Map<string, ReturnType<typeof expectation>["rules"][number]>();
-  function targets(c: Check) {
+  const targets = (c: Check) => {
     const target = expectation(spec, c);
     const rule = spec.protocol && ruleFor(spec, contract(spec, c));
     if (rule && !planner)
@@ -915,7 +924,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
       target.rules.map((r) => r.id),
       ...(c.challenge?.limits.length ? [c.challenge.limits] : []),
     ];
-  }
+  };
   const selected = rows
     .filter((r) => !r.reason && !deferred?.has(r.row.id) && (!allowed || allowed.has(r.row.id)))
     .flatMap((r) =>

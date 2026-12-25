@@ -1,5 +1,7 @@
+import {connectedPlanner} from "./codex/planner.ts";
+import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
-import { workReport, sharedReportGuide } from "./goals/work-report.ts";
+import { workReport, sharedReportGuide, compactReportGuide } from "./goals/work-report.ts";
 import { guidanceMode } from "./goals/guidance.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewInstruction, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
@@ -13,7 +15,7 @@ import {savedLogicIssues} from "./goals/governing.ts";
 import {authorize} from "./goals/witness.ts";
 import {completion,guardResume,inspectSaved} from "./goals/completion.ts";
 import {inspect,capture,regressionGuide} from "./goals/regression.ts";
-import {ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
+import {directIds,ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
@@ -45,7 +47,7 @@ import { formatDirection } from "./pair/direction.ts";
 import { describeAccess } from "./codex/access.ts";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { globSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { globSync, opendirSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { workspace, localChats } from "./codex/workspace.ts";
@@ -522,15 +524,21 @@ relay --version        Show the installed version`);
           if (thread.id) saveGoal(thread.id, goal);
         }
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
-        const planner = openThread({ ...options, ...(switchedRoles(goal)?{}:pair?.planner), sandboxMode: "read-only" }, thread.id);
+        const controller = new AbortController();
+        const planningOptions:ThreadOptions = { ...options, ...(switchedRoles(goal)?{}:pair?.planner), sandboxMode:"read-only" };
+        const live = performanceMode("av") && memory && !thread.id && !folder && !goal.references.length && !goal.guardKey
+          ? connectedPlanner(cli,planningOptions,controller.signal) : undefined;
+        const planner = live?.thread ?? openThread(planningOptions, thread.id);
+        const planTime=timer("planning");
         const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
         planning.start(goal.specification ? "Reading the original requirements" : "Preparing a plan", "Planner");
         const stop = showActivity(planning);
-        const controller = new AbortController();
         track(goal,"running",()=>controller.abort());
         const startedAt=Date.now();
         draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace",
-          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner")),memory).finally(()=>{
+          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner")),memory).finally(async()=>{
+          await live?.close();
+          planTime();
           if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;
           stop();
         });
@@ -574,7 +582,9 @@ relay --version        Show the installed version`);
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
       const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ";
+      metric("approval.wait");
       let answer = await ask(approvalPrompt);
+      metric("approval.answer");
       while (answer && /^\/goal\s/i.test(answer)) {
         const report = reviewRequest(goal, answer.slice(5).trim());
         if (report === undefined) break;
@@ -888,7 +898,7 @@ relay --version        Show the installed version`);
         saveRun(thread.id!);
         if (goal.status==="blocked") return showGoal(goal);
       }
-      const inspection=independentInspection();
+      const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive);
       inspection.start(goal);
       if(thread.id && goal.specification?.inspection)saveRun(thread.id);
       let luna:string|undefined;
@@ -902,7 +912,8 @@ relay --version        Show the installed version`);
           return luna;
         });
         const state=goal.specification.inspection, before=state.calls, tokens=state.tokens;
-        await inspection.review(goal,observations,final,read,controller.signal);
+        const inspected=timer("inspection");
+        await inspection.review(goal,observations,final,read,controller.signal).finally(()=>inspected({calls:state.calls-before,tokens:state.tokens-tokens}));
         if(state.calls!==before){
           if(messages.roles)messages.roles.Inspector+=state.tokens-tokens;
           messages.tokens=(messages.tokens??0)+state.tokens-tokens;
@@ -965,10 +976,21 @@ relay --version        Show the installed version`);
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (offer) input.push({type:"text", text:reviewInstruction});
+        const direct = offer ? directIds(goal) : [];
         const expand = offer && guidanceMode() !== "original"
-          ? workReport(goal.specification!.verification!.checks) : undefined;
-        if (expand) input.push({type:"text", text:sharedReportGuide});
+          ? workReport(goal.specification!.verification!.checks,direct) : undefined;
+        if (expand) input.push({type:"text", text:sharedReportGuide+(direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
         if (recall) input.push({type:"text", text:focusGuide});
+        if (performanceMode("av") && goal.autonomous && !pair && !planning) {
+          let current="";
+          try {
+            const dir=opendirSync(process.cwd());
+            try {
+              if (!dir.readSync()) current=" Relay just inspected this working directory. It is empty. Skip a redundant listing. Still guard against concurrent changes.";
+            } finally {dir.closeSync();}
+          } catch { /* Leave inspection to the worker. */ }
+          input.push({type:"text",text:batchAdvice+current});
+        }
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
@@ -998,10 +1020,11 @@ relay --version        Show the installed version`);
         }
         if (privateTurn) messages.status.remaining = "100%";
         const progress = liveProgress(goal, messages);
-        let turn;
+        let turn:Awaited<ReturnType<typeof goalTurn>>;
         try {
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
             : withObservations(goal,goal.autonomous ? (offer ? withReview(workSchema) : workSchema) : goal.specification ? defaultGoalSchema : checkpointSchema);
+          const endWork=timer("worker");
           turn = await goalTurn(cli, privateTurn ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
             messages, id => {
               if (privateTurn) linkBuilder(home, thread.id!, id);
@@ -1010,7 +1033,7 @@ relay --version        Show the installed version`);
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand), privateTurn ? "isolated" : pair ? "shared" : undefined,
-            undefined, () => [verificationGuide(goal, planning, undefined, true), recall].filter(Boolean).join("\n")).finally(progress.stop);
+            undefined, () => [verificationGuide(goal, planning, undefined, true), recall].filter(Boolean).join("\n")).finally(()=>{endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
           const report = JSON.parse(turn.response);
           const problem = goal.autonomous && report.conflict?.trim();

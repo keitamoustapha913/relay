@@ -587,3 +587,4 @@ Relay can also reuse verified source text and share repeated verification instru
 See [shared verification reports and benchmark results](docs/report-efficiency.md) for automatic evidence capture.
 See [focused execution and memory benchmarks](docs/focus-efficiency.md) for the autonomous worker handoff.
 See [planning depth and shared evidence](docs/depth-efficiency.md) for the default optimizations and five-way comparison.
+See [request timing and combined planning](docs/performance.md) for the execution switches, safety boundaries and six-task comparison.

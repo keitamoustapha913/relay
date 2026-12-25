@@ -1,3 +1,4 @@
+import {metric} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
@@ -123,6 +124,8 @@ export async function goalTurn(
         if (method === "thread/tokenUsage/updated") {
           const total = params.tokenUsage.total?.totalTokens;
           const used = params.tokenUsage.last?.totalTokens;
+          const u=params.tokenUsage.last;
+          if(u && activeTurn)metric("worker.usage",{input:u.inputTokens,cached:u.cachedInputTokens,output:u.outputTokens});
           const limit = params.tokenUsage.modelContextWindow;
           if (messages.status && Number.isFinite(used) && limit > 0) {
             messages.status.remaining = Math.round(100 * Math.max(0, 1 - used / limit)) + "%";

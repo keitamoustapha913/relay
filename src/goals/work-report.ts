@@ -1,3 +1,4 @@
+import {localProbe} from "./local-rules.ts";
 import { commandText } from "./routine.ts";
 import type { Evidence } from "./evidence.ts";
 import type { Check } from "./verification.ts";
@@ -9,13 +10,17 @@ export const sharedReportGuide =
   "One group per shared observation: artifact, method, receipt and passes. Use the exact command as method and receipt='' for one unique short successful output, otherwise quote actual output once per group. " +
   "Each passes item explicitly asserts implemented and passed. Give id, distinct observed finding and applicable workflow/probe as usual. Relay supplies versions. Use full entries for every other result. Never omit contrary evidence.";
 
-export function sharedSchema(fields: Record<string, unknown>) {
+export const compactReportGuide =
+  "For listed Direct checks only, prefer {artifact,method,receipt,directIds:[...]} for the IDs you individually tested and confirmed from that exact complete result. Each ID explicitly asserts implementation, pass and (for a direct edge) the supplied attempt, rule held, reason and no measurements. Relay reconstructs these records and independently verifies them. Otherwise use ordinary groups or full records. Keep observations and reasons concise.";
+
+export function sharedSchema(fields: Record<string, unknown>, direct:string[] = []) {
   const record = (properties: Record<string, unknown>) => ({
     type: "object", additionalProperties: false, required: Object.keys(properties), properties,
   });
   const { id, observed, workflow, probe, artifact, method, receipt } = fields;
   const finding = record({ id, observed, ...(workflow ? { workflow } : {}), ...(probe ? { probe } : {}) });
   return { anyOf: [
+    ...(direct.length ? [record({artifact,method,receipt,directIds:{type:"array",minItems:1,items:{type:"string",enum:direct}}})] : []),
     record({ artifact, method, receipt, passes: { type: "array", minItems: 1, items: finding } }),
     record(fields),
   ] };
@@ -31,12 +36,24 @@ function capture(method: string, tools: Evidence[]) {
   return tool.text;
 }
 
-export function workReport(checks: Check[]) {
+export function workReport(checks: Check[], direct:string[] = []) {
   const versions = new Map(checks.filter(c => !c.retired).map(c => [c.id, c.version]));
   return (entries: unknown, tools: Evidence[]) => {
     if (!Array.isArray(entries)) return entries;
     return entries.flatMap(group => {
-      if (!group || typeof group !== "object" || !("passes" in group)) return [group];
+      if (!group || typeof group !== "object") return [group];
+      if ("directIds" in group) {
+        const {directIds,...rest}=group;
+        if ("passes" in rest || !Array.isArray(directIds) || !directIds.length ||
+            new Set(directIds).size!==directIds.length || !directIds.every(id=>direct.includes(id)))
+          throw Error("Invalid direct check references.");
+        group={...rest,passes:directIds.map(id=>({
+          id,observed:"Captured the complete result for "+id+".",
+          probe:checks.find(c=>c.id===id)?.challenge
+            ? {...localProbe(id),finding:"rule held",measurements:[]} : null,
+        }))};
+      }
+      if (!("passes" in group)) return [group];
       const { artifact, method, receipt, passes } = group;
       if (!Array.isArray(passes) || !passes.length || typeof artifact !== "string" ||
           typeof method !== "string" || typeof receipt !== "string" ||

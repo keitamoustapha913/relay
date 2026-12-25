@@ -1,3 +1,4 @@
+import {performanceMode,groupReviews} from "./performance.ts";
 import { enabled } from "./optimizations.ts";
 import { factBook, factGuide, confirmedFields, expandVerdict } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
@@ -972,13 +973,15 @@ export async function evaluateMethods(
     }
     jobs.set(key, { edge, data, key, family: pattern, targets: [audit] });
   }
-  const queue = [...jobs.values()];
+  const pending = [...jobs.values()];
+  const queue = factsFor && spec.protocol && performanceMode("av") && pending.length>1
+    ? groupReviews(pending) : pending;
   while (queue.length) {
     const batch = [queue.shift()!];
     let payload = pack(batch);
     const simple = (job: Job) => {
       const item = JSON.parse(job.data);
-      return item.target?.test?.depth <= 2 && !item.alternative && !item.gaps && !item.target.priorFailure;
+      return [1,2].includes(item.target?.test?.depth) && !item.alternative && !item.gaps && !item.target.priorFailure;
     };
     const compact = !!factsFor && !!spec.protocol && simple(batch[0]);
     while (queue.length && batch.length < (compact ? 18 : 12)) {
