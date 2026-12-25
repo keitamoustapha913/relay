@@ -40,6 +40,9 @@ const privatePath =
   /(^|\/)(?:\.|terminal-(?:builders|goals)(?:\/|$)|node_modules(?:\/|$)|vendor(?:\/|$)|coverage(?:\/|$)|.*(?:credentials?|secrets?|tokens?|passwords?|api[_-]?key)|auth\.json|id_rsa|id_ed25519|.*\.(?:p12|pfx|lock|log)$)/i;
 const secret =
   /-----BEGIN .*PRIVATE KEY|\b(?:sk-[\w-]{12,}|gh[pousr]_\w{12,}|AKIA[A-Z\d]{16}|Bearer\s+\S+)|(?:api[_-]?key|password|secret|token|authorization)["']?\s*[:=]\s*\S|:\/\/[^/\s]+:[^/\s]+@/i;
+export function privateFile(path: string) {
+  return privatePath.test(path);
+}
 export function safeText(value: string) {
   return (
     !/(?:password|passwd|secret|access[_-]?key|token|authorization|cookie|api[_-]?key)["']?\s*[:=]\s*["']?[^\s,}]+|\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=|[?&](?:sig|key|auth|token)=|-----BEGIN [^-]+PRIVATE KEY/i.test(
@@ -52,9 +55,33 @@ export function safeText(value: string) {
 
 // Inspect only selected non-secret method fields. Tool arguments, headers and
 // credentials are never forwarded wholesale or stored in the ledger.
+type Command = {
+  duration?: number;
+  method: string;
+  output: string;
+  exit: number;
+  cwd?: string;
+  access: string;
+  at: number;
+  text: string;
+};
+const executions = new WeakMap<object, Command>();
+function rememberCommand(item: object, command: Command) {
+  executions.set(item, Object.freeze(command));
+}
+export function linkCommand(source: { method: string; output: string; at?: number }, event: object) {
+  const command = executions.get(event);
+  if (command && command.method === source.method && command.text === source.output && command.at === source.at)
+    executions.set(source, command);
+}
+
+export function commandResult(source: object) {
+  return executions.get(source);
+}
 type ToolItem = {
   type: string;
   command?: string;
+  durationMs?: number;
   cwd?: string;
   arguments?: unknown;
   exitCode?: number | null;
@@ -88,7 +115,22 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     : Array.isArray(content)
       ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
       : "";
-  if (typeof data !== "string" || !safeText(data) || data.trim().length < 8) return;
+  if (typeof data !== "string" || !safeText(data)) return;
+  const measured =
+    command &&
+    !!access &&
+    !!item.cwd &&
+    Number.isInteger(item.exitCode) &&
+    item.exitCode! >= 0 &&
+    item.exitCode! <= 255 &&
+    !item.error &&
+    item.success !== false &&
+    (!item.status || item.status === "completed" || (item.status === "failed" && !!item.exitCode)) &&
+    data.length <= 1600 &&
+    !/truncated|timed out/i.test(data);
+  if (data.trim().length < 8 && !measured) return;
+  // A short command result remains available to the matching local check only.
+  // Never reuse a generated exit label as generic or exclusion evidence.
   const details: Record<string, string> = {};
   if (!command && item.arguments && typeof item.arguments === "object") {
     for (const [key, value] of Object.entries(item.arguments)) {
@@ -127,19 +169,35 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     // Keep diagnostic output available to the inspector. It cannot establish
     // absence if the test failed, the row was printed literally or data was cut.
     ...(data.trim().length > 1600 ||
+    data.trim().length < 8 ||
     failed ||
     (command && (item.exitCode !== 0 || !item.command || /(?:=false|\b(?:echo|printf)\b)/i.test(item.command)))
       ? { ineligibleForExclusion: true }
       : {}),
-    text: data.trim().slice(0, 1600),
+    text:
+      data.trim().length < 4
+        ? "Command exit " + item.exitCode + " output " + JSON.stringify(data)
+        : data.trim().slice(0, 1600),
   };
   if (
     evidence.method &&
+    data.trim().length >= 8 &&
     !evidence.failed &&
     !evidence.incomplete &&
     (command ? item.exitCode === 0 : item.success === true || item.status === "completed")
   )
     witness(evidence, item.type, evidence.method, evidence.text, evidence.at!, item.exitCode ?? undefined, access);
+  if (measured && evidence.method)
+    rememberCommand(evidence, {
+      duration: item.durationMs,
+      method: evidence.method,
+      output: data,
+      text: evidence.text,
+      cwd: item.cwd,
+      access: access!,
+      at: evidence.at!,
+      exit: item.exitCode!,
+    });
   return evidence;
 }
 

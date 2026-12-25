@@ -1,0 +1,353 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, chmodSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { jsonValue, csvRows, checkData } from "../src/goals/data-checks.ts";
+import { compileRule, localPlanning, template } from "../src/goals/local-rules.ts";
+import { baseline, observeLocal } from "../src/goals/local-observation.ts";
+import { snapshot, toolEvidence, linkCommand } from "../src/goals/evidence.ts";
+import { policy, core, criteria } from "../src/goals/contracts.ts";
+import { linkTools } from "../src/goals/adequacy.ts";
+import { assessment, reconcileChecks, recordVerification, verificationGuide } from "../src/goals/verification.ts";
+import { reviewMethods } from "../src/goals/methods.ts";
+import { independentInspection } from "../src/goals/inspection.ts";
+import { inspect } from "../src/goals/regression.ts";
+import type { Goal } from "../src/goals/goal.ts";
+const root = mkdtempSync(join(tmpdir(), "relay-local-rules-"));
+test.after(() => rmSync(root, { recursive: true, force: true }));
+function sample(
+  quote: string,
+  output: string,
+  options: {
+    durationMs?: number;
+    exit?: number;
+    cwd?: string;
+    command?: string;
+    copy?: boolean;
+    prior?: string;
+    access?: string;
+  } = {},
+) {
+  const rule = compileRule(quote)!;
+  assert.ok(rule, quote);
+  const cmd = options.command ?? ("command" in rule ? rule.command : "cat " + rule.path);
+  const evidence = toolEvidence(
+    {
+      type: "commandExecution",
+      command: cmd,
+      durationMs: options.durationMs,
+      aggregatedOutput: output,
+      exitCode: options.exit ?? 0,
+      cwd: options.cwd ?? root,
+      status: options.exit ? "failed" : "completed",
+    },
+    options.access ?? "read-only",
+  );
+  if (!evidence) return;
+  const source = { method: cmd, output: evidence.text, at: evidence.at };
+  linkCommand(source, options.copy ? structuredClone(evidence) : evidence);
+  return observeLocal(rule, snapshot(root), source, options.prior)?.met;
+}
+test("whole source clauses only, no unsafe paths or arbitrary expressions", () => {
+  for (const quote of [
+    "If approved, File a.txt must exist.",
+    "File ../outside must exist.",
+    "File /tmp/a must exist.",
+    "File a.txt must exist unless skipped.",
+    'Command "node check.js; echo done" must exit with code 0.',
+    "GET http://user:pass@localhost must return HTTP 200 and JSON field x equal to true.",
+    "JSON data.json field x must equal 1 or 2.",
+    'CSV file.csv column id must contain exactly ["A","A"].',
+  ]) {
+    assert.equal(compileRule(quote), undefined, quote);
+  }
+  assert.equal(localPlanning("Write something beautiful."), "");
+  assert.match(localPlanning("File note.txt must exist."), /filesystem/);
+});
+test("file checks use exact bytes, independent line counts, headings, permissions and original snapshots", () => {
+  const file = join(root, "note.txt");
+  const data = "# Title\r\nHello 🦊\r\n";
+  writeFileSync(file, data);
+  chmodSync(file, 0o640);
+  for (const test of [
+    "exist",
+    "be nonempty",
+    'have heading "Title"',
+    'contain "Hello"',
+    'not contain "Bye"',
+    "have exactly 2 lines",
+    "have at least 2 lines",
+    "have at most 2 lines",
+    "have permissions 0640",
+    "have exactly " + Buffer.byteLength(data) + " bytes",
+    "contain exactly " + JSON.stringify(data),
+  ]) {
+    assert.equal(sample("File note.txt must " + test + ".", data), true, test);
+  }
+  assert.equal(sample("File note.txt must have exactly 3 lines.", data), false);
+  assert.equal(sample('File note.txt must contain "Bye".', data), false);
+  assert.equal(sample("File note.txt must exist.", data.trim()), undefined);
+  const quote = "File note.txt must remain unchanged.";
+  const prior = baseline(compileRule(quote)!, snapshot(root));
+  assert.equal(sample(quote, data, { prior }), true);
+  writeFileSync(file, "changed!");
+  assert.equal(sample(quote, "changed!", { prior }), false);
+  assert.equal(sample(quote, "changed!"), undefined);
+  symlinkSync(file, join(root, "link.txt"));
+  assert.equal(sample("File link.txt must exist.", "changed!"), undefined);
+});
+test("structured values keep types and reject duplicate keys, unsafe numbers and ambiguous CSV", () => {
+  for (const invalid of [
+    '{"a":1,"a":2}',
+    '{"a":1,"\\u0061":2}',
+    '{"x":9007199254740993}',
+    "0.10000000000000001",
+    "[1,]",
+  ])
+    assert.throws(() => jsonValue(invalid));
+  for (const invalid of ["a,b\n1", "a,a\n1,2", 'a,b\n1,"bad', 'a,b\n1,"x"y', "a,b\n1,2,3"])
+    assert.throws(() => csvRows(invalid));
+  assert.deepEqual(csvRows('id,text\r\n1,"a,b\n""c"""\r\n').records, [{ id: "1", text: 'a,b\n"c"' }]);
+  assert.equal(checkData({}, { each: false, field: "constructor", test: { op: "present" } }), false);
+  assert.equal(checkData([], { each: true, field: "enabled", test: { op: "equals", value: true } }), undefined);
+});
+test("data checks cover nested fields, limits, types, completeness, uniqueness and order", () => {
+  const data = '[{"id":1,"app":{"enabled":true}},{"id":2,"app":{"enabled":false}}]';
+  writeFileSync(join(root, "items.json"), data);
+  for (const [text, ok] of [
+    ["must have exactly 2 records", true],
+    ["every field id must be unique", true],
+    ["every field id must be sorted ascending", true],
+    ["every field id must be sorted descending", false],
+    ["every field id must contain exactly [1,2,3]", false],
+    ["every field id must contain exactly [2,1]", true],
+    ["every field app.enabled must equal true", false],
+    ["every field app.enabled must be a boolean", true],
+    ["every field app.enabled must be present", true],
+    ["every field id must be at most 1", false],
+    ["every field id must be at least 1", true],
+    ["every field email must be absent", true],
+    ['every field id must equal "1"', false],
+  ] as const)
+    assert.equal(sample("JSON items.json " + text + ".", data), ok, text);
+  const csv = 'id,label\n01,"A,B"\n02,C\n';
+  writeFileSync(join(root, "items.csv"), csv);
+  assert.equal(sample('CSV items.csv column id must contain exactly ["01","02"].', csv), true);
+  assert.equal(sample("CSV items.csv column label must be unique.", csv), true);
+  assert.equal(sample("CSV items.csv column missing must be unique.", csv), false);
+});
+test("command output and exit are bound to one observed run, folder and permission", () => {
+  const q = 'Command "node bin/check.js" must print "OK" and exit with code 0.';
+  assert.equal(sample(q, "OK\n"), true);
+  assert.equal(sample(q, "OK\n", { exit: 2 }), false);
+  assert.equal(sample(q, "OK \n"), false);
+  assert.equal(sample(q, "OK\n\n"), false);
+  assert.equal(sample(q, "OK", { exit: 124 }), undefined);
+  assert.equal(sample(q, "OK", { copy: true }), undefined);
+  assert.equal(sample(q, "OK", { command: "echo OK" }), undefined);
+  assert.equal(sample(q, "OK", { cwd: tmpdir() }), undefined);
+  assert.equal(sample(q, "OK", { access: "unrecognized" }), undefined);
+  assert.equal(sample(q, "OK".repeat(900)), undefined);
+  assert.equal(sample('Command "node bin/check.js" must exit with code 2.', "", { exit: 2 }), true);
+});
+test("API checks need the exact request, observed status and a complete response", () => {
+  const url = "http://127.0.0.1:8000/status";
+  const q = "GET " + url + " must return HTTP 200 and JSON field ready equal to true.";
+  const result = 'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{"ready":true}';
+  assert.equal(sample(q, result), true);
+  assert.equal(sample(q, result.replace("true", "false")), false);
+  assert.equal(sample(q, result.replace("200", "500")), false);
+  assert.equal(sample(q, result.replace("Content-Type", "Content-Length: 250\r\nContent-Type")), undefined);
+  assert.equal(sample(q, result, { command: "curl " + url }), undefined);
+  assert.equal(sample(q, result.slice(0, -1)), undefined);
+  assert.equal(sample(q, '{"ready":true}'), undefined);
+});
+
+test("pre-work references prevent changing the source to fit an incorrect output", () => {
+  const input = "id,label\n1,alpha\n1,alpha\n2,bravo\n";
+  const q = "CSV output.csv must contain exactly the unique rows from input.csv.";
+  writeFileSync(join(root, "input.csv"), input);
+  const prior = baseline(compileRule(q)!, snapshot(root));
+  for (const [text, expected] of [
+    ["id,label\n2,bravo\n1,alpha\n", true],
+    ["id,label\n1,alpha\n1,alpha\n", false],
+    ["id,label\n1,alpha\n", false],
+  ] as const) {
+    writeFileSync(join(root, "output.csv"), text);
+    assert.equal(sample(q, text, { prior }), expected);
+  }
+  writeFileSync(join(root, "input.csv"), "id,label\n1,alpha\n");
+  assert.equal(sample(q, "id,label\n1,alpha\n", { prior }), undefined);
+});
+test("large files use a short observed count and independently inspected contents", () => {
+  const data = "text ".repeat(600) + "END";
+  writeFileSync(join(root, "big.txt"), data);
+  const q = 'File big.txt must contain "END".';
+  assert.equal(sample(q, "3003 big.txt\n", { command: "wc -c big.txt" }), true);
+  assert.equal(sample(q, "3000 big.txt\n", { command: "wc -c big.txt" }), undefined);
+  assert.equal(
+    sample('File big.txt must not contain "END".', "3003 big.txt\n", { command: "wc -c big.txt" }),
+    false,
+  );
+});
+
+function prepared(quote: string): Goal {
+  const rule = compileRule(quote)!;
+  const { method, evidence, fault, surface } = template(rule);
+  const strategy = {
+    kind: method === "structure" ? "structural" : "functionality",
+    depth: 2,
+    surfaces: [surface],
+    scenarios: [quote],
+    evidence: [evidence],
+    views: [],
+    environments: [],
+    rubric: [],
+    fault,
+  };
+  const part = { quote, level: "F2", method, checks: [quote], strategy };
+  const goal = {
+    objective: quote,
+    status: "continue",
+    step: 0,
+    references: [],
+    specification: {
+      id: "local",
+      files: [],
+      protocol: policy(quote),
+      requirements: [
+        {
+          id: "R001",
+          source: "P",
+          quote,
+          text: quote,
+          revision: 1,
+          match: "exact",
+          meaning: {
+            kind: "required",
+            state: "specified",
+            condition: "",
+            exception: "",
+            links: [],
+            governs: [],
+            formalization: { parts: [part] },
+          },
+        },
+      ],
+      graph: { edges: [], affected: [] },
+      review: { questions: [], limitations: [], recheck: [] },
+    },
+  } as unknown as Goal;
+  const s = goal.specification!;
+  reconcileChecks(s);
+  s.protocol!.criteria = criteria(s);
+  s.protocol!.seal = core(s);
+  return goal;
+}
+async function submit(goal: Goal, method: string, output: string, exit = 0, alter = false) {
+  const s = goal.specification!;
+  const event = toolEvidence(
+    {
+      type: "commandExecution",
+      command: method,
+      aggregatedOutput: output,
+      exitCode: exit,
+      cwd: root,
+      status: exit ? "failed" : "completed",
+    },
+    "workspace-write",
+  )!;
+  const report = {
+    id: "VER-0001",
+    version: 1,
+    result: "passed",
+    implementation: "implemented",
+    artifact: method.startsWith("cat ") ? method.slice(4) : "command",
+    method,
+    receipt: event.text,
+    observed: "Captured the complete result for VER-0001.",
+    limitation: "",
+  };
+  linkTools([report], [alter ? structuredClone(event) : event]);
+  recordVerification(goal, [report]);
+  await reviewMethods(
+    s,
+    async () => {
+      throw Error("No model access in fixture");
+    },
+    new AbortController().signal,
+    snapshot(root),
+  );
+  return assessment(s).items[0];
+}
+test("a real check binds the starting JSON, saved goal and current file", async () => {
+  const quote = "JSON settings.json field app.port must equal 8080 and preserve all other fields.";
+  for (const bad of [false, true]) {
+    const goal = prepared(quote);
+    const file = join(root, "settings.json");
+    writeFileSync(file, '{"app":{"port":80,"log":true}}');
+    const scanner = independentInspection(root);
+    scanner.start(goal);
+    const restored = structuredClone(goal);
+    const content = JSON.stringify({ app: { port: 8080, log: !bad } });
+    writeFileSync(file, content);
+    scanner.start(restored);
+    assert.match(verificationGuide(restored), /cat settings.json/);
+    const result = await submit(restored, "cat settings.json", content);
+    assert.equal(result.status, bad ? "failed" : "passed", result.needed);
+    assert.equal(restored.specification!.reviews!.calls, 0);
+    assert.equal(result.report!.audit!.run!.contract.length, 64);
+    if (!bad) {
+      const { capture } = await import("../src/goals/regression.ts");
+      capture(restored, undefined, root);
+      writeFileSync(file, '{"app":{"port":90}}');
+      inspect(restored, root);
+      assert.equal(assessment(restored.specification!).items[0].status, "outdated");
+    }
+  }
+});
+test("a replay with identical output and changed exit cannot retain an earlier pass", async () => {
+  const quote = 'Command "node job.mjs" must print "Completed" and exit with code 0.';
+  writeFileSync(join(root, "job.mjs"), 'console.log("Completed")');
+  const goal = prepared(quote);
+  assert.equal((await submit(goal, "node job.mjs", "Completed\n")).status, "passed");
+  assert.equal((await submit(goal, "node job.mjs", "Completed\n", 2)).status, "failed");
+  const rejected = await submit(prepared(quote), "node job.mjs", "Completed\n", 0, true);
+  assert.notEqual(rejected.status, "passed");
+  const changed = prepared(quote);
+  changed.specification!.protocol!.request = quote.replace("Completed", "Partial");
+  assert.notEqual((await submit(changed, "node job.mjs", "Completed\n")).status, "passed");
+  assert.equal((await submit(prepared(quote), "node job.mjs", "Completed\n ", 0)).status, "failed");
+});
+
+test("directory inventory requires every observed path and count", () => {
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs/a.txt"), "One");
+  writeFileSync(join(root, "docs/b.txt"), "Second");
+  const q = 'Directory docs must contain files ["a.txt","b.txt"].';
+  assert.equal(
+    sample(q, " 3 docs/a.txt\n 6 docs/b.txt\n 9 total\n", { command: "wc -c docs/a.txt docs/b.txt" }),
+    true,
+  );
+  assert.equal(
+    sample(q, " 3 docs/a.txt\n 3 docs/b.txt\n 6 total\n", { command: "wc -c docs/a.txt docs/b.txt" }),
+    undefined,
+  );
+  assert.equal(compileRule('Directory docs must contain files ["../secret.txt"].'), undefined);
+});
+test("timing needs the measured duration from the same execution", () => {
+  const q = 'Command "node check.js" must include "ready" and exit with code 0 within 500 ms.';
+  assert.equal(sample(q, "Server ready now"), undefined);
+  assert.equal(sample(q, "Server ready now", { durationMs: 500 }), true);
+  assert.equal(sample(q, "Server ready now", { durationMs: 501 }), false);
+  assert.equal(sample(q.replace("include", "exclude"), "Server ready now", { durationMs: 20 }), false);
+});
+test("relationships compare fields on the same row, including their types", () => {
+  const json = '[{"id":1,"ref":1},{"id":2,"ref":"2"}]';
+  writeFileSync(join(root, "refs.json"), json);
+  assert.equal(sample("JSON refs.json every field id must equal field ref.", json), false);
+  const csv = "id,ref\na,a\nb,b\n";
+  writeFileSync(join(root, "refs.csv"), csv);
+  assert.equal(sample("CSV refs.csv column id must equal column ref.", csv), true);
+});

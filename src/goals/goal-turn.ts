@@ -120,8 +120,9 @@ export async function goalTurn(
               receipts.push(observed);
               if (receipts.length > 32) receipts.shift();
             }
-            if (observed && observations.length < 8) observations.push(observed);
-            else if (observed) {
+            const discovery = observed && !(item.type==="commandExecution" && (item.aggregatedOutput??"").trim().length<8);
+            if (observed && discovery && observations.length < 8) observations.push(observed);
+            else if (discovery) {
               // An omitted result could contradict an earlier exclusion.
               for (const prior of observations) prior.ineligibleForExclusion = true;
             }

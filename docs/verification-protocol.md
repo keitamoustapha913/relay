@@ -149,3 +149,70 @@ or `trailing` to test the real file variants. Use
 simulated collection source. Luna calls are metered. Each comparison is one
 sample. Speed and quality can vary, and the measurements exclude planning and
 builder costs.
+
+## Local verification for files, commands and data (5Y–5AA)
+
+Relay can check precise, low-risk requirements directly. The expected value
+comes from the original request. A builder saying that a check passed cannot
+override a different result. These are examples of wording Relay recognizes.
+
+| What to check | Example requirement |
+| --- | --- |
+| Text | File docs/guide.md must contain "Installation". |
+| Markdown | File docs/guide.md must have heading "Install". |
+| Original content | File notes.txt must remain unchanged. |
+| File copy | File backup.txt must match the original contents of source.txt. |
+| Directory | Directory docs must contain files ["a.txt","b.txt"]. |
+| Command | Command "node check.mjs" must print "Completed successfully" and exit with code 0. |
+| Time limit | Command "node check.mjs" must include "ready" and exit with code 0 within 500 ms. |
+| JSON | JSON config.json field app.port must equal 8080 and preserve all other fields. |
+| CSV | CSV people.csv column id must be unique. |
+| Response | GET http://127.0.0.1:8080/status must return HTTP 200 and JSON field ready equal to true. |
+
+Use one complete sentence per line. The automatic planning hints cover requests
+up to 1,200 characters and individual rules up to 300 characters. General
+requests still work. Relay uses the usual review process for unsupported
+wording, higher risks and judgments such as whether an explanation is clear.
+
+Relay reads eligible workspace files independently. Checks against original
+content require a pre-work snapshot. Command checks use the recorded output
+and exit code from the same execution. Relay does not rerun a command just to
+verify it. A time limit needs an actual duration. For a supported GET request
+Relay checks the status and the complete JSON response together. Missing,
+truncated or ambiguous evidence cannot earn a local pass. Existing permissions,
+approval, independent discovery and edge checks still apply.
+
+### Benchmark results
+
+Run `node scripts/benchmark-local.mjs` with Node 24 and curl. The default run
+uses temporary files, a real Node command and a local HTTP server. The driver
+wraps the results as simulated tool events for fixed approved claims. The
+`--luna` option enables metered model review when local checks cannot decide.
+For the baseline, copy the driver to the scripts directory of commit
+`43ea6e3` and run it there with `--luna`.
+
+Each row includes a correct example and a faulty one. Both report success.
+The old version ran once. Times for the new version are medians of five runs.
+Each new run used zero inspector tokens and judged all ten cases correctly.
+
+| Test and planted fault | Previous inspector tokens | Previous time | Local time | Previous correct decisions |
+| --- | ---: | ---: | ---: | ---: |
+| Missing text | 8,998 | 16.261 s | 34 ms | 2/2 |
+| JSON number stored as text | 9,002 | 15.129 s | 16 ms | 2/2 |
+| Duplicate CSV ID | 9,063 | 14.876 s | 15 ms | 2/2 |
+| Wrong command output | 9,121 | 16.969 s | 61 ms | 0/2 |
+| HTTP 200 with incorrect ready flag | 9,286 | 17.329 s | 28 ms | 2/2 |
+| Total | 45,470 | 80.564 s | 153 ms | 8/10 |
+
+Both previous command decisions were inconclusive. Neither version accepted
+a faulty example. The total is the median of whole runs. This measures
+evidence review in isolation and excludes planning, building and discovery.
+
+In a separate single autonomous run per version, the goal was
+`File notes.txt must contain "Installation".` Both produced the required file.
+The previous version used 9,232 inspector tokens in about 107 seconds and
+stopped during discovery when a source quote included a trailing newline.
+The new version completed in about 91 seconds using 8,852 inspector tokens
+for discovery and an edge check. The plans differed, so these runs cannot
+establish a typical speed improvement. A subsequent fix accepts a single
+trailing line ending after validating the exact source quote.

@@ -404,3 +404,19 @@ test("the specialized client uses a bundled role and CLI without changing the us
   const help = execFileSync(codexPathOverride!, ["exec", "--help"], { encoding: "utf8", cwd: home });
   assert.match(help, /--no-subagents/);
 });
+
+test("a quoted line ending must be present in the source and cannot hide another line", async () => {
+  for (const ending of ["\n", "\r\n", "\nAnother line", "\n\n", "\nInvented"]) {
+    const { goal, session, file, spec } = project();
+    session.start(goal);
+    writeFileSync(file, feature.quote + (ending === "\nInvented" ? "\n" : ending));
+    await session.review(
+      goal,
+      [],
+      true,
+      async () => answer({ ...feature, quote: feature.quote + ending }),
+      signal,
+    );
+    assert.equal(!!spec.inspection?.pending, !["\n", "\r\n"].includes(ending));
+  }
+});

@@ -1,3 +1,5 @@
+import { compileRule } from "./local-rules.ts";
+import { baseline } from "./local-observation.ts";
 import { literalFile } from "./literal-file.ts";
 import { charge, type Costs } from "./inspection-cost.ts";
 import { capture } from "./regression.ts";
@@ -14,6 +16,7 @@ import { linkBuilder } from "../codex/usage.ts";
 export type Inspection = {
   costs?: Costs;
   localScans?: number;
+  originals?: [string, string][];
   files: [string, string][];
   rules: string;
   touched: string[];
@@ -108,6 +111,9 @@ function parse(response: string, sources: Evidence[], ids: Set<string>, labels: 
   const { findings } = JSON.parse(response);
   if (!Array.isArray(findings) || findings.length > 100) throw Error("Invalid findings");
   for (const f of findings) {
+    // Accept a single real line terminator only after matching the full quote.
+    if (typeof f?.quote === "string" && sources[f.source]?.text?.includes(f.quote))
+      f.quote = f.quote.replace(/\r?\n$/, "");
     if (
       !Number.isInteger(f?.source) ||
       !ids.has(f.requirement) ||
@@ -196,7 +202,14 @@ export function independentInspection(root = process.cwd()) {
     const snap = snapshot(root);
     prior = snap;
     if (spec.inspection) return;
+    const originals: [string, string][] = [];
+    for (const row of spec.requirements) {
+      const rule = compileRule(row.quote);
+      const hash = rule && baseline(rule, snap);
+      if (hash) originals.push([row.id, hash]);
+    }
     spec.inspection = {
+      ...(originals.length ? { originals } : {}),
       files: [...snap.files].map(([path, value]) => [path, digest(value)]),
       rules: digest(JSON.stringify(rulesFor(spec))),
       touched: [],

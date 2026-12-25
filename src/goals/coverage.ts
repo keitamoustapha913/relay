@@ -1,3 +1,4 @@
+import {localPlanning} from "./local-rules.ts";
 import { reviewStrategies } from "./strategy-review.ts";
 import { strategyGuide, criteria, policy, core } from "./contracts.ts";
 import { missingObligation } from "./source-authority.ts";
@@ -61,6 +62,7 @@ ${scopeGuide}
 ${logicGuide}
 ${formalizationGuide}
 ${strategyGuide}
+${localPlanning(goal.objective)}
 ${passageGuide(indexes(goal))}
 ${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
 }

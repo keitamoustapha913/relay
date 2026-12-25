@@ -1,3 +1,6 @@
+import { core } from "./contracts.ts";
+import { ruleFor } from "./local-rules.ts";
+import { observeLocal } from "./local-observation.ts";
 import { literalFile, literalVerdict } from "./literal-file.ts";
 import { packet } from "./review-packet.ts";
 import { charge } from "./inspection-cost.ts";
@@ -14,7 +17,15 @@ import {
 } from "./witness.ts";
 import type { Contract } from "./contracts.ts";
 import { currentInputs, traceMethod, type Reading } from "./transparency.ts";
-import { digest, safeText, snapshot, type Snapshot, type Evidence } from "./evidence.ts";
+import {
+  commandResult,
+  linkCommand,
+  digest,
+  safeText,
+  snapshot,
+  type Snapshot,
+  type Evidence,
+} from "./evidence.ts";
 import type { Specification } from "./specification.ts";
 import type { Discovery } from "./discovery.ts";
 import type { Inspector } from "./inspection.ts";
@@ -238,6 +249,7 @@ export function attach(target: object, item: object, quote: unknown, tools = wor
   });
   const primary = sources.get(target)!;
   transfer(primary, t);
+  if (hits.length === 1 && !quote2) linkCommand(primary, t);
   if (primary.alternative && other) transfer(primary.alternative, other);
 }
 export function userEvidence(target: object, quote: string) {
@@ -253,7 +265,9 @@ export function methodFiles(target?: Target) {
     .map((m) => m[1]);
 }
 function sourceKey(source: Source) {
+  const cmd = commandResult(source);
   return hash({
+    measured: cmd && [cmd.exit, cmd.duration, cmd.access, cmd.cwd, digest(cmd.output)],
     ...source,
     at: undefined,
     alternative: source.alternative ? { ...source.alternative, at: undefined } : undefined,
@@ -591,6 +605,7 @@ export async function evaluateMethods(
   type Job = { edge: boolean; key: string; family: string; data: string; targets: Audit[] };
   const jobs = new Map<string, Job>();
   const literal = literalFile(spec, project);
+  const sealed = spec.protocol?.seal && spec.protocol.seal === core(spec);
   let shared: Source | undefined;
   for (const r of requests) {
     const original = sources.get(r.target);
@@ -607,6 +622,108 @@ export async function evaluateMethods(
       authenticity: source ? "observed" : "missing",
       verdict: uncertain(source?.problem ?? "Quote an exact result from a successful tool in this worker's turn."),
     });
+    const v = r.contract;
+    const rule = sealed && ruleFor(spec, v);
+    if (
+      rule &&
+      v &&
+      original &&
+      project &&
+      (r.scope as { rules?: unknown[] }).rules?.length === 1 &&
+      !(r.scope as { priorFailure?: string }).priorFailure &&
+      !(r.scope as { challenge?: unknown }).challenge &&
+      !("workflow" in r.target && r.target.workflow)
+    ) {
+      const sample = observeLocal(
+        rule,
+        project,
+        original,
+        spec.inspection?.originals?.find(([id]) => id === v.oracle.source[0].id)?.[1],
+      );
+      const claim = r.claim as { observed?: string; limitation?: string; method?: string; artifact?: string };
+      const marker = claim.observed === "Captured the complete result for " + v.claim.replace("CLM", "VER") + ".";
+      if (
+        marker &&
+        (!sample ||
+          (sample.met &&
+            (claim.method !== sample.method ||
+              (sample.file !== undefined && claim.artifact !== sample.file) ||
+              (rule.kind === "api" && claim.artifact !== rule.url))))
+      ) {
+        audit.verdict = uncertain(
+          "The exact observation is unavailable or ambiguous. Supply complete fresh evidence.",
+        );
+        continue;
+      }
+      if (
+        sample &&
+        (!sample.met || (marker && !claim.limitation && "result" in r.target && r.target.result === "passed"))
+      ) {
+        const trace = traceMethod(project, original, original.artifact, JSON.stringify(r.scope));
+        if (rule.kind === "directory") {
+          trace.inputs = rule.files.map((file) => [file, digest(project!.files.get(file)!)]);
+        }
+        if (rule.kind === "reference") {
+          const ref = project.files.get(rule.reference);
+          if (
+            ref === undefined ||
+            !original.at ||
+            (project.modified?.get(rule.reference) ?? Infinity) > original.at + 1
+          )
+            continue;
+          trace.inputs.push([rule.reference, digest(ref)]);
+        }
+        if (
+          trace.conflict ||
+          (!sample.file && trace.gaps.length) ||
+          (rule.kind !== "directory" && sample.file && !trace.inputs.some(([path]) => path === sample.file))
+        ) {
+          audit.verdict = uncertain(trace.conflict ?? "The method or inputs were not fully visible.");
+          continue;
+        }
+        audit.run = execution(spec, v, sample.observation, trace.inputs, project, r.changed);
+        if (!audit.run?.qualification) continue;
+        audit.authenticity = "observed";
+        audit.execution = "succeeded";
+        audit.files = trace.inputs.map(([path]) => path);
+        audit.independent = [
+          "Relay compared the observed " + rule.kind + " result with the approved requirement.",
+        ];
+        audit.sourceKey = sourceKey(original);
+        constraints.set(audit, { primary: true, alternative: false });
+        const ok = sample.met,
+          id = v.oracle.source[0].id;
+        const label = {
+          csv: "CSV",
+          json: "JSON",
+          api: "API",
+          reference: "original file",
+          directory: "folder",
+          command: "command",
+          file: "file",
+        }[rule.kind];
+        const reason =
+          "The " + label + " check " + (ok ? "matched" : "contradicted") + " " + id + " (" + sample.detail + ").";
+        const decision: Verdict = {
+          ...uncertain(reason),
+          outcome: ok ? "met" : "violation",
+          concern: ok ? "none" : "evidence",
+          rule: ok ? "" : id,
+          basis: "primary",
+          observed: reason,
+          conclusion: ok ? "supported" : "unsupported",
+          facts: [1],
+          citations: v.obligations.map(() => 1),
+          relevance: "yes",
+          adequacy: "adequate",
+          coverage: "complete",
+        };
+        const data = JSON.stringify({ target: r.scope, output: numbered(sample.observation.output, 1) });
+        apply(audit, checkedVerdict(decision, { edge: false, data }, [id]));
+        state.local = (state.local ?? 0) + 1;
+        continue;
+      }
+    }
     if (literal && !literal.valid && r.contract && !directRead) {
       audit.verdict = uncertain(
         "Could not confirm the requested file and its exact contents. Check the name and read the complete file.",
