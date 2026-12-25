@@ -1,0 +1,36 @@
+run,stage,requests,total,fresh,cached,output,active_seconds,prompt_chars,tools,model,effort,sandbox,approval,tool_seconds
+boundary,direct,1,14071,2976,10880,215,7.06,233,0,gpt-6.3-astra,medium,read-only,never,0
+chat-guide,direct,2,28306,3298,24913,95,5.56,84,1,gpt-6.3-astra,medium,workspace-write,never,0.085
+chat-notes,direct,2,28402,3347,24913,142,6.69,43,1,gpt-6.3-astra,medium,workspace-write,never,0.094
+guide-development,understanding,1,14414,14324,0,90,3.71,2251,0,gpt-6.3-astra,medium,read-only,never,0
+guide-development,planning,3,60633,4078,54726,1829,41.82,19002,2,gpt-6.3-astra,medium,read-only,never,0.123
+guide-development,plan retry,2,54603,6779,46124,1700,38.14,26355,1,gpt-6.3-astra,medium,read-only,never,0.068
+guide-development,work,5,176207,9694,164316,2197,52.8,29139,4,gpt-6.3-astra,medium,workspace-write,never,0.373
+guide-development,review,2,88397,8377,78595,1425,33.38,30337,1,gpt-6.3-astra,medium,workspace-write,never,0.1
+guide-development,inspector,1,8478,7018,0,1460,27.35,14663,0,gpt-6-luna,low,read-only,never,0
+guide-development,inspector,1,4309,4214,0,95,3.26,2969,0,gpt-6-luna,low,read-only,never,0
+guide-development,inspector,1,6504,5813,0,691,13.51,9592,0,gpt-6-luna,low,read-only,never,0
+guide-development,inspector,1,4089,4023,0,66,2.53,2231,0,gpt-6-luna,low,read-only,never,0
+goal-notes,understanding,1,14375,14325,0,50,3.82,2210,0,gpt-6.3-astra,medium,read-only,never,0
+goal-notes,planning,3,56593,3005,52679,909,23.86,13852,2,gpt-6.3-astra,medium,read-only,never,0.123
+goal-notes,work,4,94184,5896,87390,898,27.23,18035,3,gpt-6.3-astra,medium,workspace-write,never,0.363
+goal-notes,inspector,1,4741,4571,0,170,4.14,4758,0,gpt-6-luna,low,read-only,never,0
+goal-notes,inspector,1,4043,3917,0,126,3.36,1904,0,gpt-6-luna,low,read-only,never,0
+goal-guide,understanding,1,14414,14333,0,81,3.57,2251,0,gpt-6.3-astra,medium,read-only,never,0
+goal-guide,planning,3,60527,4071,54724,1732,42.12,18952,2,gpt-6.3-astra,medium,read-only,never,0.321
+goal-guide,plan retry,2,54371,6664,46023,1684,38.21,26305,1,gpt-6.3-astra,medium,read-only,never,0.214
+goal-guide,work,7,245761,9748,233821,2192,54.71,29350,6,gpt-6.3-astra,medium,workspace-write,never,0.377
+goal-guide,review,2,88612,8446,78624,1542,35.66,30987,1,gpt-6.3-astra,medium,workspace-write,never,0.097
+goal-guide,inspector,1,6429,5743,0,686,13.38,9219,0,gpt-6-luna,low,read-only,never,0
+goal-guide,inspector,1,4392,4298,0,94,2.8,3055,0,gpt-6-luna,low,read-only,never,0
+goal-guide,inspector,1,6733,6113,0,620,12.31,11036,0,gpt-6-luna,low,read-only,never,0
+goal-guide,inspector,1,4130,3990,0,140,3.51,2089,0,gpt-6-luna,low,read-only,never,0
+guide,direct,2,28332,3306,24913,113,6.65,84,1,gpt-6.3-astra,medium,workspace-write,never,0.103
+judgment,direct,1,13113,2058,10880,175,6.43,228,0,gpt-6.3-astra,medium,read-only,never,0
+notes,direct,3,42540,3374,39056,110,7.6,43,2,gpt-6.3-astra,medium,workspace-write,never,0.139
+plan-boundary,understanding,1,13063,12979,0,84,3.52,2245,0,gpt-6.3-astra,medium,read-only,never,0
+plan-boundary,planning,3,58077,4384,51355,2338,53.2,21082,2,gpt-6.3-astra,medium,read-only,never,0.133
+plan-judgment,understanding,1,13049,12981,0,68,3.25,2240,0,gpt-6.3-astra,medium,read-only,never,0
+plan-judgment,planning,3,55968,3949,50502,1517,36.87,18865,2,gpt-6.3-astra,medium,read-only,never,0.121
+sdk-guide,direct,2,28326,3302,24913,111,6.84,84,1,gpt-6.3-astra,medium,workspace-write,never,0.08
+sdk-notes,direct,3,42621,6986,35508,127,8.66,43,2,gpt-6.3-astra,medium,workspace-write,never,0.151

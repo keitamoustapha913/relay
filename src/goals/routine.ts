@@ -156,18 +156,20 @@ export function metadataOnly(tool: Evidence, now: Snapshot) {
 // A hint only. No command gets intercepted and no result is manufactured.
 // Do not carry hints across turns, edits, changed output or user corrections.
 export function repeatGuard() {
-  let last = "",
-    warned = false;
+  const reads = new Map<string, string>();
+  let warned = false;
   return (item: { type: string }, evidence?: Evidence) => {
     if (item.type === "agentMessage" || item.type === "reasoning") return;
     const run = evidence && commandResult(evidence);
     if (!run || !run.cwd || evidence?.incomplete || (!run.exit && !direct.test(commandText(run.method)))) {
-      last = "";
+      reads.clear();
       return;
     }
-    const key = digest(JSON.stringify([run.cwd, run.access, run.method, run.exit, run.output]));
-    const repeated = last === key;
-    last = key;
+    const key = digest(JSON.stringify([run.cwd, run.access, run.method]));
+    const value = digest(JSON.stringify([run.exit, run.output]));
+    const repeated = reads.get(key) === value;
+    if (run.exit || reads.size >= 32 || (reads.has(key) && !repeated)) reads.clear();
+    reads.set(key, value);
     if (!repeated || warned) return;
     warned = true;
     return run.exit

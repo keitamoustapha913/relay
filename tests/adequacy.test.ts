@@ -606,6 +606,8 @@ test("witnessed facts precede the claim and distinguish repair from obtaining pr
       async (prompt, _, schema) => {
         const data = JSON.parse(prompt.split("\n").at(-1)!)[0].case;
         assert.deepEqual(data.output, { "1": text });
+        const items = JSON.parse(JSON.stringify(schema)).properties.reviews.items;
+        assert.deepEqual(items.properties.facts.items.enum, [1]);
         assert.ok(Object.keys(data).indexOf("output") < Object.keys(data).indexOf("claim"));
         assert.ok(JSON.stringify(schema).indexOf('"facts"') < JSON.stringify(schema).indexOf('"outcome"'));
         return answer({

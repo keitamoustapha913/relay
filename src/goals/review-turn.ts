@@ -64,7 +64,7 @@ export function reviewOffer(goal: Goal) {
 }
 
 type Offer = NonNullable<ReturnType<typeof reviewOffer>>;
-export const reviewInstruction = `After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give actions and concrete evidence per step in order, status done and reviewedChecks listing every VER ID reviewed. Otherwise return reviewedChecks=[] and describe remaining work.`;
+export const reviewInstruction = `Combine compatible work and checks in one operation where safe. Reuse an observation across checks when it proves each one. Keep distinct methods when required. After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give actions and concrete evidence per step in order, status done and reviewedChecks listing every VER ID reviewed. Otherwise return reviewedChecks=[] and describe remaining work.`;
 
 export function withReview<T extends { required: string[]; properties: object }>(schema: T) {
   return {
@@ -90,7 +90,7 @@ export function reviewed(
 
 // Called only after final independent inspection. Leave the normal review
 // scheduled on any uncertainty. The regular completion and receipt gates still run.
-export function finishReviewedTurn(goal: Goal, offer: Offer, actions: unknown) {
+export function finishReviewedTurn(goal: Goal, offer: Offer, actions: unknown, focusGaps = false) {
   const state = goal.autonomous,
     spec = goal.specification;
   if (
@@ -105,8 +105,17 @@ export function finishReviewedTurn(goal: Goal, offer: Offer, actions: unknown) {
     return false;
   inspect(goal);
   const current = reviewOffer({ ...goal, autonomous: { ...state, review: false } });
-  if (!current || JSON.stringify(current) !== JSON.stringify(offer) || completion(goal).state !== "clear")
+  if (!current || JSON.stringify(current) !== JSON.stringify(offer)) return false;
+  const verdict = completion(goal);
+  if (verdict.state !== "clear") {
+    // The full review already happened. Use the existing per-version retry
+    // budget directly rather than scheduling an unfocused second review first.
+    if (focusGaps && verdict.state === "checks") {
+      approvedDocument(goal);
+      return "gaps";
+    }
     return false;
+  }
   approvedDocument(goal);
   state.review = false;
   goal.status = "done";

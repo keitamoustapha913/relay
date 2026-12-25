@@ -1069,11 +1069,10 @@ relay --version        Show the installed version`);
           const combined = offer && goal.autonomous?.review && !messages.pending.length &&
             !turn.unsent.length && reviewed(offer, report);
           if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done" || !!combined);
-          if (offer && combined && completedNote && !controller.signal.aborted &&
-              !messages.pending.length && finishReviewedTurn(goal, offer, report.actions)) {
-            goal.note = completedNote;
-          }
-          checkCompletion(goal);
+          const reviewResult = offer && combined && completedNote && !controller.signal.aborted &&
+            !messages.pending.length && finishReviewedTurn(goal, offer, report.actions, true);
+          if (reviewResult === true) goal.note = completedNote;
+          checkCompletion(goal, reviewResult === "gaps");
           checkReceipts(goal);
           conversation.goal = goal;
           feed.checkpoint(goal, planning);

@@ -1,0 +1,14 @@
+task,path,requests,total,fresh_input,cached_input,output,elapsed_seconds,tool_seconds,quality
+boundary,Codex CLI,1,14071,2976,10880,215,7.06,0,meaning preserved
+guide,Relay chat,2,28306,3298,24913,95,5.56,0.085,correct bytes
+notes,Relay chat,2,28402,3347,24913,142,6.69,0.094,correct bytes
+guide,Relay autonomous (before citation fix),17,417634,64320,343761,9553,243.72,0.664,correct bytes / 11/11
+notes,Relay autonomous,10,173936,31714,140069,2153,75.72,0.486,correct bytes / 4/4
+guide,Relay autonomous,19,485369,63406,413192,8771,232.8,1.009,correct bytes / 11/11
+guide,Codex CLI,2,28332,3306,24913,113,6.65,0.103,correct bytes
+judgment,Codex CLI,1,13113,2058,10880,175,6.43,0,meaning preserved
+notes,Codex CLI,3,42540,3374,39056,110,7.6,0.139,correct bytes
+boundary,Relay planner,4,71140,17363,51355,2422,60.73,0.133,meaning preserved
+judgment,Relay planner,4,69017,16930,50502,1585,43.44,0.121,meaning preserved
+guide,Codex SDK,2,28326,3302,24913,111,6.84,0.08,correct bytes
+notes,Codex SDK,3,42621,6986,35508,127,8.66,0.151,correct bytes

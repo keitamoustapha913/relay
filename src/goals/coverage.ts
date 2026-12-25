@@ -2,7 +2,7 @@ import { ReviewValidationError } from "./review-error.ts";
 import { ProposalError, brief, coreReview, guidanceMode, recognition, reviewTopics } from "./guidance.ts";
 import {localPlanning} from "./local-rules.ts";
 import { reviewStrategies } from "./strategy-review.ts";
-import { strategyGuide, criteria, policy, core } from "./contracts.ts";
+import { alignStrategy, relevanceGuide, strategyGuide, criteria, policy, core } from "./contracts.ts";
 import { missingObligation } from "./source-authority.ts";
 import { reconcileChecks } from "./verification.ts";
 import { recordChanges } from "./changes.ts";
@@ -68,7 +68,7 @@ export function reviewGuide(goal: Goal, draft: unknown, includeGuide = true, rea
       (concise || topics.has("logic")) && logicGuide,
       (topics.has("logic") || topics.has("relationships")) && counterexampleGuide,
       topics.has("verification") ? [formalizationGuide, strategyGuide].join("\n") : brief.verification,
-      localPlanning(goal.objective), passageGuide(indexes(goal)), comparisonGuide(data),
+      relevanceGuide, localPlanning(goal.objective), passageGuide(indexes(goal)), comparisonGuide(data),
     ].filter(Boolean).join("\n");
   }
   return `${includeGuide ? extractionGuide : ""}
@@ -89,6 +89,7 @@ ${scopeGuide}
 ${logicGuide}
 ${formalizationGuide}
 ${strategyGuide}
+${relevanceGuide}
 ${localPlanning(goal.objective)}
 ${passageGuide(indexes(goal))}
 ${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
@@ -193,6 +194,16 @@ export function applyReview(
   }
   next.review = { ...review, questions, limitations, recheck: [...(review.recheck ?? []), ...mismatches] };
   next.requirements!.forEach((row, i) => classify(row, requirements[i].parts, next.review!));
+  if (!spec.files.length && !revisions(goal).length && !spec.registry?.reviewedDigest) {
+    for (const row of next.requirements!) {
+      const form = row.meaning?.formalization;
+      if (!form) continue;
+      for (const part of form.parts) {
+        if (alignStrategy(part, goal.objective))
+          form.notes.push("Direct structural inspection covers this property. No separate interface was specified.");
+      }
+    }
+  }
   if (scoped) assignScopes(next.requirements!, next.review);
   if (drafts) checkPreservation(next.requirements!, next.review, drafts);
   checkPolicy(next.requirements!, next.review);

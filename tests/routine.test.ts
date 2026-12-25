@@ -117,3 +117,47 @@ test("one repeat reminder per turn, with changed inputs and edits breaking the s
   third(item, testRun);
   assert.equal(third(item, testRun), undefined);
 });
+
+test("interleaved identical reads get a single reminder without skipping tools", () => {
+  const item = { type: "commandExecution" },
+    guard = repeatGuard();
+  const first = event("cat first", "First observation");
+  const second = event("cat second", "Other observation");
+  assert.equal(guard(item, first), undefined);
+  assert.equal(guard(item, second), undefined);
+  assert.match(guard(item, first)!, /Reuse/);
+  assert.equal(guard(item, second), undefined);
+  const corrected = repeatGuard();
+  corrected(item, first);
+  corrected({ type: "correction" });
+  assert.equal(corrected(item, first), undefined);
+});
+
+test("terminal formatting yields a limited transcript, never a byte-exact receipt", async () => {
+  const { commandResult } = await import("../src/goals/evidence.ts");
+  const viewer =
+    "\x1b[?1049h\x1b[22;0;0t\x1b[?1h\x1b=\r   1 Example\r\n\x1b[7mresult 1-1 (END)\x1b[27m\x1b[K";
+  const evidence = event("less result", viewer);
+  assert.equal(evidence.text, "1 Example\nresult 1-1 (END)");
+  const last = event(
+    "less result",
+    "\x1b[24;1H\x1b[K\x1b[7mresult 1-1/1 (END)\x1b[27m\x1b[K\r\x1b[K\x1b[?1l\x1b>\x1b[?1049l\x1b[23;0;0t",
+  );
+  assert.equal(last.text, "result 1-1/1 (END)");
+  assert.ok(evidence.ineligibleForExclusion);
+  assert.match(evidence.details!.presentation, /transcript/);
+  assert.equal(commandResult(evidence), undefined);
+  assert.equal(event("check", "\x1b[31mFAILURE\x1b[0m\r\nvalid text", 1).failed, true);
+});
+
+test("unsafe sequences, hidden secrets and truncated output cannot become proof", () => {
+  for (const text of [
+    "\x1b]52;c;example\x07visible text",
+    "\x1b[8mhidden data\x1b[0m",
+    "pass\x1b[31mword=private",
+    "before\x1b[2Jafter",
+    "\x1b[31mabc\x00defgh",
+  ])
+    assert.equal(event("check", text), undefined);
+  assert.ok(event("check", "\x1b[32m" + "X".repeat(1601)).incomplete);
+});

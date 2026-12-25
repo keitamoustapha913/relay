@@ -580,3 +580,5 @@ New goals define what each required result must demonstrate before work starts. 
 Relay selects detailed instructions during the existing first reading and restores them as needed during review and verification. It keeps the approved plan, permissions and mandatory checks. See the [design and benchmark results](docs/guidance-benchmark.md).
 
 For eligible autonomous goals, Relay can finish the final review in the last work turn. Independent inspection and all required checks still apply. See [when Relay reuses evidence and how it performed](docs/verification-reuse.md).
+
+Relay also checks whether proposed verification methods fit the request and limits repeated attempts. See [verification relevance and the Codex CLI comparison](docs/verification-efficiency.md).

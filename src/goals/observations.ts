@@ -234,7 +234,7 @@ export function checks(spec: Specification, id?: string, details = false) {
   }
   return lines;
 }
-export function checkCompletion(goal: Goal) {
+export function checkCompletion(goal: Goal, reviewedGaps = false) {
   // If the builder keeps saying "continue" while repeating only rejected
   // checks, use the same one-recovery budget as an attempted completion.
   const repeating =
@@ -244,7 +244,7 @@ export function checkCompletion(goal: Goal) {
     !goal.autonomous?.execution?.hold &&
     !goal.autonomous?.execution?.finding &&
     exhaustedMethods(goal.specification);
-  if (goal.status !== "done" && !repeating) return;
+  if (goal.status !== "done" && !repeating && !reviewedGaps) return;
   const run = goal.autonomous?.execution;
   if (!goal.specification && (run?.hold || run?.finding || run?.change)) {
     goal.status = "blocked";
@@ -295,7 +295,7 @@ export function checkCompletion(goal: Goal) {
     if (goal.autonomous) {
       goal.autonomous.review = true;
       goal.autonomous.recovery =
-        reason + " Address only these gaps. Preserve valid results and do not repeat external actions.";
+        reason + " Address only these gaps. Preserve valid results and do not repeat external actions. Collect genuinely new evidence or correct the underlying issue. If no safe method remains, explain the missing evidence and stop.";
     }
   }
   if (goal.note) {

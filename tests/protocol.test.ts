@@ -688,3 +688,65 @@ test("incomplete mappings, delegated work and higher risks keep a separate revie
   independentInspection(root).start(high);
   assert.equal(reviewOffer(high), undefined);
 });
+
+test("a static observation does not add an interface obligation or lose mandatory checks", () => {
+  const proposed: Strategy = { ...strategy, surfaces: ["filesystem"], views: ["operational", "semantic"] };
+  const x = start(rule, ["Title", "Content"], proposed);
+  assert.equal(assessment(x.s).items.length, 2);
+  assert.equal(assessment(x.s).gaps.length, 2);
+  assert.equal(
+    contract(x.s, x.c).obligations.some((line) => line.startsWith("UI:")),
+    false,
+  );
+  assert.equal(proposed.views.length, 2);
+  assert.ok(
+    x.s.requirements![0].meaning!.formalization!.notes.some((n) => n.includes("structural inspection")),
+  );
+  assert.notEqual(completion(x.goal).state, "clear");
+});
+
+test("explicit interface requirements, high risk and mixed surfaces keep their checks", () => {
+  const plan: Strategy = { ...strategy, surfaces: ["filesystem"], views: ["operational"] };
+  for (const [source, proposed] of [
+    ["The viewer must display the help text.", plan],
+    [rule, { ...plan, depth: 3 }],
+    [rule, { ...plan, surfaces: ["structure", "browser"] }],
+    [rule, { ...plan, environments: ["Interactive console"] }],
+    [rule, { ...plan, kind: "functionality" }],
+  ] as [string, Strategy][]) {
+    const x = start(source, [source], proposed);
+    assert.ok(contract(x.s, x.c).obligations.includes("UI: operational"), source);
+  }
+});
+
+test("a complete review with missing proof takes one focused retry and cannot self-certify", async () => {
+  const { reviewOffer, finishReviewedTurn } = await import("../src/goals/review-turn.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  const { checkCompletion } = await import("../src/goals/observations.ts");
+  const { goal, c } = start();
+  goal.status = "continue";
+  goal.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: "Write help",
+      steps: ["Provide help"],
+      needs: [],
+      stepRules: [["R001"]],
+      stepRoots: [["R001"]],
+    },
+  };
+  approve(goal);
+  independentInspection(root).start(goal);
+  const offer = reviewOffer(goal)!;
+  goal.autonomous.review = true;
+  goal.autonomous.evidence = ["Read the complete guide."];
+  assert.equal(finishReviewedTurn(goal, offer, ["Wrote help"], true), "gaps");
+  checkCompletion(goal, true);
+  assert.equal(goal.status, "continue");
+  assert.equal(c.retried, true);
+  assert.match(goal.autonomous.recovery!, /only these gaps/);
+  goal.status = "done";
+  checkCompletion(goal);
+  assert.equal(goal.status, "blocked");
+  assert.notEqual(completion(goal).state, "clear");
+});

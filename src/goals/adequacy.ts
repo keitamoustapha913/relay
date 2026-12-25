@@ -324,12 +324,12 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, factIds: number[]) {
   const { id, ...rest } = fields;
   const properties = {
     id,
     ...(protocol ? { citations: matrixField } : {}),
-    facts: { type: "array", items: { type: "integer" } },
+    facts: { type: "array", items: { type: "integer", enum: factIds } },
     observed: str,
     outcome: options(...outcomes),
     ...rest,
@@ -981,14 +981,21 @@ export async function evaluateMethods(
       state.calls++;
       const s = spec.inspection;
       if (s) s.calls++;
-      const rules = batch.map(
-        ({ data }) => (JSON.parse(data).target?.rules ?? []).map((r: { id: string }) => r.id) as string[],
-      );
+      // Constrain the inspector to real observation keys. Matrix flags and
+      // zero-based case IDs are not facts. checkedVerdict still checks each
+      // citation against its own case, even in a mixed batch.
+      const facts = new Set<number>();
+      const rules = batch.map(({ data }) => {
+        const { target, output, alternative } = JSON.parse(data);
+        for (const key of [...Object.keys(output), ...Object.keys(alternative?.output ?? {})])
+          facts.add(Number(key));
+        return (target?.rules ?? []).map((r: { id: string }) => r.id) as string[];
+      });
       const edge = batch.some((job) => job.edge);
       const result = await read(
         prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + payload,
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-        reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol),
+        reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...facts]),
       );
       state.tokens += result.tokens;
       if (s) charge(s, "evidence", result);
