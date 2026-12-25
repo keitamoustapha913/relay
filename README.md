@@ -582,3 +582,5 @@ Relay selects detailed instructions during the existing first reading and restor
 For eligible autonomous goals, Relay can finish the final review in the last work turn. Independent inspection and all required checks still apply. See [when Relay reuses evidence and how it performed](docs/verification-reuse.md).
 
 Relay also checks whether proposed verification methods fit the request and limits repeated attempts. See [verification relevance and the Codex CLI comparison](docs/verification-efficiency.md).
+
+Relay can also reuse verified source text and share repeated verification instructions. See [context efficiency and Codex CLI benchmarks](docs/context-efficiency.md).

@@ -388,12 +388,12 @@ export function core(spec: Specification) {
       .sort(),
   );
 }
-export function planLines(spec?: Specification) {
+export function planLines(spec?: Specification, includeCriteria = true) {
   return spec?.protocol?.criteria.length
     ? [
         "## How I will check the work",
         "Every required check needs current independent evidence. One focused retry is allowed. New paths inherit these rules. A1 checks the artifact, A2 exercises relevant cases, A3 adds two methods and isolated fault controls, A4 adds independent expert review.",
-        ...spec.protocol.criteria,
+        ...(includeCriteria ? spec.protocol.criteria : []),
       ]
     : [];
 }

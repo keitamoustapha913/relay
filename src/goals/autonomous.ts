@@ -12,7 +12,7 @@ import {draftSchema,planReviewFields,type Review} from "./meaning.ts";
 import { briefing, discoveryContext } from "./governing.ts";
 import { checkRelationships, mapSteps } from "./relationships.ts";
 import { passageIds } from "./passages.ts";
-import { indexes, originalRequest, requirementList } from "./specification.ts";
+import { checkOriginal, inlineSource, indexes, originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
 import { canCopy } from "../adaptive/files.ts";
 import { policy, scheduleField, summary, validate, type Schedule } from "../adaptive/schedule.ts";
@@ -20,7 +20,7 @@ import { output as terminalOutput } from "../terminal/output.ts";
 import { designInstructions, directionField, formatDirection, requireDirection, type Direction } from "../pair/direction.ts";
 import { accessCheck, gapField } from "../codex/access.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { opendirSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SessionThread as Thread } from "../execution/workflows.ts";
 import {checkpointSchema} from "./checkpoint-schema.ts";
@@ -74,6 +74,33 @@ export const workSchema = {
   },
 };
 
+// Only share the fact that the project directory was empty. Never enumerate
+// filenames into prompts or infer that access or external inputs are available.
+function planningContext(goal: Goal) {
+  let context = "";
+  if (inlineSource(goal)) {
+    checkOriginal(goal);
+    context =
+      "The tagged request is the complete saved source P. Compare directly with that text. No external specification to reopen.";
+    if (!/\d/.test(goal.objective))
+      context += " No literal digits. Keep written quantities verbatim in checks. Use groups=[] for them.";
+  }
+  try {
+    const dir = opendirSync(process.cwd());
+    try {
+      if (!dir.readSync()) context += " Relay checked the current workspace just now. It is empty.";
+    } finally {
+      dir.closeSync();
+    }
+  } catch {
+    /* Leave inspection to the planner. */
+  }
+  return (
+    context +
+    " Inspect other project state only when it affects the plan. Combine compatible read-only observations. Reuse unchanged findings."
+  );
+}
+
 export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false, reader?: Reader): Promise<Plan> {
   const draft = goal.autonomous!;
   const pair = goal.adaptive ?? goal.pair;
@@ -86,7 +113,7 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   const forced=goal.adaptive ? preference(goal) : undefined;
   const short=depth==="short";
   const fields={
-    ...(goal.specification ? {...planReviewFields(passageIds(indexes(goal))), stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
+    ...(goal.specification ? {...planReviewFields(passageIds(indexes(goal)), !inlineSource(goal) || /\d/.test(goal.objective)), stepTargets:{type:"array",items:{type:"array",items:{type:"integer"}}}} : {}),
     ...(short ? {understanding:planSchema.properties.understanding,needs:strings} : planSchema.properties),
     ...(pair ? gapField : {}),
     ...(pair && !short ? directionField : {}),
@@ -167,7 +194,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const draftItems = initial?.requirements;
   const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
-  const prompt = (retry: boolean) => goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
+  const prompt = (retry: boolean) => goal.specification ? text+"\n"+planningContext(goal)+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
   function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
   const staged = goal.specification ? {...goal.specification} : undefined;
@@ -206,7 +233,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   return plan;
 }
 
-export function documentText(goal: Goal, focused?:string) {
+export function documentText(goal: Goal, focused?:string, liveChecks = false) {
   const { revisions, plan } = goal.autonomous!;
   if (!plan) throw new Error("No plan is ready yet.");
   return [
@@ -218,7 +245,7 @@ export function documentText(goal: Goal, focused?:string) {
     ...(plan.direction ? [formatDirection(plan.direction)] : []),
     ...(goal.specification ? ["## "+(focused??requirementList(goal))] : []),
     ...(goal.autonomous!.partial ? ["## Limited approval · ONLY the steps below may run. Leave all disputed work and final integration untouched. Report completion of this subset only. Original step numbers · "+goal.autonomous!.partial.numbers.join(", ")] : []),
-    ...(!focused?planLines(goal.specification):[]),
+    ...(!focused ? planLines(goal.specification, !liveChecks) : []),
     "## How I will do it", ...plan.steps.map((s,i)=>{
       const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
       const roots=plan.stepRoots?.[i];
@@ -269,8 +296,9 @@ export function approvedDocument(goal: Goal) {
   return current;
 }
 
-export function stepDocument(goal:Goal, steps:number[], singleAssignment=true){
-  const approved=[approvedDocument(goal),discoveryContext(goal.specification)].filter(Boolean).join("\n");
+export function stepDocument(goal:Goal, steps:number[], singleAssignment=true, liveChecks = false){
+  const original = approvedDocument(goal);
+  const approved=[liveChecks ? documentText(goal, undefined, true) : original,discoveryContext(goal.specification)].filter(Boolean).join("\n");
   const runtime=[...runtimeLines(goal),changeGuide(goal)].filter(Boolean);
   if(runtime.length)return approved+"\nDecisions after approval. Keep the approved scope and access. Never work on held steps or claim full completion with an open question.\n"+runtime.join("\n");
   if(goal.autonomous?.partial)return approved;
@@ -283,11 +311,11 @@ export function stepDocument(goal:Goal, steps:number[], singleAssignment=true){
   return approved+"\nCurrent step guidance (outside the approved document)\n"+info.fallback;
 }
 
-export function instructions(goal: Goal) {
+export function instructions(goal: Goal, liveChecks = false) {
   const state = goal.autonomous!;
   const first = (readySteps(goal)[0]??0)-1;
   const n=state.review?0:goal.pair?.step??first+1;
-  const document = stepDocument(goal,n?[n]:[],!!goal.pair);
+  const document = stepDocument(goal,n?[n]:[],!!goal.pair,liveChecks);
   return `The planning stage is over. Follow the approved plan. Step guidance summarizes its rules and cannot change the approved scope.
 ${document}
 The revised scope takes precedence over the original request. Stay within it. Do not change the plan file.

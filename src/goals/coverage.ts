@@ -28,7 +28,7 @@ import {
   locateItems,
   extractionGuide,
   originalRequest,
-  structureGuide,
+  inlineSource, structureGuide,
 } from "./specification.ts";
 
 import { kinds, links, problems, revisions, type Meaning, type Review } from "./meaning.ts";
@@ -68,7 +68,7 @@ export function reviewGuide(goal: Goal, draft: unknown, includeGuide = true, rea
       (concise || topics.has("logic")) && logicGuide,
       (topics.has("logic") || topics.has("relationships")) && counterexampleGuide,
       topics.has("verification") ? [formalizationGuide, strategyGuide].join("\n") : brief.verification,
-      relevanceGuide, localPlanning(goal.objective), passageGuide(indexes(goal)), comparisonGuide(data),
+      relevanceGuide, localPlanning(goal.objective), passageGuide(indexes(goal), inlineSource(goal)), comparisonGuide(data),
     ].filter(Boolean).join("\n");
   }
   return `${includeGuide ? extractionGuide : ""}
@@ -91,7 +91,7 @@ ${formalizationGuide}
 ${strategyGuide}
 ${relevanceGuide}
 ${localPlanning(goal.objective)}
-${passageGuide(indexes(goal))}
+${passageGuide(indexes(goal), inlineSource(goal))}
 ${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
 }
 

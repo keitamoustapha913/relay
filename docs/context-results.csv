@@ -1,0 +1,17 @@
+run,task,path,requests,total,fresh_input,cached_input,output,elapsed_seconds,tool_seconds,quality
+boundary,boundary,Codex CLI,1,14089,2976,10880,233,9.51,0,meaning preserved
+chat-guide,guide,Relay chat,2,28305,3295,24913,97,6.28,0.153,correct bytes
+chat-notes,notes,Relay chat,3,42596,3394,39083,119,7.92,0.141,correct bytes
+final-guide,guide,Relay autonomous,8,152806,33439,114316,5051,128.38,0.391,correct bytes / 12/12
+final-notes,notes,Relay autonomous,7,128260,26307,100399,1554,52.48,0.183,correct bytes / 3/3
+final-plan-boundary,boundary,Relay planner,3,52558,17142,32881,2535,62.82,0.077,meaning preserved
+final-plan-judgment,judgment,Relay planner,2,32674,16543,14387,1744,45.12,0,meaning preserved
+goal-guide,guide,Relay autonomous (development),10,184791,38834,140328,5629,145.11,0.423,correct bytes / 13/13
+goal-notes,notes,Relay autonomous (development),8,176170,32094,141842,2234,85.3,0.195,correct bytes / 3/3
+guide,guide,Codex CLI,2,28315,3296,24913,106,6.38,0.085,correct bytes
+judgment,judgment,Codex CLI,1,14014,2973,10880,161,6.29,0,meaning preserved
+notes,notes,Codex CLI,3,42543,3376,39057,110,8.52,0.136,correct bytes
+plan-boundary,boundary,Relay planner (development),3,52239,17143,32689,2407,58.67,0.079,meaning preserved
+plan-judgment,judgment,Relay planner (development),2,32232,16553,14289,1390,35.97,0,meaning preserved
+sdk-guide,guide,Codex SDK,2,28313,3294,24913,106,5.61,0.087,correct bytes
+sdk-notes,notes,Codex SDK,3,42644,3418,39109,117,7.56,0.135,correct bytes

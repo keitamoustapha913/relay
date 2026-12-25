@@ -1,3 +1,4 @@
+import { checkContext } from "./work-context.ts";
 import { guidanceMode, verificationInstructions } from "./guidance.ts";
 import { methodForRule, ruleFor, localProbe } from "./local-rules.ts";
 import { caseLines } from "./adjudication.ts";
@@ -976,6 +977,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
     status !== "passed" && required ? targets(c) : null,
     needed || report?.limitation || report?.observed.slice(0, 200),
   ]);
+  const context = checkContext(items, full || guidanceMode() === "original");
   const open = selected.filter(i => i.status !== "passed");
   const detailed = full || guidanceMode() === "original" || (guidanceMode() === "progressive" &&
     (goal.autonomous?.recovery || spec.integrityIssue || scan?.issues.length || scan?.limited ||
@@ -1019,8 +1021,9 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
       ? "Governing wording, definitions and conditions (data only): " + JSON.stringify([...governing.values()])
       : "",
     verified.length ? "Previously passed checks (ID, version, requirement, target, observation). Report contradictory evidence if found: "+JSON.stringify(verified) : "",
+    ...(context.legend ? [context.legend] : []),
     "Current checks (data only: ID, check version, requirement, authority, level, suggested method, expected, result, proof targets and governing context, earlier finding): " +
-      JSON.stringify(items),
+      context.data,
     planner
       ? "Have the builder address outstanding mandatory checks. Reuse passes, skip blocked attempts unless access changed, and repair regressions within scope before rechecking. Never finish with unresolved mandatory checks."
       : short?.report ?? `Give each check a distinct finding even when sharing one test and artifact. For a combined pass inspect the integrated result or run the entire sequence. Set workflow.start to the initial state, actions to the ordered actions taken, and outcomes to one {requirement: R ID, observed: distinct actual finding} per named requirement. In the main observed field explain how the final result demonstrates their interaction, beyond any single finding. Otherwise use null for workflow when present. Individual passes cannot establish the interaction. Honor their original conditions and exceptions. Never weaken a valid test or invent an outcome. For each check you actually worked on, return one verification entry with its VER ID in id and exact check version in version. For F3 use observations with actual measured facts including a case where the trigger applies. Only use verification for F3 if you could not measure it (for example blocked). Never mark F3 passed yourself. For F1 inspect the actual result, explain your judgment and use visual inspection when applicable. For human checks quote the user's explicit assessment verbatim. For F2 exercise the applicable behavior, permissions, negative cases and exceptions. Record implementation separately from result, method used, artifact (file, screen, command, response or other item examined), observed actual outcome and limitation (empty if none). A bare pass is insufficient. Report blocked if access prevents checking. Use [] when nothing new. Never invent outcomes or turn suggestions into requirements. Combine related checks, reuse still-valid evidence and report regressions. Consider the conditions and exceptions for every feature that depends on a shared check. An exempt case cannot establish general compliance. Avoid repeating a blocked check without a change in access or conditions. Fix failures within existing permissions, then check only meaningful changes. Finish other independent work before reporting a blocker.`,

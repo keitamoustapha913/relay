@@ -750,3 +750,39 @@ test("a complete review with missing proof takes one focused retry and cannot se
   assert.equal(goal.status, "blocked");
   assert.notEqual(completion(goal).state, "clear");
 });
+
+test("live criteria replace exactly one display copy only for a complete fresh review", async () => {
+  const { reviewOffer, coversPlan } = await import("../src/goals/review-turn.ts");
+  const { instructions } = await import("../src/goals/autonomous.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  const { verificationGuide } = await import("../src/goals/verification.ts");
+  const { goal, s } = start(rule, ["Title", "Content"]);
+  goal.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: "Write help",
+      steps: ["Provide help"],
+      needs: [],
+      stepRules: [["R001"]],
+      stepRoots: [["R001"]],
+    },
+  };
+  approve(goal);
+  independentInspection(root).start(goal);
+  const original = approvedDocument(goal);
+  const offer = reviewOffer(goal)!;
+  assert.ok(coversPlan(goal, offer));
+  assert.ok(!coversPlan(goal, offer.slice(1)));
+  const compact = instructions(goal, true);
+  assert.match(compact, /Provide help/);
+  assert.ok(compact.includes(goal.objective));
+  assert.ok(compact.length < instructions(goal).length);
+  for (const c of s.verification!.checks) {
+    assert.ok(verificationGuide(goal).includes(c.id));
+    assert.ok(verificationGuide(goal).includes(c.expected));
+  }
+  assert.equal(approvedDocument(goal), original);
+  assert.ok(!coversPlan({ ...goal, step: 1 }, offer));
+  writeFileSync(goal.autonomous.approved!, "changed");
+  assert.throws(() => instructions(goal, true), /saved plan has changed/);
+});

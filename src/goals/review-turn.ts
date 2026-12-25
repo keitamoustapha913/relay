@@ -1,6 +1,6 @@
 import { approvedDocument } from "./autonomous.ts";
 import { completion } from "./completion.ts";
-import { contract } from "./contracts.ts";
+import { contract, criteria, readiness } from "./contracts.ts";
 import { inspect } from "./regression.ts";
 import { assessment } from "./verification.ts";
 import type { Goal } from "./goal.ts";
@@ -64,7 +64,29 @@ export function reviewOffer(goal: Goal) {
 }
 
 type Offer = NonNullable<ReturnType<typeof reviewOffer>>;
-export const reviewInstruction = `Combine compatible work and checks in one operation where safe. Reuse an observation across checks when it proves each one. Keep distinct methods when required. After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give actions and concrete evidence per step in order, status done and reviewedChecks listing every VER ID reviewed. Otherwise return reviewedChecks=[] and describe remaining work.`;
+// The handoff can omit the display copy only if the independent live
+// checks represent every approved criterion and all details are still open.
+export function coversPlan(goal: Goal, offer: Offer) {
+  const spec = goal.specification!;
+  if (
+    goal.step ||
+    spec.changes?.length ||
+    spec.discoveries?.length ||
+    !spec.protocol ||
+    !spec.verification ||
+    offer.length !== spec.protocol.criteria.length
+  )
+    return false;
+  const checks = spec.verification.checks.filter((c) => !c.retired);
+  if (checks.length !== offer.length || checks.some((c) => c.reports.length || readiness(contract(spec, c))))
+    return false;
+  return (
+    assessment(spec).items.every((i) => i.status === "pending") &&
+    JSON.stringify(criteria(spec)) === JSON.stringify(spec.protocol.criteria)
+  );
+}
+
+export const reviewInstruction = `Plan each tool call around new information. Batch compatible reads. When safe, combine a guarded change and independent readback in one call. Use the actual tool output as receipt across all checks it proves, never a calculated summary outside the tool. No separate calls for progress updates. Keep distinct methods when required. After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give actions and concrete evidence per step in order, status done and reviewedChecks listing every VER ID reviewed. Otherwise return reviewedChecks=[] and describe remaining work.`;
 
 export function withReview<T extends { required: string[]; properties: object }>(schema: T) {
   return {
