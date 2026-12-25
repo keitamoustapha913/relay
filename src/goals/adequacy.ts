@@ -20,6 +20,8 @@ import {
   type Run,
 } from "./witness.ts";
 import type { Contract } from "./contracts.ts";
+import { reliability } from "./reliability.ts";
+import { reviewBatch } from "./review-batch.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { reference, resolve, comparison, bindComparison } from "./receipts.ts";
 import { currentInputs, traceMethod, type Reading } from "./transparency.ts";
@@ -370,28 +372,33 @@ Only direct consistent proof is met/supported. Observed breach even if denied = 
 Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
 Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
-function parse(response: string, count: number, compact?: {data:string}[]) {
+function parseRow(row: Record<string, unknown>, data?: string): Verdict {
+  const { edge, ...v } = data ? expandVerdict(row, data) : row;
+  if (edgeResults.some((value) => value === edge)) v.edge = edge;
+  delete v.id;
+  for (const [name, field] of Object.entries(fields)) {
+    if (name === "id") continue;
+    const value = v[name];
+    if (
+      typeof value !== "string" ||
+      value.length > 800 ||
+      !safeText(value) ||
+      ("enum" in field && !(field.enum as string[]).includes(value))
+    )
+      throw Error("Bad review field");
+    v[name] = value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+  }
+  if (!v.reason) throw Error("Missing explanation");
+  return v as Verdict;
+}
+function parse(response: string, count: number, compact?: { data: string }[]) {
   const rows = JSON.parse(response).reviews;
   if (!Array.isArray(rows) || rows.length !== count) throw Error("Incomplete reviews");
   const result = new Map<number, Verdict>();
   for (const row of rows) {
-    const { id, edge, ...v } = compact ? expandVerdict(row,compact[row.id]?.data) : row;
-    if (edgeResults.includes(edge)) v.edge = edge;
+    const id = row.id;
     if (!Number.isInteger(id) || id < 0 || id >= count || result.has(id)) throw Error("Bad review id");
-    for (const [name, field] of Object.entries(fields)) {
-      if (name === "id") continue;
-      const value = v[name];
-      if (
-        typeof value !== "string" ||
-        value.length > 800 ||
-        !safeText(value) ||
-        ("enum" in field && !(field.enum as string[]).includes(value))
-      )
-        throw Error("Bad review field");
-      v[name] = value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
-    }
-    if (!v.reason) throw Error("Missing explanation");
-    result.set(id, v);
+    result.set(id, parseRow(row, compact?.[id]?.data));
   }
   return result;
 }
@@ -1002,6 +1009,7 @@ export async function evaluateMethods(
   const pending = [...jobs.values()];
   const queue = factsFor && spec.protocol && performanceMode("av") && pending.length>1
     ? groupReviews(pending) : pending;
+  const recovering = new Set<Job>();
   while (queue.length) {
     const batch = [queue.shift()!];
     let payload = pack(batch);
@@ -1009,9 +1017,10 @@ export async function evaluateMethods(
       const item = JSON.parse(job.data);
       return [1,2].includes(item.target?.test?.depth) && !item.alternative && !item.gaps && !item.target.priorFailure;
     };
-    const compact = !!factsFor && !!spec.protocol && simple(batch[0]);
+    const repair = recovering.has(batch[0]);
+    const compact = !repair && !!factsFor && !!spec.protocol && simple(batch[0]);
     while (queue.length && batch.length < (compact ? 18 : 12)) {
-      if (compact && !simple(queue[0])) break;
+      if (recovering.has(queue[0]) !== repair || (compact && !simple(queue[0]))) break;
       const proposed = [...batch, queue[0]];
       const next = spec.protocol ? packet(proposed, pack(proposed)) : pack(proposed);
       if (next.length > 16000) break;
@@ -1036,6 +1045,7 @@ export async function evaluateMethods(
       });
       const edge = batch.some((job) => job.edge);
       const result = await read(
+        (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
         prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + (compact ? factGuide : "") + payload,
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
         reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...facts], compact),
@@ -1044,16 +1054,33 @@ export async function evaluateMethods(
       state.tokens += result.tokens;
       if (s) charge(s, "evidence", result);
       signal.throwIfAborted();
-      const verdicts = parse(result.response, batch.length, compact ? batch : undefined);
+      const partial = reliability("ba") && spec.protocol
+        ? reviewBatch(result.response,batch.length,(row,i)=>parseRow(row,compact ? batch[i].data : undefined)) : undefined;
+      const verdicts = partial?.valid ?? parse(result.response, batch.length, compact ? batch : undefined);
+      const retry: Job[]=[];
       batch.forEach(({ targets, key, family }, i) => {
-        const verdict = checkedVerdict(verdicts.get(i)!, batch[i], rules[i]);
+        const result=verdicts.get(i);
+        if (!result) {
+          if (!repair && !partial?.disputed.has(i) && (compact || verdicts.size)) {
+            retry.push(batch[i]);
+            recovering.add(batch[i]);
+          } else for(const t of targets){
+            delete t.sourceKey;
+            t.unavailable=true;
+            t.verdict=uncertain("The inspector returned conflicting or incomplete evidence for this check. Review the original observation.");
+          }
+          return;
+        }
+        const verdict = checkedVerdict(result, batch[i], rules[i]);
         for (const t of targets) apply(t, verdict);
         state.cache.push({ key, family, verdict });
       });
+      queue.unshift(...retry);
       state.cache = state.cache.slice(-128);
     } catch {
       signal.throwIfAborted();
-      for (const job of [...batch, ...queue])
+      const isolate = reliability("ba") && received;
+      for (const job of isolate ? batch : [...batch, ...queue])
         for (const t of job.targets) {
           delete t.sourceKey;
           t.unavailable = true;
@@ -1063,7 +1090,7 @@ export async function evaluateMethods(
               : "Independent method review unavailable. Retry with fresh evidence after checking Luna access.",
           );
         }
-      break;
+      if (!isolate) break;
     }
   }
 }

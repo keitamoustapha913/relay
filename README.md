@@ -590,3 +590,5 @@ See [planning depth and shared evidence](docs/depth-efficiency.md) for the defau
 See [request timing and combined planning](docs/performance.md) for the execution switches, safety boundaries and six-task comparison.
 
 See [evidence references and focused recovery](docs/evidence.md) for the 5AX and 5AY settings and live comparison.
+
+See [planning reliability and completion review](docs/reliability.md) for the 5AZ and 5BA settings and benchmark results.

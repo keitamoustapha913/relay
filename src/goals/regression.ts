@@ -85,6 +85,10 @@ function fingerprint(root: string, file: string, prior?: Watch): FileState {
     return missing;
   }
 }
+export function currentWatch(watch: Watch, root=process.cwd()) {
+  return allowed(watch.file) && /^[a-f0-9]{64}$/.test(watch.digest) &&
+    fingerprint(root,watch.file).digest===watch.digest;
+}
 const participants = (c: NonNullable<Specification["verification"]>["checks"][number]) =>
   c.workflow?.map((p) => p.id) ?? [c.requirement];
 export function inspect(goal: Goal, root = process.cwd()) {

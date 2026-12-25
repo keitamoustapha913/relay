@@ -1,3 +1,4 @@
+import { normalizeDraftHistory, reliability, rolesGuide } from "./reliability.ts";
 import { ReviewValidationError } from "./review-error.ts";
 import { ProposalError, brief, coreReview, guidanceMode, recognition, reviewTopics } from "./guidance.ts";
 import {localPlanning} from "./local-rules.ts";
@@ -12,7 +13,7 @@ import { checkRelationships, relationshipGuide, prepare, connect, names } from "
 import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
 import { SourceConflict, parseLogic, logicGuide, type Expression } from "./logic.ts";
 import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
-import { register, identityGuide } from "./registry.ts";
+import { register, identityGuide, historyIssue } from "./registry.ts";
 import { assess, validationGuide, needsRecheck } from "./readiness.ts";
 import { fidelityAudit } from "./fidelity.ts";
 import { counterexampleGuide, auditScenarios } from "./counterexamples.ts";
@@ -105,6 +106,10 @@ export function applyReview(
 ) {
   const spec = goal.specification!;
   checkRelationships(spec);
+  if (reliability("az") && spec.registry?.reviewedDigest) {
+    const issue=historyIssue(spec);
+    if(issue) throw Error(issue + " Restore the reviewed requirement record.");
+  }
   if (
     !Array.isArray(requirements) ||
     !nonempty(review?.allowed) ||
@@ -209,6 +214,7 @@ export function applyReview(
   checkPolicy(next.requirements!, next.review);
   if (!next.review.questions.length && meanings.some((m) => m.kind === "undecided"))
     next.review.questions.push("Which of the conflicting or undecided requirements should apply?");
+  normalizeDraftHistory(spec, next.review, drafts);
   register(spec, next, revisions(goal));
   const missing = missingObligation(next, texts);
   if (missing) next.review.recheck!.push(missing);
@@ -340,6 +346,9 @@ export async function finalReview<
     if (attempt === 0 && needsRecheck(checked)) {
       flagged = passages?.blocking ?? new Map();
       retry = state.repair;
+      if (reliability("az") && state.repair.some(s=>s.startsWith("Check whether "))) {
+        retry = [...retry,rolesGuide,"Re-evaluate the affected properties from their exact quotations. Record how each disputed connection was resolved. Keep material uncertainty open."];
+      }
       progress();
       continue;
     }

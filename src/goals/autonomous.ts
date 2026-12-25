@@ -1,3 +1,4 @@
+import {initialReview,reliability,rolesGuide} from "./reliability.ts";
 import {combinePlan,combinedGuide,combinedSchema,unpackPlan} from "./combined-plan.ts";
 import {timer} from "./performance.ts";
 import { directAdvice, directFields, expandDirect, planDepth, planningAdvice } from "./plan-depth.ts";
@@ -126,6 +127,8 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   };
   // Use one question list for both the review and the approval screen.
   if (goal.specification) Reflect.deleteProperty(fields,"needs");
+  const fresh = goal.specification && reliability("az") && initialReview(goal.specification);
+  if (fresh && fields.review) Object.assign(fields.review.properties.changes,{maxItems:0});
   const questions = goal.specification ? "review.questions" : "needs";
   const schema={...planSchema,properties:fields,required:Object.keys(fields)};
   const depthGuide=forced ? "Use the requested "+forced+" strategy when safe." : estimateGuide;
@@ -181,6 +184,8 @@ Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
   async function read(text:string,schema:object,combined=false) {
     const finish=timer(combined?"plan.combined":"plan.read");
+    if (reliability("az") && "properties" in schema && (schema.properties as Record<string,unknown>).review)
+      text += "\n"+rolesGuide+(fresh?" Initial review. Always return review.changes=[] even for A and B draft IDs.":"");
     const {events} = await thread.runStreamed([{ type: "text", text }, ...referenceInputs(goal)], { outputSchema: schema, signal });
     let response = "";
     let usedTools = false;

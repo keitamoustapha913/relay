@@ -933,3 +933,98 @@ test("an unavailable inspector does not send a finished worker through endless b
   assert.equal(spentRecovery(x.goal, report, 2, false), false);
   assert.equal(spentRecovery(x.goal, report, 2, true), evidenceMode("ay"));
 });
+
+test("repair only malformed inspector rows, retain accepted peers and never retry a violation", async () => {
+  const { reliability } = await import("../src/goals/reliability.ts");
+  if (!reliability("ba")) return;
+  const { goal, s } = start(rule, ["First property", "Second property", "Third property"]);
+  const receipt = "The measured guide includes a help command, an example and a description.";
+  const tool = toolEvidence({
+    type: "mcpToolCall",
+    server: "library",
+    tool: "inspect",
+    status: "completed",
+    result: { content: [{ text: receipt }] },
+  })!;
+  const reports = s.verification!.checks.map((c, i) => ({
+    id: c.id,
+    version: c.version,
+    result: "passed",
+    implementation: "implemented",
+    artifact: "Guide",
+    method: "Read all entries",
+    receipt,
+    limitation: "",
+    observed: ["A help command appears.", "The example is present.", "The description is present."][i],
+  }));
+  linkTools(reports, [tool]);
+  recordVerification(goal, reports);
+  const count = (i: number) => expectation(s, s.verification!.checks[i]).test!.required.map(() => 1);
+  let calls = 0;
+  const read: Inspector = async (prompt) => {
+    calls++;
+    if (calls === 2) {
+      assert.match(prompt, /Second property/);
+      assert.doesNotMatch(prompt, /First property|Third property/);
+      return { tokens: 3, response: JSON.stringify({ reviews: [{ id: 0, ...supported, citations: count(1) }] }) };
+    }
+    return {
+      tokens: 7,
+      response: JSON.stringify({
+        reviews: [
+          { id: 0, ...supported, citations: count(0) },
+          {
+            id: 1,
+            confirmed: "met_relevant_adequate_complete",
+            basis: "neither",
+            facts: [1],
+            observed: "Incomplete",
+            reason: "Unknown",
+            citations: count(1),
+          },
+          {
+            id: 2,
+            ...supported,
+            concern: "evidence",
+            rule: "R001",
+            outcome: "violation",
+            conclusion: "unsupported",
+            reason: "The description is incorrect.",
+            citations: count(2),
+          },
+        ],
+      }),
+    };
+  };
+  await reviewMethods(s, read, signal, snapshot(root));
+  assert.equal(calls, 2);
+  assert.equal(s.reviews!.tokens, 10);
+  assert.deepEqual(
+    assessment(s).items.map((i) => i.status),
+    ["passed", "passed", "failed"],
+  );
+});
+
+test("strategy review requests an omitted requirement once and preserves its original identity", async () => {
+  const { reliability } = await import("../src/goals/reliability.ts");
+  if (!reliability("az")) return;
+  const x = start("Include a guide and a glossary.", ["Guide", "Glossary"]);
+  let calls = 0;
+  await reviewStrategies(
+    x.s,
+    async (_, __, format) => {
+      calls++;
+      assert.deepEqual((format as any).properties.reviews.items.properties.id.enum, ["R001"]);
+      return {
+        response: JSON.stringify({
+          reviews: calls === 1 ? [] : [{ id: "R001", problem: "Missing the glossary example." }],
+        }),
+        tokens: 5,
+      };
+    },
+    signal,
+  );
+  assert.equal(calls, 2);
+  assert.equal(x.s.protocol!.tokens, 10);
+  assert.equal(x.s.review!.readiness!.state, "retry");
+});

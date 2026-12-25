@@ -1,3 +1,4 @@
+import { reliability } from "./reliability.ts";
 import { charge } from "./inspection-cost.ts";
 import { criteria, core, expertKey, contract, compactContract, fingerprint, readiness } from "./contracts.ts";
 import { eligibleRows } from "./discovery.ts";
@@ -93,27 +94,50 @@ export async function reviewStrategies(s: Specification, read: Inspector, signal
         start++;
       }
       if (!batch.length) continue;
-      const result = await read(
-        prompt + JSON.stringify({ original: p.request && safeText(p.request) ? p.request : undefined, batch }),
-        AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-        schema,
-      );
-      p.tokens = (p.tokens ?? 0) + result.tokens;
-      p.calls = (p.calls ?? 0) + 1;
-      if (s.inspection) {
-        s.inspection.calls++;
-        charge(s.inspection, "plan", result);
-      }
-      const { reviews } = JSON.parse(result.response);
-      if (!Array.isArray(reviews) || reviews.length !== batch.length)
-        throw Error("Incomplete independent strategy review.");
-      for (const row of batch) {
-        const found = reviews.filter((x) => x?.id === row.id);
-        const problem = found[0]?.problem;
-        if (found.length !== 1 || typeof problem !== "string" || problem.length > 800 || !safeText(problem))
-          throw Error("Invalid independent strategy review.");
-        if (problem.trim()) issues.push(row.id + " · " + problem.trim());
-        else p.reviews = [...(p.reviews ?? []), fingerprint(row)].slice(-512);
+      const targeted = reliability("az");
+      let remaining = batch;
+      for (let attempt = 0; remaining.length; attempt++) {
+        const ids = remaining.map((row) => row.id);
+        const format = structuredClone(schema);
+        if (targeted) {
+          Object.assign(format.properties.reviews, { minItems: ids.length, maxItems: ids.length });
+          Object.assign(format.properties.reviews.items.properties.id, { enum: ids });
+        }
+        const result = await read(
+          prompt +
+            JSON.stringify({
+              original: p.request && safeText(p.request) ? p.request : undefined,
+              batch: remaining,
+            }),
+          AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+          format,
+        );
+        signal.throwIfAborted();
+        p.tokens = (p.tokens ?? 0) + result.tokens;
+        p.calls = (p.calls ?? 0) + 1;
+        if (s.inspection) {
+          s.inspection.calls++;
+          charge(s.inspection, "plan", result);
+        }
+        const { reviews } = JSON.parse(result.response);
+        if (!Array.isArray(reviews) || (!targeted && reviews.length !== remaining.length))
+          throw Error("Incomplete independent strategy review.");
+        if (targeted && reviews.some((r) => !ids.includes(r?.id)))
+          throw Error("Unassigned independent strategy review.");
+        const missing = [];
+        for (const row of remaining) {
+          const found = reviews.filter((x) => x?.id === row.id);
+          const problem = found[0]?.problem;
+          if (!found.length && targeted && !attempt) {
+            missing.push(row);
+            continue;
+          }
+          if (found.length !== 1 || typeof problem !== "string" || problem.length > 800 || !safeText(problem))
+            throw Error("Invalid independent strategy review.");
+          if (problem.trim()) issues.push(row.id + " · " + problem.trim());
+          else p.reviews = [...(p.reviews ?? []), fingerprint(row)].slice(-512);
+        }
+        remaining = missing;
       }
     }
   }
