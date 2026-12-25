@@ -208,7 +208,7 @@ relay --version        Show the installed version`);
   function apiAdapter():Adapter {
     return {async *run(request,signal) {
       const {agentsAdapter}=await import("./execution/agents.ts");
-      const events=agentsAdapter(apiKey!).run({...request,history:request.schema||request.compact?request.history:data().history(request.history),model:request.model??options.model,
+      const events=agentsAdapter(apiKey!).run({...request,model:request.model??options.model,
         effort:request.model?request.effort:options.modelReasoningEffort},signal);
       for await(const event of events){
         if(event.type==="turn.completed" && chatId()){
@@ -717,8 +717,9 @@ relay --version        Show the installed version`);
         role:pair ? (pair.assignment?"builder":"planner") : goal.adaptive?"builder":"executor",
         assignment:assignment??(pair?.step?[pair.step]:undefined),
       });
-      if(!privateCopy && goal.specification?.brief && /\b(counts?|totals?)\b/i.test(goal.objective))
-        args[6].countRequest=goal.objective;
+      const showCounts = !privateCopy && (goal.specification?.brief || ordinary) &&
+        /\b(counts?|totals?)\b/i.test(goal.objective);
+      if(showCounts)args[6].countRequest=goal.objective;
       const update=args[8];
       args[8]=(item,done)=>{capture(item,done);update(item,done);};
       const history=rebuild
@@ -731,7 +732,7 @@ relay --version        Show the installed version`);
           ? "\nResume verification of existing results first. Compare the saved attempts with current files. Never repeat a satisfied action to rebuild its proof. If proof is unavailable, state the gap." : "";
         let counts=goal.specification?.brief && !privateCopy
           ? "\nFor a required command use its exact form in a separate call. Reuse earlier successful invocations. Compare actual file contents using one short direct read after the last edit. Cite that exact output or receipt, including for previously completed steps." : "";
-        if(!privateCopy && goal.specification?.brief && /\b(counts?|totals?)\b/i.test(goal.objective)){
+        if(showCounts){
           const current=fileCounts(process.cwd(),goal.objective);
           if(current.size)counts+="\nCurrent exact line counts (data). Use each label and its total in request order. Include interrupted attempts when counting lines. "+
             JSON.stringify([...current])+"\n"+countHint(goal.objective,current);
@@ -1140,7 +1141,7 @@ relay --version        Show the installed version`);
         if (expand && compactReports) input.push({type:"text",text:confirmedGuide});
         if (before && (goal.autonomous?.recovery || reviewing) && before.gaps.length)
           input.push({type:"text",text:gapBrief(before)});
-        if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal)});
+        if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal,backend)});
         const delta=selective && contextMode("delta");
         if (focused || delta) input.push({type:"text", text:recallGuide});
         else if (recall) input.push({type:"text", text:focusGuide});
@@ -1850,7 +1851,7 @@ relay --version        Show the installed version`);
       if (!/^\/permissions(?:\s|$)/.test(task)) {
         try {
           const paid=backend==="agents";
-          const adapter=paid ? apiAdapter() : codexAdapter(thread,localId ? data().history : data().pending);
+          const adapter=paid ? apiAdapter() : codexAdapter(thread,localId ? messages=>messages : data().pending);
           ensureLocal(originalTask);
           const reportRun=resumed?.reportRun??randomUUID();
           const log=journal(home,reportRun,backend);
@@ -1872,10 +1873,11 @@ relay --version        Show the installed version`);
             if(log.recovery)terminalOutput.log(log.recovery);
             if(resumed)await compactAgentsIfNeeded(controller.signal,promptContext(reportRun,log.progress));
             const input=resumed?[recoveryGuide,log.context,"Original request: "+task].join("\n"):task;
-            await runTask(adapter,paid,options,folder,countApi,input,feed,interactive,conversation,()=>{
+            const history=paid || localId ? data().promptHistory(conversation.messages) : conversation.messages.slice(0,-1);
+            await runTask(adapter,paid,options,folder,countApi,input,feed,interactive,conversation,history,()=>{
               promote();
               remember(); conversation.flush(); record("running");
-            },controller.signal,capture);
+            },controller.signal,capture,resumed && /\b(counts?|totals?)\b/i.test(originalTask) ? originalTask : undefined);
             completed=!controller.signal.aborted;
             if (completed) await compactAgentsIfNeeded(controller.signal,promptContext(reportRun,log.progress));
           } catch (error) {
@@ -1909,14 +1911,14 @@ relay --version        Show the installed version`);
 async function runTask(
   adapter: Adapter, paid: boolean, options: ThreadOptions, folder: string | undefined,
   tokens: (n:number)=>void, task: string, feed: Activity, interactive: boolean,
-  conversation: Conversation, started: () => void, signal: AbortSignal,
-  capture:ReturnType<ReturnType<typeof journal>["turn"]>,
+  conversation: Conversation, history: Conversation["messages"], started: () => void, signal: AbortSignal,
+  capture:ReturnType<ReturnType<typeof journal>["turn"]>, countRequest?:string,
 ) {
   const label = (text: string) => interactive ? accent(text) : text;
   if (!interactive) terminalOutput.log(label("Working…"));
   const instructions = interactive ? visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. Do not change the requested final format." : "";
   let preview="";
-  const events=adapter.run({prompt:task,instructions,history:conversation.messages.slice(0,-1),
+  const events=adapter.run({prompt:task,instructions,countRequest,history,
     sandbox:options.sandboxMode,folder},signal);
   for await (const event of events) {
     if (paid && event.type==="turn.completed") tokens(event.usage.input_tokens+event.usage.output_tokens);

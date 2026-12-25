@@ -29,11 +29,11 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
       const outputs = new Map<string,{output:string; receiptId?:string}>();
       async function commandResult(command:string|string[]) {
         const output = await shell(command,request,signal);
-        if (!verification) return output;
+        if (!verification && !request.countRequest) return output;
         const size = output.slice(7).trim().length;
         // Supplement the model's view only. Receipts still bind to unmodified stdout.
         const counts=request.countRequest ? fileCounts(request.cwd??process.cwd(),request.countRequest) : new Map();
-        const receiptId = output.startsWith("Exit 0\n") && size>=8 && size<=1600 ? "ref-"+randomUUID().slice(0,12) : undefined;
+        const receiptId = verification && output.startsWith("Exit 0\n") && size>=8 && size<=1600 ? "ref-"+randomUUID().slice(0,12) : undefined;
         if(!counts.size && !receiptId)return output;
         const shown = (receiptId ? "Relay receipt: "+receiptId+"\n" : "") + output +
           (counts.size ? "\nRelay observation after this call (separate from command output). Exact whole-file counts: "+

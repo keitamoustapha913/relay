@@ -224,3 +224,25 @@ test("the small-file planning path expands on higher risk, uncertainty and retry
     assert.doesNotMatch(full, /Read the original saved sources/);
   }
 });
+
+test("Agents receipt instructions and shared reports use the current turn's displayed IDs", async () => {
+  const {receiptGuide} = await import("../src/goals/receipts.ts");
+  const goal = {objective:"Check the output"} as Goal;
+  assert.match(receiptGuide(goal,"codex"), /@E1/);
+  const guide=receiptGuide(goal,"agents");
+  assert.doesNotMatch(guide, /@E1|@method/);
+  assert.match(guide, /ref-/);
+  const result=command("example data");
+  const id="ref-12345678-9ab";
+  result.receiptId=id;
+  assert.equal(resolve(id,[result]),result);
+  assert.equal(resolve(id,[]),undefined);
+  assert.equal(resolve(id,[structuredClone(result)]),undefined);
+  assert.equal(resolve(id,[result, command("changed data")]),undefined);
+  if(!evidenceMode("ay"))return;
+  const expand=workReport([{id:"a",version:2}] as Check[]);
+  const group={artifact:"output",source:id,passes:[{id:"a",observed:"Checked the label"}]};
+  const [report]=expand([group],[result]) as any[];
+  assert.equal(report.method,result.method);
+  assert.equal(report.receipt,id);
+});

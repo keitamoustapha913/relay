@@ -220,8 +220,6 @@ const intake = new WeakMap<object,string>();
 export function attach(target: object, item: object, quote: unknown, tools = workers.get(item) ?? []) {
   if (typeof quote !== "string" || (quote.trim().length < 4 && !reference(quote.trim())) || quote.length > 800) return;
   function matches(value: string) {
-    if (/^ref-[a-f0-9]{8}-[a-f0-9]{3}$/.test(value))
-      return tools.filter(t => t.kind === "observed" && t.receiptId === value && !t.failed && !t.incomplete && !t.omittedResults && t.method);
     if (reference(value)) {
       const t=resolve(value,tools,(item as {method?:string}).method);
       if(!t || (comparison(t) && (item as {artifact?:string}).artifact!==t.artifact)) return [];

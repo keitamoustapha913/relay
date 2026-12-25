@@ -6,6 +6,7 @@ import { evidenceMode } from "./evidence-mode.ts";
 import { commandText } from "./routine.ts";
 import { checkOriginal, sourcePath } from "./specification.ts";
 import { witness, eventId } from "./witness.ts";
+import type { Backend } from "../execution/backend.ts";
 import type { Goal } from "./goal.ts";
 
 // Short names live for one worker turn only. The underlying event UUID
@@ -16,14 +17,14 @@ export function nameResult(result: Evidence, n: number) {
   if (evidenceMode("ax") && !names.has(result)) names.set(result, "@E" + n);
 }
 export function reference(value: string) {
-  return evidenceMode("ax") && /^@(?:[EF][1-9]\d*|method)$/.test(value);
+  return /^ref-[a-f0-9]{8}-[a-f0-9]{3}$/.test(value) || evidenceMode("ax") && /^@(?:[EF][1-9]\d*|method)$/.test(value);
 }
 export function resolve(value: string, tools: Evidence[], method?: string) {
   if (!reference(value)) return;
   const hits = tools.filter((t) =>
     value === "@method"
       ? !!method && !!t.method && commandText(t.method) === commandText(method)
-      : names.get(t) === value,
+      : value.startsWith("ref-") ? t.kind === "observed" && t.receiptId === value : names.get(t) === value,
   );
   if (hits.length !== 1) return;
   const [hit] = hits;
@@ -53,13 +54,15 @@ function eligible(path: string) {
   const file = relative(process.cwd(), path);
   return safeFile(file) && !privateFile(file) && safeText(file) ? file : undefined;
 }
-export function receiptGuide(goal: Goal) {
+export function receiptGuide(goal: Goal, backend: Backend) {
   const files =
     goal.specification?.files.flatMap((f, i) =>
       f.copy && eligible(f.original) ? ["@F" + (i + 1) + "=" + eligible(f.original)] : [],
     ) ?? [];
   return (
-    "For receipt use @method with the exact unique command, or @E1, @E2 etc. in completion order counting ALL commands and tool calls this turn, even listings. Cite successful complete results only. Silent success shows exit 0 only. Keep failures visible." +
+    (backend === "agents"
+      ? "For each current verification check, use the exact displayed Relay receipt ID (ref-...) from a successful command in this turn. If none is displayed, quote the exact output. Report each check with its ID and version separately from plan evidence."
+      : "For receipt use @method with the exact unique command, or @E1, @E2 etc. in completion order counting ALL commands and tool calls this turn, even listings. Cite successful complete results only. Silent success shows exit 0 only. Keep failures visible.") +
     (files.length
       ? " To compare saved and current small text directly, use receipt " +
         files.join(", ") +

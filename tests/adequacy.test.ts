@@ -715,7 +715,8 @@ test("an unsupported assessment is never retried for a favorable verdict", async
 test("Relay receipt references bind only to complete successful observations in this turn", async () => {
   const receipt = "ref-12345678-9ab";
   for (const [evidence, expected] of [
-    [{ ...tool(result), receiptId: receipt }, "passed"],
+    [Object.assign(tool(result), {receiptId:receipt}), "passed"],
+    [{ ...tool(result), receiptId: receipt }, "unknown"],
     [{ ...tool(result), receiptId: receipt, failed: true }, "unknown"],
     [{ ...tool(result), receiptId: receipt, incomplete: true }, "unknown"],
     [tool(receipt), "unknown"],
