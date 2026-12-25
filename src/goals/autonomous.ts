@@ -101,7 +101,7 @@ function planningContext(goal: Goal) {
   );
 }
 
-export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false, reader?: Reader): Promise<Plan> {
+export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false, reader?: Reader, memory?: ReturnType<typeof import("./focus.ts").planningMemory>): Promise<Plan> {
   const draft = goal.autonomous!;
   const pair = goal.adaptive ?? goal.pair;
   const depth=goal.adaptive && depthFor(goal,canSplit);
@@ -179,15 +179,18 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   async function read(text:string,schema:object) {
     const {events} = await thread.runStreamed([{ type: "text", text }, ...referenceInputs(goal)], { outputSchema: schema, signal });
     let response = "";
+    let usedTools = false;
     for await (const event of events) {
       if (event.type === "turn.completed" && goal.adaptive) goal.adaptive.plannerTokens+=event.usage.input_tokens+event.usage.output_tokens;
       if (event.type === "turn.failed") throw new Error(event.error.message);
       if (event.type === "error") throw new Error(event.message);
       if ("item" in event) {
+        if (event.item.type !== "agent_message" && event.item.type !== "reasoning") usedTools = true;
         feed?.update(event.item, event.type === "item.completed");
         if (event.type === "item.completed" && event.item.type === "agent_message") response = event.item.text;
       }
     }
+    memory?.record(response,usedTools);
     return JSON.parse(response);
   }
   const initial = goal.specification ? await read(understandingPrompt(goal),understandingSchema(draftSchema)) : undefined;

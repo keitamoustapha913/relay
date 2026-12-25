@@ -585,3 +585,4 @@ Relay also checks whether proposed verification methods fit the request and limi
 
 Relay can also reuse verified source text and share repeated verification instructions. See [context efficiency and Codex CLI benchmarks](docs/context-efficiency.md).
 See [shared verification reports and benchmark results](docs/report-efficiency.md) for automatic evidence capture.
+See [focused execution and memory benchmarks](docs/focus-efficiency.md) for the autonomous worker handoff.

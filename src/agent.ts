@@ -1,3 +1,4 @@
+import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { workReport, sharedReportGuide } from "./goals/work-report.ts";
 import { guidanceMode } from "./goals/guidance.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewInstruction, finishReviewedTurn } from "./goals/review-turn.ts";
@@ -495,6 +496,9 @@ relay --version        Show the installed version`);
 
   async function reviewAndRun(goal: Goal, revision = "") {
     const draft = goal.autonomous!;
+    const memory = backend === "codex" && guidanceMode() === "progressive" && !thread.id &&
+      !draft.plan && !revision && !goal.pair && !goal.adaptive && conversation.messages.length === 1
+      ? planningMemory() : undefined;
     const pair = goal.adaptive ?? goal.pair;
     if (draft.partial && (revision || draft.evidence?.every(Boolean))) {
       if (!revision) return terminalOutput.log("Independent steps finished. Use /goal review then /goal resume followed by your answer.");
@@ -526,7 +530,7 @@ relay --version        Show the installed version`);
         track(goal,"running",()=>controller.abort());
         const startedAt=Date.now();
         draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace",
-          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner"))).finally(()=>{
+          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner")),memory).finally(()=>{
           if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;
           stop();
         });
@@ -598,7 +602,7 @@ relay --version        Show the installed version`);
         approve(goal);
         if (pair) pair.accessFixed = true;
         if (thread.id) saveGoal(thread.id, goal);
-        return runGoal(goal);
+        return runGoal(goal, "", memory?.recall(goal));
       }
       if (/^(?:sk-|ghp_|github_pat_|AIza|Bearer |-----BEGIN .*PRIVATE KEY)|^[A-Z_]*(?:KEY|TOKEN|PASSWORD|SECRET)\s*=/i.test(answer)) {
         terminalOutput.log("Please give only a file path or setting name. Never paste the secret.");
@@ -609,7 +613,7 @@ relay --version        Show the installed version`);
     }
   }
 
-  async function runGoal(goal: Goal, guidance = "") {
+  async function runGoal(goal: Goal, guidance = "", planningRecall?: string) {
     ensureLocal(goal.objective);
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
@@ -952,7 +956,11 @@ relay --version        Show the installed version`);
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         const offer = reviewOffer(goal);
-        if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal, !!offer && coversPlan(goal, offer)) });
+        const covered = !!offer && coversPlan(goal, offer);
+        const recall = covered && thread.id && !messages.pending.length && !failures ? planningRecall : undefined;
+        planningRecall = undefined;
+        const privateTurn = isolated || !!recall;
+        if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal, covered) });
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
@@ -960,6 +968,7 @@ relay --version        Show the installed version`);
         const expand = offer && guidanceMode() !== "original"
           ? workReport(goal.specification!.verification!.checks) : undefined;
         if (expand) input.push({type:"text", text:sharedReportGuide});
+        if (recall) input.push({type:"text", text:focusGuide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
@@ -975,9 +984,11 @@ relay --version        Show the installed version`);
             messages.tokens = totalTokens(base) + added;
           };
         } else {
-          // The SDK reports this thread only. Luna runs in a separate thread.
+          // A fresh worker reports only its own usage. A resumed parent
+          // includes its prior turns but omits all linked worker usage.
+          const outside = Math.max(0, (sessionTotal() ?? 0) - (recall ? 0 : context?.total ?? 0));
           messages.updateTokens = total => {
-            messages.tokens = backend==="agents" ? (messages.tokens??0)+total : total + (usage?.roles.Inspector ?? 0);
+            messages.tokens = backend==="agents" ? (messages.tokens??0)+total : total + outside;
           };
         }
         messages.status = status(role && !switched ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,
@@ -985,21 +996,21 @@ relay --version        Show the installed version`);
         if (ordinary && pair?.board && (!sessionName || sessionName === goal.objective)) {
           messages.status.name = pair.board.title;
         }
-        if (isolated) messages.status.remaining = "100%";
+        if (privateTurn) messages.status.remaining = "100%";
         const progress = liveProgress(goal, messages);
         let turn;
         try {
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
             : withObservations(goal,goal.autonomous ? (offer ? withReview(workSchema) : workSchema) : goal.specification ? defaultGoalSchema : checkpointSchema);
-          turn = await goalTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
+          turn = await goalTurn(cli, privateTurn ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
             messages, id => {
-              if (isolated) linkBuilder(home, thread.id!, id);
+              if (privateTurn) linkBuilder(home, thread.id!, id);
               else if (!thread.id) thread = openThread(options, id, folder);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand), isolated ? "isolated" : pair ? "shared" : undefined,
-            undefined, () => verificationGuide(goal, planning, undefined, true)).finally(progress.stop);
+            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand), privateTurn ? "isolated" : pair ? "shared" : undefined,
+            undefined, () => [verificationGuide(goal, planning, undefined, true), recall].filter(Boolean).join("\n")).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
           const report = JSON.parse(turn.response);
           const problem = goal.autonomous && report.conflict?.trim();
@@ -1102,7 +1113,7 @@ relay --version        Show the installed version`);
           addChat(messages, "Agent", planning ? pair!.summary! : goal.note?.current ?? "");
         }
         const result = planning ? pair?.summary : goal.status==="done" && goal.finalAnswer || goal.note?.current;
-        if (result && conversation.messages.at(-1)?.text !== result) conversation.add("Relay",result,feed.run,backend==="agents","checkpoint");
+        if (result && (recall || conversation.messages.at(-1)?.text !== result)) conversation.add("Relay",result,feed.run,backend==="agents","checkpoint",recall ? workSummary(goal) : undefined);
         sessionName ??= ordinary ? pair?.board?.title ?? goal.objective : goal.objective;
         await saveName();
         if (messages.pending.length) {

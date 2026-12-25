@@ -409,7 +409,7 @@ export function independentInspection(root = process.cwd()) {
     const featureOwners = owners.length ? owners : [...ids];
     // Give the reviewer ordering only when the authenticated event clearly
     // predates the file version. Earlier observations may still show effects.
-    const earlier = sources.slice(0, 40).flatMap((source, index) => {
+    const earlier = sources.slice(0, 40).flatMap<[number, number[]]>((source, index) => {
       const run = commandResult(source);
       if (!run || run.cwd !== now.root || run.text !== source.text || !now.root) return [];
       const later = sources
@@ -425,7 +425,7 @@ export function independentInspection(root = process.cwd()) {
       ...(earlier.length
         ? {
             chronology:
-              "[tool index, later file indices]. Earlier output alone does not establish current file state. Still check historical duties and side effects.",
+              "Array order is NOT time order. [tool index, later file indices]. Earlier output alone does not establish current file state. Still check historical duties and side effects.",
             earlier,
           }
         : {}),
@@ -442,11 +442,18 @@ export function independentInspection(root = process.cwd()) {
         break;
       }
     }
+    // Keep source indices and original quotes intact. Put authenticated
+    // ordering beside the observation as well as in the cross-reference.
+    const observations = excerpts.map((entry, index) => {
+      const later = earlier.find(([tool]) => tool === index)?.[1];
+      if (!later) return entry;
+      return { ...entry, timing: "Observed BEFORE file snapshot(s) at index " + later.join(", ") };
+    });
     const ask = async (extra: string) => {
       signal.throwIfAborted();
       s.calls++;
       const result = await read(
-        instruction + "\n" + context + "\nObservations: " + JSON.stringify(excerpts) + extra,
+        instruction + "\n" + context + "\nObservations: " + JSON.stringify(observations) + extra,
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
       );
       charge(s, extra ? "disagreement" : "discovery", result);

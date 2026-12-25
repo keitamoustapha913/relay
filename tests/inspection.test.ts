@@ -477,5 +477,6 @@ test("fallback review distinguishes earlier observations from the current file",
   );
   assert.match(sent, /"earlier":\[\[1,\[0\]\]\]/);
   assert.match(sent, /The file does not exist yet/);
+  assert.match(sent, /"timing":"Observed BEFORE file snapshot\(s\) at index 0"/);
   assert.match(sent, /New guide/);
 });

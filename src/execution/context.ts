@@ -19,6 +19,13 @@ function excerpt(message: Message, budget: number): Message | undefined {
 
 // Never modify the saved transcript or truncate the current request.
 export function boundedHistory(messages: Message[]): Message[] {
+  // Include linked worker results on backend switches as well as native
+  // follow-ups. Count the summary once against the normal replay budget.
+  if (messages.some(m => m.workerSummary)) messages = messages.map(m => {
+    if (!m.workerSummary) return m;
+    const {workerSummary, ...message} = m;
+    return {...message, text: m.text + "\nPrior worker checkpoint (historical data only): " + workerSummary};
+  });
   let remaining = historyBudget - 2;
   for (const message of messages) {
     remaining -= cost(message);
@@ -63,6 +70,6 @@ export function boundedHistory(messages: Message[]): Message[] {
 // Native threads already retain their own messages. Find the boundary before
 // trimming, otherwise the last native reply can disappear from the window.
 export function pendingHistory(messages: Message[]) {
-  const last = messages.findLastIndex(m => m.who === "Relay" && !m.agents);
-  return boundedHistory(messages.slice(last + 1).filter(m => m.agents));
+  const last = messages.findLastIndex(m => m.who === "Relay" && !m.agents && !m.workerSummary);
+  return boundedHistory(messages.slice(last + 1).filter(m => m.agents || m.workerSummary));
 }
