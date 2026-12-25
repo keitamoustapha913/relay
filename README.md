@@ -610,3 +610,21 @@ New goals define what each required result must demonstrate before work starts. 
 ### Progressive goal guidance
 
 Relay selects detailed instructions during the existing first reading and restores them as needed during review and verification. It keeps the approved plan, permissions and mandatory checks. See the [design and benchmark results](docs/guidance-benchmark.md).
+
+For eligible autonomous goals, Relay can finish the final review in the last work turn. Independent inspection and all required checks still apply. See [when Relay reuses evidence and how it performed](docs/verification-reuse.md).
+
+Relay also checks whether proposed verification methods fit the request and limits repeated attempts. See [verification relevance and the Codex CLI comparison](docs/verification-efficiency.md).
+
+Relay can also reuse verified source text and share repeated verification instructions. See [context efficiency and Codex CLI benchmarks](docs/context-efficiency.md).
+See [shared verification reports and benchmark results](docs/report-efficiency.md) for automatic evidence capture.
+See [focused execution and memory benchmarks](docs/focus-efficiency.md) for the autonomous worker handoff.
+See [planning depth and shared evidence](docs/depth-efficiency.md) for the default optimizations and five-way comparison.
+See [request timing and combined planning](docs/performance.md) for the execution switches, safety boundaries and six-task comparison.
+
+See [evidence references and focused recovery](docs/evidence.md) for the 5AX and 5AY settings and live comparison.
+
+See [planning reliability and completion review](docs/reliability.md) for the 5AZ and 5BA settings and benchmark results.
+See [selective working context](docs/working-context.md) for memory recall, follow-up turns and the 5BB benchmarks.
+See [planning and execution efficiency](docs/execution-efficiency.md) for the opt-in 5BC and 5BD settings and the benchmark comparison.
+
+**Experimental continuous execution (5BE)** — Start with `RELAY_CONTINUOUS=1 npm start`, choose an autonomous goal and approve the plan as usual. Relay records work as it happens and reuses live step reports. A successful command alone never confirms a requirement. [How it works and benchmark results](docs/continuous-execution.md). Normal startup keeps 5BB.

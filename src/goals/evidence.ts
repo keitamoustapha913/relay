@@ -1,3 +1,4 @@
+import { evidenceMode } from "./evidence-mode.ts";
 import { witness } from "./witness.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -108,6 +109,24 @@ type ToolItem = {
   result?: { isError?: boolean; content?: { text?: string }[] };
   contentItems?: { text?: string }[];
 };
+// Keep visible text for independent review. This is a transcript, never a
+// pixel snapshot, byte-exact command result, absence proof or signed witness.
+export function terminalTranscript(raw: string) {
+  if (raw.length > 32768 || !raw.includes("\x1b") || /[\x80-\x9f]/.test(raw)) return;
+  // Accept presentation controls only. Reject OSC, hidden text, arbitrary
+  // cursor motion and unsupported sequences rather than guessing their effect.
+  const text = raw
+    .replace(/\x1b\[([0-9;]*)m/g, (code, args: string) =>
+      args.split(";").some((n) => Number(n) === 8) ? code : "",
+    )
+    .replace(/\x1b(?:\[\?(?:1049|1)[hl]|\[(?:22|23);0;0t|[=>]|\[K)/g, "")
+    // A move to column one starts another transcript line. Never join
+    // fragments from different rows into a single observation.
+    .replace(/\x1b\[[1-9]\d{0,3};1H/g, "\n")
+    .replace(/\r\n?/g, "\n");
+  if (safeText(text)) return text;
+}
+
 export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evidence | undefined {
   const command = item.type === "commandExecution";
   if (!command && !["dynamicToolCall", "mcpToolCall"].includes(item.type)) return;
@@ -129,9 +148,12 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     : Array.isArray(content)
       ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
       : "";
-  if (typeof data !== "string" || !safeText(data)) return;
+  if (typeof data !== "string") return;
+  const formatted = command && data.includes("\x1b");
+  const visible = formatted ? terminalTranscript(data) : data;
+  if (visible === undefined || !safeText(visible)) return;
   const measured =
-    command &&
+    !formatted && command &&
     !!access &&
     !!item.cwd &&
     Number.isInteger(item.exitCode) &&
@@ -142,8 +164,8 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     (!item.status || item.status === "completed" || (item.status === "failed" && !!item.exitCode)) &&
     data.length <= 1600 &&
     !/truncated|timed out/i.test(data);
-  if (data.trim().length < 8 && !measured) return;
-  // A short command result remains available to the matching local check only.
+  if (visible.trim().length < 8 && !measured) return;
+  // Short command results require a measured exit and explicit binding.
   // Never reuse a generated exit label as generic or exclusion evidence.
   const details: Record<string, string> = {};
   if (!command && item.arguments && typeof item.arguments === "object") {
@@ -168,6 +190,9 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     item.success === false ||
     !!(item.status && item.status !== "completed") ||
     (command && item.exitCode != null && item.exitCode !== 0);
+  if (measured && !data.trim() && evidenceMode("ax"))
+    details.status = "Only the exit code was observed. No output. Require visible relevant assertions to establish behavior.";
+  if (formatted) details.presentation = "Terminal transcript with formatting removed. Verify visible text only.";
   const evidence: Evidence = {
     at: Date.now(),
     ...(item.cwd ? { cwd: item.cwd } : {}),
@@ -182,7 +207,7 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     kind: "observed",
     // Keep diagnostic output available to the inspector. It cannot establish
     // absence if the test failed, the row was printed literally or data was cut.
-    ...(data.trim().length > 1600 ||
+    ...(formatted || data.trim().length > 1600 ||
     data.trim().length < 8 ||
     failed ||
     (command && (item.exitCode !== 0 || !item.command || /(?:=false|\b(?:echo|printf)\b)/i.test(item.command)))
@@ -191,11 +216,11 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     text:
       data.trim().length < 4
         ? "Command exit " + item.exitCode + " output " + JSON.stringify(data)
-        : data.trim().slice(0, 1600),
+        : visible.trim().slice(0, 1600),
   };
   if (
-    evidence.method &&
-    data.trim().length >= 8 &&
+    !formatted && evidence.method &&
+    (data.trim().length >= 8 || (measured && evidenceMode("ax"))) &&
     !evidence.failed &&
     !evidence.incomplete &&
     (command ? item.exitCode === 0 : item.success === true || item.status === "completed")

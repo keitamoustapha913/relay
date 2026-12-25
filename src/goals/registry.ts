@@ -1,3 +1,5 @@
+import { reliability } from "./reliability.ts";
+import { ReviewValidationError } from "./review-error.ts";
 import { scopeText } from "./scope.ts";
 import { partLines, executable } from "./formalization.ts";
 import { describeExpression, sameDuration } from "./logic.ts";
@@ -143,6 +145,7 @@ export function register(previous: Specification, next: Specification, changes: 
   const accounted = new Map<string, Change>();
   const gaps: string[] = [];
   const fail = (): never => {
+    if (reliability("az")) throw new ReviewValidationError("Invalid requirement history proposal. Use only active permanent IDs in changes. Map drafts in decisions.");
     throw new Error("Invalid requirement history. Use /goal resume to review the changes again.");
   };
   const decisions = review.changes ?? [];

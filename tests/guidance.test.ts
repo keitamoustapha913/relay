@@ -225,3 +225,67 @@ test("unsupported decisions get one read-only correction with the complete autho
   assert.equal(attempts, 2);
   assert.equal(g.specification?.review?.choices?.[0].state, "unspecified");
 });
+
+test("inline source is verified and falls back for references, changes and long input", async () => {
+  const { inlineSource } = await import("../src/goals/specification.ts");
+  const goal = sample();
+  assert.ok(inlineSource(goal));
+  assert.match(readingPrompt(goal), /Source P is complete/);
+  assert.doesNotMatch(readingPrompt(goal), /structure\.json/);
+  assert.ok(!inlineSource({ ...goal, objective: "x".repeat(4001) }));
+  assert.ok(!inlineSource({ ...goal, references: ["other.md"] }));
+  assert.throws(() => readingPrompt({ ...goal, objective: "Changed after capture" }), /request has changed/);
+  goal.specification!.clarifications = ["Updated wording"];
+  assert.match(readingPrompt(goal), /structure\.json/);
+});
+
+test("operator choices stay local to each plan and retain real numeric comparisons", async () => {
+  const { planReviewFields } = await import("../src/goals/meaning.ts");
+  function choices(numeric: boolean) {
+    return JSON.parse(JSON.stringify(planReviewFields([], numeric))).requirements.items.properties.groups
+      .items.properties.terms.items.properties.operator.enum;
+  }
+  assert.ok(choices(true).includes(">"));
+  assert.deepEqual(choices(false), ["is", "is not"]);
+  assert.ok(choices(true).includes("<="));
+});
+
+test("shared proof references round-trip independently without altering targets or source values", async () => {
+  const { checkContext } = await import("../src/goals/work-context.ts");
+  const text = 'Compare against all applicable constraints, including "exceptions" and boundary cases.';
+  const rows = Array.from({ length: 8 }, (_, i) => [
+    "VER-" + i,
+    1,
+    "R" + i,
+    "required",
+    "F2",
+    "structure",
+    text,
+    "pending",
+    [[text], { depth: 2, required: [text, "unique " + i], faults: [text] }, ["R" + i]],
+    null,
+  ]);
+  const raw = JSON.stringify(rows);
+  const { legend, data } = checkContext(rows);
+  assert.ok(legend && legend.length + data.length < raw.length);
+  const dictionary = JSON.parse(legend.split("at key N: ")[1]);
+  const unpacked = JSON.parse(data, (_, v) => (v?.ref ? dictionary[v.ref] : v));
+  assert.deepEqual(unpacked, rows);
+  assert.equal(JSON.stringify(rows), raw);
+  assert.equal(JSON.parse(data)[0][6], text);
+  assert.deepEqual(checkContext(rows, true), { legend: "", data: raw });
+  assert.equal(checkContext([rows[0]]).legend, "");
+});
+
+test("combined examples require at least two targets and ordinary examples still allow one", async () => {
+  const { planReviewFields } = await import("../src/goals/meaning.ts");
+  const { focuses } = await import("../src/goals/counterexamples.ts");
+  const fields = JSON.parse(JSON.stringify(planReviewFields([])));
+  const variants = fields.review.properties.scenarios.items.anyOf;
+  for (const focus of focuses) {
+    const matches = variants.filter((v: any) => v.properties.focus.enum.includes(focus));
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].properties.targets.minItems, focus === "combined" ? 2 : 1);
+    assert.equal(matches[0].properties.targets.items.minimum, 1);
+  }
+});

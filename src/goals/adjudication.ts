@@ -1,3 +1,5 @@
+import { verifiedArtifacts } from "./artifact-review.ts";
+import { reliability } from "./reliability.ts";
 import { eligibleRows } from "./discovery.ts";
 import { digest } from "./evidence.ts";
 import { violated } from "./adequacy.ts";
@@ -142,7 +144,12 @@ export function finalIssues(goal: Goal, summary: Summary) {
     const local = spec.review?.local && goal.adaptive && spec.files.length === 1;
     const p = passageAudit(goal, spec.review?.passages ?? [], local ? { P: index.P } : index);
     if (p.gaps.length) issues.add("Unresolved original wording · " + p.gaps[0]);
-    for (const [id, doc] of Object.entries(index)) if (doc.limit) issues.add(id + " · " + doc.limit);
+    const covered = reliability("ba") && Object.values(index).some(d=>d.limit==="Line locations only")
+      ? verifiedArtifacts(goal,summary) : undefined;
+    for (const [id, doc] of Object.entries(index)) {
+      if (!doc.limit || (doc.limit==="Line locations only" && covered?.has(id))) continue;
+      issues.add(id + " · " + doc.limit);
+    }
     for (const [i, file] of spec.files.entries()) {
       const id = "F" + (i + 1);
       if (!local && !index[id] && !spec.requirements?.some((r) => r.source === id && r.match !== "unchecked"))

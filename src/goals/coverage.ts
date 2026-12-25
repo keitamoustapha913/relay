@@ -1,8 +1,12 @@
 import { ReviewValidationError, reviewEvent, sourceExcerpt } from "./review-error.ts";
+import {savedExamples} from "./receipts.ts";
+import {eligible,efficiency} from "./efficiency.ts";
+import {floor} from "./contracts.ts";
+import { normalizeDraftHistory, reliability, rolesGuide } from "./reliability.ts";
 import { ProposalError, brief, coreReview, guidanceMode, recognition, reviewTopics } from "./guidance.ts";
 import {localPlanning} from "./local-rules.ts";
 import { reviewStrategies } from "./strategy-review.ts";
-import { strategyGuide, criteria, policy, core } from "./contracts.ts";
+import { alignStrategy, relevanceGuide, strategyGuide, criteria, policy, core } from "./contracts.ts";
 import { missingObligation } from "./source-authority.ts";
 import { reconcileChecks } from "./verification.ts";
 import { recordChanges } from "./changes.ts";
@@ -12,7 +16,7 @@ import { checkRelationships, relationshipGuide, prepare, connect, names } from "
 import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
 import { SourceConflict, parseLogic, logicGuide, type Expression } from "./logic.ts";
 import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
-import { register, identityGuide } from "./registry.ts";
+import { register, identityGuide, historyIssue } from "./registry.ts";
 import { assess, validationGuide, needsRecheck } from "./readiness.ts";
 import { fidelityAudit } from "./fidelity.ts";
 import { counterexampleGuide, auditScenarios } from "./counterexamples.ts";
@@ -28,7 +32,7 @@ import {
   locateItems,
   extractionGuide,
   originalRequest,
-  structureGuide,
+  inlineSource, structureGuide,
 } from "./specification.ts";
 
 import { kinds, links, problems, revisions, type Meaning, type Review } from "./meaning.ts";
@@ -54,6 +58,21 @@ export function reviewGuide(goal: Goal, draft: unknown, includeGuide = true, rea
   if (!Array.isArray(draft)) throw new Error("Missing draft requirements. Use /goal resume to retry.");
   const topics = reviewTopics(goal, draft.length, requested, !!reading);
   const spec = goal.specification!;
+  // File references normally select every specialist guide. For a small first
+  // reading keep all sources and comparisons, expanding on uncertainty or retry.
+  if (!retry && eligible(goal) && efficiency("bc") && guidanceMode()==="progressive" &&
+      spec.files.length && spec.files.length<=3 && !spec.requirements?.length && !spec.choices?.length &&
+      !goal.autonomous?.revisions.length && !spec.clarifications?.length && !spec.changes?.length &&
+      !reading && !goal.step && draft.length<=4 && Array.isArray(requested) &&
+      requested.every(t=>t==="verification") && goal.objective.length<=1200 &&
+      floor(goal.objective,"structural")<=2 && !disputeLines(spec).length) {
+    return [includeGuide && extractionGuide, coreReview, brief.authority, identityGuide(spec),
+      brief.relationships, brief.logic, requested.length?strategyGuide:brief.verification,
+      relevanceGuide,localPlanning(goal.objective),passageGuide(indexes(goal),false),
+      comparisonGuide({first:candidates(draft),second:[]}),
+      "Read the original saved sources. For complex relationships, uncertainty, rules or missing detail, list gaps in review.recheck for a full review."
+    ].filter(Boolean).join("\n");
+  }
   if (!topics.has("all") && !(retry && guidanceMode() === "progressive")) {
     const data = reading ?? { first: candidates(draft), second: [] };
     const concise = guidanceMode() === "concise";
@@ -68,7 +87,7 @@ export function reviewGuide(goal: Goal, draft: unknown, includeGuide = true, rea
       (concise || topics.has("logic")) && logicGuide,
       (topics.has("logic") || topics.has("relationships")) && counterexampleGuide,
       topics.has("verification") ? [formalizationGuide, strategyGuide].join("\n") : brief.verification,
-      localPlanning(goal.objective), passageGuide(indexes(goal)), comparisonGuide(data),
+      relevanceGuide, localPlanning(goal.objective), passageGuide(indexes(goal), inlineSource(goal)), comparisonGuide(data),
     ].filter(Boolean).join("\n");
   }
   return `${includeGuide ? extractionGuide : ""}
@@ -89,8 +108,9 @@ ${scopeGuide}
 ${logicGuide}
 ${formalizationGuide}
 ${strategyGuide}
+${relevanceGuide}
 ${localPlanning(goal.objective)}
-${passageGuide(indexes(goal))}
+${passageGuide(indexes(goal), inlineSource(goal))}
 ${comparisonGuide(reading ?? { first: candidates(draft), second: [] })}`;
 }
 
@@ -104,6 +124,10 @@ export function applyReview(
 ) {
   const spec = goal.specification!;
   checkRelationships(spec);
+  if (reliability("az") && spec.registry?.reviewedDigest) {
+    const issue=historyIssue(spec);
+    if(issue) throw Error(issue + " Restore the reviewed requirement record.");
+  }
   if (
     !Array.isArray(requirements) ||
     !nonempty(review?.allowed) ||
@@ -193,11 +217,22 @@ export function applyReview(
   }
   next.review = { ...review, questions, limitations, recheck: [...(review.recheck ?? []), ...mismatches] };
   next.requirements!.forEach((row, i) => classify(row, requirements[i].parts, next.review!));
+  if (!spec.files.length && !revisions(goal).length && !spec.registry?.reviewedDigest) {
+    for (const row of next.requirements!) {
+      const form = row.meaning?.formalization;
+      if (!form) continue;
+      for (const part of form.parts) {
+        if (alignStrategy(part, goal.objective))
+          form.notes.push("Direct structural inspection covers this property. No separate interface was specified.");
+      }
+    }
+  }
   if (scoped) assignScopes(next.requirements!, next.review);
   if (drafts) checkPreservation(next.requirements!, next.review, drafts);
   checkPolicy(next.requirements!, next.review);
   if (!next.review.questions.length && meanings.some((m) => m.kind === "undecided"))
     next.review.questions.push("Which of the conflicting or undecided requirements should apply?");
+  normalizeDraftHistory(spec, next.review, drafts);
   register(spec, next, revisions(goal));
   const missing = missingObligation(next, texts);
   if (missing) next.review.recheck!.push(missing);
@@ -362,7 +397,9 @@ export async function finalReview<
       continue;
     }
     if(critic&&staged.protocol){
-      await reviewStrategies(staged,critic,signal??new AbortController().signal);
+      const examples = attempt && efficiency("bc") && eligible(goal) &&
+        guidanceMode()==="progressive" && spec.files.length ? () => savedExamples(goal) : undefined;
+      await reviewStrategies(staged,critic,signal??new AbortController().signal,examples);
       signal?.throwIfAborted();
       if(spec.protocol)Object.assign(spec.protocol,{calls:staged.protocol.calls,tokens:staged.protocol.tokens,reviews:staged.protocol.reviews});
     }
@@ -372,6 +409,7 @@ export async function finalReview<
       for(const [id,issue] of passages?.blocking??[])flagged.set(id,issue);
       const scope=state.repair.some(issue=>issue.startsWith("Check whether "));
       const hints=scope ? [...state.repair,"Review the named endpoints together. Express supported applicability and exceptions with scoped links and exact evidence. Never invent a relationship."] : [...state.repair];
+      if (scope && reliability("az")) hints.push(rolesGuide);
       if (passages?.gaps.length) {
         hints.push("Re-read the flagged passages. Restore omitted duties and quote technical punctuation exactly. Explain nonbinding text in review.passages. Ask only for an essential user decision that the sources cannot resolve.");
       }

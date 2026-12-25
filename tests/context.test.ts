@@ -1,3 +1,7 @@
+import { planningMemory, workSummary } from "../src/goals/focus.ts";
+import { guidanceDelivery, requestLine } from "../src/goals/guidance.ts";
+import type { Goal } from "../src/goals/goal.ts";
+
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -189,4 +193,68 @@ test("goal summaries exclude progress, fulfilled acknowledgements and earlier ge
     assert.doesNotMatch(JSON.stringify(state.read().summary?.directions),/READY/);
   }
   assert.deepEqual(messages,before);
+});
+
+function freshGoal(): Goal {
+  return {
+    objective: "Check the work", references: [], status: "continue", step: 0,
+    specification: { id: "spec", files: [] },
+    autonomous: { approved: "plan", revisions: [] },
+  };
+}
+
+test("focused work can recall both original planner responses once without changing the saved goal", () => {
+  const goal = freshGoal();
+  const before = structuredClone(goal);
+  const memory = planningMemory();
+  memory.record("original understanding", false);
+  assert.equal(memory.recall(goal), undefined);
+  memory.record("reviewed plan", false);
+  const recall = memory.recall(goal)!;
+  assert.match(recall, /original understanding\nreviewed plan$/);
+  const deliver = guidanceDelivery(() => recall);
+  const item = { type: "agentMessage", text: requestLine };
+  assert.equal(deliver({...item, phase:"final_answer"}), undefined);
+  if (!["original","concise"].includes(process.env.RELAY_GUIDANCE ?? "")) assert.equal(deliver(item), recall);
+  assert.equal(deliver(item), undefined);
+  assert.deepEqual(goal, before);
+});
+
+test("incomplete or tool-dependent planning, changes and resumed work retain native context", () => {
+  for (const usedTools of [true,false]) {
+    const memory = planningMemory();
+    memory.record("draft",usedTools);
+    memory.record("plan",false);
+    const goal = freshGoal();
+    if (usedTools) assert.equal(memory.recall(goal),undefined);
+    assert.equal(memory.recall({...goal,step:1}),undefined);
+    assert.equal(memory.recall({...goal,references:["input"]}),undefined);
+    assert.equal(memory.recall({...goal,pending:["keep existing data"]}),undefined);
+    assert.equal(memory.recall({...goal,autonomous:{...goal.autonomous!,revisions:["clarification"]}}),undefined);
+    memory.record("replanning",false);
+    assert.equal(memory.recall(goal),undefined);
+  }
+});
+
+test("a worker checkpoint reaches the parent once across save, reload and compaction boundaries", t => {
+  const home = mkdtempSync(join(tmpdir(),"relay-focused-"));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const goal = freshGoal();
+  goal.autonomous!.actions = ["Preserved existing data"];
+  goal.autonomous!.evidence = ["Read the complete result"];
+  const native: Message = {who:"Relay",text:"Plan",time:1};
+  const worker: Message = {who:"Relay",text:"Finished",time:2,workerSummary:workSummary(goal)};
+  const history = [native,worker];
+  const saved = JSON.stringify(history);
+  const data = sessionData(home,"main");
+  const pending = data.pending(JSON.parse(saved));
+  assert.equal(pending.length,1);
+  assert.match(pending[0].text,/Preserved existing data/);
+  assert.match(pending[0].text,/Read the complete result/);
+  assert.equal(pending[0].workerSummary,undefined);
+  assert.deepEqual(data.history(history),[native,...pending]);
+  assert.deepEqual(data.pending([...history,native]),[]);
+  data.markSynced(history);
+  assert.deepEqual(sessionData(home,"main").pending(JSON.parse(saved)),[]);
+  assert.equal(JSON.stringify(history),saved);
 });

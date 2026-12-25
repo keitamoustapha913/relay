@@ -80,6 +80,35 @@ export const strategySchema = {
   properties: fields,
   required: Object.keys(fields),
 };
+export const relevanceGuide = `Use the least costly evidence that detects each real defect. Group compatible observations, keep distinct claims and independent controls. A test tool is not a deliverable. Set views=[] unless the requested outcome involves an interface. Do not require a separate viewer, environment, tool or workflow without a source or risk basis. Keep written quantities in words in groups, numeric comparisons require literal source digits.`;
+
+// Resolve contradictory method metadata only on new, direct, static proposals.
+// Never edit an approved contract or remove any source clause, check or risk floor.
+export function alignStrategy(part: Part, source: string) {
+  const plan = part.strategy;
+  if (
+    !plan?.views.length ||
+    part.level === "F1" ||
+    plan.depth > 2 ||
+    !["existence", "structural"].includes(plan.kind) ||
+    !plan.surfaces.every((s) => s === "structure" || s === "filesystem") ||
+    !plan.views.every((v) => v === "operational" || v === "semantic") ||
+    plan.environments.length ||
+    plan.rubric.length ||
+    floor(source, plan.kind) > 2
+  )
+    return;
+  const context = [source, ...(part.checks ?? []), ...plan.scenarios, ...plan.evidence, plan.fault].join(" ");
+  if (
+    /\b(?:ui|ux|gui|tui|interfaces?|view(?:er|s)?|screens?|terminal|cli|browser|display\w*|render\w*|visual\w*|interact\w*|accessibility|keyboard|click\w*|layout|preview|visible|web\w*|desktop|mobile|apps?|pages?|windows?|buttons?|menus?)\b/i.test(
+      context,
+    )
+  )
+    return;
+  part.strategy = { ...plan, views: [] };
+  return true;
+}
+
 export const strategyGuide = `For each part define its verification strategy BEFORE building. Split checks into single claims, separate parts for different methods. E.g. authorized private logged CSV export: export succeeds, unauthorized denial when required, sensitive fields absent, every export logged. Keep alternatives, conditions and exceptions. Use original rules as authority, never the implementation. kind=primary property. depth 1 simple inspection, 2 behavior and applicable negative/boundary/integration cases, 3 data integrity or significant effects (two independent methods and isolated fault controls), 4 critical access/sensitive data/safety (independent isolated expert review and formal analysis where feasible). For one fixed artifact group closely linked attributes in one source row, with a separate check per property, unless the source defines distinct rules. For a fixed document or static artifact prefer structure, depth 1 or 2 and a direct read. Integrity means corruption under failure, not matching fixed text. Avoid redundant combined checks. Name surfaces and short concrete scenarios (include distinct access paths, invalid input, interruption, recovery where applicable), required direct evidence, special environments only, relevant UI views (include actual effects of interaction), rubric questions for judgment, fault=a specific wrong result to catch. No invented obligations. Use [] for irrelevant lists. Include user-only prerequisites in questions. Preserve unchanged strategies.`;
 export function strategy(raw?: Strategy) {
   if (raw === undefined) return;
@@ -139,7 +168,7 @@ export function policy(request: string): Policy {
     authority: expertKey(),
   };
 }
-function floor(text: string, kind: Kind) {
+export function floor(text: string, kind: Kind) {
   if (
     /\b(?:unauthori[sz]ed|authori[sz]ation|authentication|mfa|passwords?|confidential|sensitive data|access control|patient safety|private keys?|credentials?|personal data)\b/i.test(
       text,
@@ -359,12 +388,12 @@ export function core(spec: Specification) {
       .sort(),
   );
 }
-export function planLines(spec?: Specification) {
+export function planLines(spec?: Specification, includeCriteria = true) {
   return spec?.protocol?.criteria.length
     ? [
         "## How I will check the work",
         "Every required check needs current independent evidence. One focused retry is allowed. New paths inherit these rules. A1 checks the artifact, A2 exercises relevant cases, A3 adds two methods and isolated fault controls, A4 adds independent expert review.",
-        ...spec.protocol.criteria,
+        ...(includeCriteria ? spec.protocol.criteria : []),
       ]
     : [];
 }

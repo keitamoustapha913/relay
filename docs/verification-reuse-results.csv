@@ -1,0 +1,13 @@
+sample,task,mode,total_tokens,fresh_input,cached_input,output,inspector_tokens,seconds,result,planning_turns,work_turns,usage_records
+comparison,guide,concise,135730,22062,109223,4445,0,110.3,planning rejected,3,0,7
+comparison,notes,concise,543244,51347,484564,7333,31226,221.9,verified 4/4,2,3,25
+comparison,guide,original,241476,37726,198667,5083,12264,132.3,verified 10/10,2,1,11
+comparison,notes,original,178521,25027,152063,1431,0,52.5,verified 2/2,2,1,8
+comparison,guide,progressive,464419,66051,389083,9285,23141,242.2,verified 12/12,3,2,18
+comparison,notes,progressive,174789,29567,142387,2835,9869,90.6,verified 4/4,2,1,10
+comparison,boundary,original,112635,31345,79066,2224,0,57.7,rule preserved - needs project clarification,2,0,
+comparison,boundary,concise,106364,29083,74528,2753,0,69.2,rule preserved - needs project clarification,2,0,
+comparison,boundary,progressive,119826,31205,85927,2694,0,64.8,rule preserved - needs project clarification,2,0,
+comparison,judgment,concise,78757,28634,48177,1946,0,52.3,ready,2,0,
+comparison,judgment,progressive,81878,29843,50357,1678,0,46.7,ready,2,0,
+comparison,judgment,original,85212,30887,52684,1641,0,45.8,ready,2,0,

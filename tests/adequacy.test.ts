@@ -252,6 +252,12 @@ test("invalid or unavailable review fails closed, avoids repeated calls and does
     );
     await reviewMethods(g.specification!, read, signal);
     assert.equal(g.specification!.reviews!.calls, 1);
+    const {evidenceMode}=await import("../src/goals/evidence-mode.ts");
+    if (evidenceMode("ay")) {
+      const audit = g.specification!.verification!.checks[0].reports[0].audit!;
+      assert.match(audit.verdict.reason,response ? /could not validate/ : /unavailable/);
+      assert.equal(audit.unavailable,true);
+    }
     assert.equal(completion(g).state, "checks");
   }
 });
@@ -606,6 +612,8 @@ test("witnessed facts precede the claim and distinguish repair from obtaining pr
       async (prompt, _, schema) => {
         const data = JSON.parse(prompt.split("\n").at(-1)!)[0].case;
         assert.deepEqual(data.output, { "1": text });
+        const items = JSON.parse(JSON.stringify(schema)).properties.reviews.items;
+        assert.deepEqual(items.properties.facts.items.enum, [1]);
         assert.ok(Object.keys(data).indexOf("output") < Object.keys(data).indexOf("claim"));
         assert.ok(JSON.stringify(schema).indexOf('"facts"') < JSON.stringify(schema).indexOf('"outcome"'));
         return answer({

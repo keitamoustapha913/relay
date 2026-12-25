@@ -81,6 +81,7 @@ test("linked inspection and builder usage remain separate on the same Luna model
     linkBuilder(home, "main", "child" + i);
   });
   const stats = await sessionUsage(home)("main");
+  assert.ok(stats);
   assert.deepEqual(stats.roles, {Planner: 0, Builder: 110, Inspector: 110, Other: 110});
   assert.equal(stats.rows.get("Inspector · luna")?.cached, 80);
   assert.equal(totalTokens(stats.roles), 330);

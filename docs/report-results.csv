@@ -1,0 +1,11 @@
+run,task,path,requests,total,fresh_input,cached_input,output,elapsed_seconds,tool_seconds,quality
+boundary,boundary,Codex CLI,1,14059,2978,10880,201,7.8,0,meaning preserved
+final-guide,guide,Relay autonomous,10,183700,41043,138068,4589,125.29,0.24,correct bytes / 13/13
+final-notes,notes,Relay autonomous,8,133983,17925,114417,1641,63.07,0.188,correct bytes / 4/4
+final-plan-boundary,boundary,Relay planner,3,52437,17154,32885,2398,56.59,0.068,meaning preserved
+final-plan-judgment,judgment,Relay planner,2,32323,16543,14387,1393,35.51,0,meaning preserved
+goal-guide,guide,Relay autonomous (development),11,247760,48794,192170,6796,185.35,0.426,correct bytes / 13/13
+goal-notes,notes,Relay autonomous (development),8,134114,31019,101439,1656,62.6,0.185,correct bytes / 4/4
+guide,guide,Codex CLI,2,28332,3304,24921,107,7.7,0.091,correct bytes
+judgment,judgment,Codex CLI,1,14007,2975,10880,152,5.4,0,meaning preserved
+notes,notes,Codex CLI,3,42868,3529,39220,119,8.23,0.134,correct bytes

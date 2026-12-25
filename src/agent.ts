@@ -1,4 +1,15 @@
 import {compactionResult,ContextStall,recoveryInput} from "./codex/pressure.ts";
+import {efficiency,eligible,contextChoice,batchWork,gapBrief,recoveryKey} from "./goals/efficiency.ts";
+import {evidenceMode} from "./goals/evidence-mode.ts";
+import {collectComparisons,receiptGuide} from "./goals/receipts.ts";
+import {connectedPlanner} from "./codex/planner.ts";
+import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
+import {contextMode, corrections, fullHistory, recallGuide, workingContext} from "./goals/working-context.ts";
+import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
+import { confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
+import { guidanceMode } from "./goals/guidance.ts";
+import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
+import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
 import { clearWorkerDrafts } from "./adaptive/files.ts";
 import { understandingSchema } from "./goals/guidance.ts";
@@ -10,13 +21,13 @@ import {savedLogicIssues} from "./goals/governing.ts";
 import {authorize} from "./goals/witness.ts";
 import {completion,guardResume,inspectSaved} from "./goals/completion.ts";
 import {inspect,capture,regressionGuide} from "./goals/regression.ts";
-import {assessment,ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
+import {assessment,directIds,ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { reconcileCounts, decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
 import { resumeReview } from "./goals/partial.ts";
 import {checkReceipts} from "./goals/receipt-check.ts";
-import {observationGuide,withObservations,observe,checkCompletion} from "./goals/observations.ts";
+import {observationGuide,withObservations,observe,spentRecovery,checkCompletion} from "./goals/observations.ts";
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
@@ -44,7 +55,7 @@ import { formatDirection } from "./pair/direction.ts";
 import { describeAccess } from "./codex/access.ts";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { globSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { globSync, opendirSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { workspace, localChats } from "./codex/workspace.ts";
@@ -500,6 +511,10 @@ relay --version        Show the installed version`);
 
   async function reviewAndRun(goal: Goal, revision = "") {
     const draft = goal.autonomous!;
+    const archive = contextMode("focus") && !goal.guardKey && !process.env.RELAY_GUARD;
+    const initial = !thread.id && !draft.plan && !revision && conversation.messages.length === 1;
+    const memory = backend === "codex" && guidanceMode() === "progressive" && !goal.pair && !goal.adaptive &&
+      (archive || initial) ? planningMemory(archive ? (goal.planningReplies ??= []) : undefined) : undefined;
     const pair = goal.adaptive ?? goal.pair;
     if (draft.partial && (revision || draft.evidence?.every(Boolean))) {
       if (!revision) return terminalOutput.log("Independent steps finished. Use /goal review then /goal resume followed by your answer.");
@@ -523,15 +538,21 @@ relay --version        Show the installed version`);
           if (thread.id) saveGoal(thread.id, goal);
         }
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
-        const planner = openThread({ ...options, ...(switchedRoles(goal)?{}:pair?.planner), sandboxMode: "read-only" }, thread.id);
+        const controller = new AbortController();
+        const planningOptions:ThreadOptions = { ...options, ...(switchedRoles(goal)?{}:pair?.planner), sandboxMode:"read-only" };
+        const live = performanceMode("av") && memory && !thread.id && !folder && !goal.references.length && !goal.guardKey
+          ? connectedPlanner(cli,planningOptions,controller.signal) : undefined;
+        const planner = live?.thread ?? openThread(planningOptions, thread.id);
+        const planTime=timer("planning");
         const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
         planning.start(goal.specification ? "Reading the original requirements" : "Preparing a plan", "Planner");
         const stop = showActivity(planning);
-        const controller = new AbortController();
         track(goal,"running",()=>controller.abort());
         const startedAt=Date.now();
         draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace",
-          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner"))).finally(()=>{
+          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner")),memory).finally(async()=>{
+          await live?.close();
+          planTime();
           if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;
           stop();
         });
@@ -575,7 +596,9 @@ relay --version        Show the installed version`);
       if (needs.length) terminalOutput.log("Answer the questions above or change the request. Never paste a secret key.");
       const approvalPrompt = needs.length ? "Your answer or change (Enter saves for later) › "
         : "Type approve to start, describe a change, or press Enter to save for later › ";
+      metric("approval.wait");
       let answer = await ask(approvalPrompt);
+      metric("approval.answer");
       while (answer && /^\/goal\s/i.test(answer)) {
         const report = reviewRequest(goal, answer.slice(5).trim());
         if (report === undefined) break;
@@ -601,9 +624,10 @@ relay --version        Show the installed version`);
           continue;
         }
         approve(goal);
+        if(process.env.RELAY_CONTINUOUS==="1" && backend==="codex" && eligible(goal))goal.continuous??=timeline();
         if (pair) pair.accessFixed = true;
         if (thread.id) saveGoal(thread.id, goal);
-        return runGoal(goal);
+        return runGoal(goal, "", memory?.recall(goal));
       }
       if (/^(?:sk-|ghp_|github_pat_|AIza|Bearer |-----BEGIN .*PRIVATE KEY)|^[A-Z_]*(?:KEY|TOKEN|PASSWORD|SECRET)\s*=/i.test(answer)) {
         terminalOutput.log("Please give only a file path or setting name. Never paste the secret.");
@@ -614,7 +638,7 @@ relay --version        Show the installed version`);
     }
   }
 
-  async function runGoal(goal: Goal, guidance = "") {
+  async function runGoal(goal: Goal, guidance = "", planningRecall?: string) {
     ensureLocal(goal.objective);
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
@@ -653,6 +677,7 @@ relay --version        Show the installed version`);
       messages.refresh?.();
     };
     let fresh=false;
+    const working = workingContext();
     const goalTurn:typeof nativeTurn=async (...args)=>{
       if(goal.adaptive && switchedRoles(goal)){
         args[2]={...args[2],model:options.model,modelReasoningEffort:options.modelReasoningEffort};
@@ -663,6 +688,7 @@ relay --version        Show the installed version`);
         context=readContext(thread.id);
         if (context && !lowContext()) autoCompactReady=true;
         if (!fresh && autoCompactReady && lowContext() && !args[5].aborted) {
+          working.reset();
           if (!await compactConversation(true)) throw Error("Could not make room for the next goal turn.");
           args[5].throwIfAborted();
         }
@@ -943,7 +969,7 @@ relay --version        Show the installed version`);
         saveRun(thread.id!);
         if (goal.status==="blocked") return showGoal(goal);
       }
-      const inspection=independentInspection();
+      const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive);
       inspection.start(goal);
       if(thread.id && goal.specification?.inspection)saveRun(thread.id);
       let luna:string|undefined;
@@ -965,7 +991,8 @@ relay --version        Show the installed version`);
           a.state==="interrupted" && a.invocation?.includes("(sequential loop,") &&
           goal.objective.includes("with "+a.invocation.split(" (")[0]+" N") && a.startedAt && a.observedUntil
             ? [[a.startedAt,a.observedUntil] as [number,number]] : []);
-        await inspection.review(goal,observations,final,read,controller.signal,reviewHistory(log.progress));
+        const inspected=timer("inspection");
+        await inspection.review(goal,observations,final,read,controller.signal,reviewHistory(log.progress)).finally(()=>inspected({calls:state.calls-before,tokens:state.tokens-tokens}));
         if(state.calls!==before){
           if(messages.roles)messages.roles.Inspector+=state.tokens-tokens;
           messages.tokens=(messages.tokens??0)+state.tokens-tokens;
@@ -1028,6 +1055,7 @@ relay --version        Show the installed version`);
         await refreshUsage();
         if (!controller.signal.aborted) { showGoal(goal); return; }
       }
+      let child: string | undefined, childTotal=0, remaining="100%";
       let failures = 0;
       let stalled = 0;
       // Track high-water marks rather than note wording, command count or file mtimes.
@@ -1038,6 +1066,10 @@ relay --version        Show the installed version`);
       };
       let best=progressScore();
       while (!controller.signal.aborted) {
+        if(messages.pending.length || goal.autonomous?.execution?.finding){
+          working.reset();
+          child=undefined;
+        }
         if(!await beforeWork())return;
         const pair = goal.pair;
         const planning = Boolean(pair && !pair.assignment);
@@ -1049,7 +1081,11 @@ relay --version        Show the installed version`);
         const settings = switched?{...options}:{ ...options, ...role };
         if (planning) settings.sandboxMode = "read-only";
         const guidance = messages.pending.join("\n");
-        const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
+        const selective = backend==="codex" && guidanceMode()==="progressive" && !guard && !pair &&
+          !goal.adaptive && !!thread.id && !!goal.autonomous?.approved && !!goal.specification?.verification;
+        const continuous = selective && !!goal.continuous && eligible(goal) && !goal.autonomous!.execution?.hold &&
+          !goal.autonomous!.partial && evidenceMode("ax") && evidenceMode("ay") && !failures;
+        const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance, continuous);
         const inspectBrief = goal.specification?.brief && goal.specification.inspection;
         const reviewPair = pair && goal.autonomous && log.progress.files.length;
         const currentFiles = !guidance && (inspectBrief || reviewPair) ? snapshot(process.cwd()) : undefined;
@@ -1060,10 +1096,64 @@ relay --version        Show the installed version`);
         }
         if (recorded) input.push({type:"text",text:"Existing results cover the requested set. Verify using available evidence. Do not replay side effects to obtain proof. "+JSON.stringify(recorded)});
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
-        if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
+        const reviewing = !!goal.autonomous?.review;
+        const offer = reviewOffer(goal);
+        const covered = !!offer && coversPlan(goal, offer);
+        const recall = covered && thread.id && !messages.pending.length && !failures ? planningRecall : undefined;
+        planningRecall = undefined;
+        // Keep the native parent intact for planning and corrections. Only a
+        // linked worker with its own confirmed checkpoint may reuse guidance.
+        const optimize = selective && eligible(goal) && efficiency("bd");
+        const compactReports = continuous || (selective && eligible(goal) && efficiency("bc") && evidenceMode("ay") && evidenceMode("ax"));
+        const before = optimize ? assessment(goal.specification!) : undefined;
+        const priorRecovery = before && recoveryKey(goal,before);
+        const planInput = !pair && goal.autonomous ? instructions(goal, covered, continuous) : "";
+        const handoffSize = planInput.length + input.reduce((n,i)=>n+(i.type==="text"?i.text.length:0),0);
+        const focused = selective && contextMode("focus") && (!optimize || !!child ||
+          !!failures || contextChoice(context,handoffSize));
+        const privateTurn = isolated || (!!recall && !optimize) || focused;
+        const worker = focused ? child ?? null : privateTurn ? null : thread.id;
+        if(focused && !worker){
+          const updates=corrections(goal, conversation.messages);
+          if(updates)input.push({type:"text",text:updates});
+        }
+        if (planInput) input.push({type:"text",text:planInput});
+        // Always resend the current assignment, plan, corrections and attachments.
+        const firstGuide=input.length;
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
-        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
+        const shared = offer || (evidenceMode("ay") && !planning && !pair && !goal.adaptive &&
+          goal.autonomous?.approved && goal.specification?.verification?.checks.length);
+        const direct = shared ? directIds(goal) : [];
+        const automatic = continuous ? direct : [];
+        const monitor=continuous ? supervise(goal,automatic,settings.sandboxMode??mode,()=>saveRun(thread.id!)) : undefined;
+        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning,undefined,false,automatic),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
+        if (offer) input.push({type:"text", text:reviewPrompt(continuous)});
+        const expand = shared && guidanceMode() !== "original"
+          ? workReport(goal.specification!.verification!.checks,direct,compactReports) : undefined;
+        if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(!continuous && direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
+        if (monitor) {
+          input.push({type:"text",text:continuousGuide});
+          const recent=monitor.recent();
+          if(recent)input.push({type:"text",text:recent});
+        }
+        if (expand && compactReports) input.push({type:"text",text:confirmedGuide});
+        if (before && (goal.autonomous?.recovery || reviewing) && before.gaps.length)
+          input.push({type:"text",text:gapBrief(before)});
+        if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal)});
+        const delta=selective && contextMode("delta");
+        if (focused || delta) input.push({type:"text", text:recallGuide});
+        else if (recall) input.push({type:"text", text:focusGuide});
+        if (performanceMode("av") && goal.autonomous && !pair && !planning) {
+          let current="";
+          try {
+            const dir=opendirSync(process.cwd());
+            try {
+              if (!dir.readSync()) current=" Relay just inspected this working directory. It is empty. Skip a redundant listing. Still guard against concurrent changes.";
+            } finally {dir.closeSync();}
+          } catch { /* Leave inspection to the worker. */ }
+          input.push({type:"text",text:(optimize?batchWork:batchAdvice)+current});
+        }
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
@@ -1079,9 +1169,12 @@ relay --version        Show the installed version`);
             messages.tokens = totalTokens(base) + added;
           };
         } else {
-          // The SDK reports this thread only. Luna runs in a separate thread.
+          // Native totals include previous turns in this thread only. Add
+          // usage from the other threads once, including on worker resume.
+          const outside = Math.max(0, (sessionTotal() ?? 0) - (privateTurn ? (worker ? childTotal : 0) : context?.total ?? 0));
           messages.updateTokens = total => {
-            messages.tokens = backend==="agents" ? (messages.tokens??0)+total : total + (usage?.roles.Inspector ?? 0);
+            if(focused)childTotal=total;
+            messages.tokens = backend==="agents" ? (messages.tokens??0)+total : total + outside;
           };
         }
         messages.status = status(role && !switched ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,
@@ -1089,28 +1182,45 @@ relay --version        Show the installed version`);
         if (ordinary && pair?.board && (!sessionName || sessionName === goal.objective)) {
           messages.status.name = pair.board.title;
         }
-        if (isolated) messages.status.remaining = "100%";
+        if (privateTurn) messages.status.remaining = worker ? remaining : "100%";
         const progress = liveProgress(goal, messages);
         let turn:Awaited<ReturnType<typeof goalTurn>>;
         try {
           const steps=goal.autonomous?.plan?.steps.length;
+          const work=monitor?continuousSchema:planSchemaForWork(steps);
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous,steps))
-            : withObservations(goal,goal.autonomous ? planSchemaForWork(steps) : goal.specification ? defaultGoalSchema : checkpointSchema);
-          turn = await goalTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
+            : withObservations(goal,goal.autonomous ? (offer ? withReview(work) : work) : goal.specification ? defaultGoalSchema : checkpointSchema);
+          if (delta && !privateTurn && worker) context=readContext(worker);
+          if (fresh || messages.pending.length || (!privateTurn && (!context || lowContext()))) working.reset();
+          const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta);
+          let actual:string|undefined;
+          const detail=()=>[
+            verificationGuide(goal, planning, undefined, true),
+            focused || delta ? instructions(goal) : "",
+            prepared.stats.reused ? input.slice(firstGuide).map(i=>i.type==="text"?i.text:"").join("\n") : "",
+            focused || delta ? fullHistory(conversation.messages,goal) : recall,
+          ].filter(Boolean).join("\n");
+          const endWork=timer("worker");
+          messages.observeWork=monitor?.observe;
+          turn = await goalTurn(cli, worker, settings, planning ? undefined : folder, prepared.packet, controller.signal,
             messages, id => {
-              if (isolated) linkBuilder(home, thread.id!, id);
+              actual=id;
+              if(selective && worker && id!==worker) throw Error("Unexpected worker session.");
+              if (privateTurn && !worker) linkBuilder(home, thread.id!, id);
               else if (!thread.id) thread = openThread(options, id, folder);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined,
-            undefined, () => verificationGuide(goal, planning, undefined, true)).finally(progress.stop);
+            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand,compactReports), privateTurn ? "isolated" : pair ? "shared" : undefined,
+            undefined, detail).finally(()=>{delete messages.observeWork;endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
-          const problem=goal.autonomous&&JSON.parse(turn.response).conflict?.trim();
+          if(monitor)turn.response=monitor.finish(turn.response,turn.receipts);
+          const report = JSON.parse(turn.response);
+          const problem = goal.autonomous && report.conflict?.trim();
+          let completedNote: Goal["note"];
           if(problem){
             // Preserve a reported attempt for safe reuse without accepting it
             // as verification of disputed work.
-            const report=JSON.parse(turn.response);
             if(!planning&&Array.isArray(report.actions)){
               const state=goal.autonomous!;
               state.actions=state.plan!.steps.map((_,i)=>report.actions[i]?.trim().slice(0,800)||state.actions?.[i]||"");
@@ -1121,7 +1231,7 @@ relay --version        Show the installed version`);
           }
           let reviewingPair = false;
           if (planning) {
-            const gap = JSON.parse(turn.response).permissionGap?.trim();
+            const gap = report.permissionGap?.trim();
             if (gap && !pair!.accessFixed) {
               track(goal,"waiting");
               onGoalKey();
@@ -1144,6 +1254,7 @@ relay --version        Show the installed version`);
             }
             if (next.autonomous) {
               const previous = goal.autonomous?.evidence?.filter(Boolean).length ?? 0;
+              if (offer && next.note) completedNote = { ...next.note };
               checkPlan(next, turn.response);
               const checked = next.autonomous.evidence!.filter(Boolean).length;
               const repeating = next.note?.verified === goal.note?.verified || next.autonomous.review;
@@ -1157,9 +1268,10 @@ relay --version        Show the installed version`);
             goal = next;
             goal.checkpointActivity=log.progress.activity??0;
             delete goal.reconciled;
-            const report=JSON.parse(turn.response);
             linkFiles(goal,report.artifacts);
             inspect(goal);
+            collectComparisons(goal,report.verification,turn.receipts);
+            if (expand) report.verification = expand(report.verification,turn.receipts);
             linkTools(report.verification,turn.receipts);
             linkTools(report.observations,turn.receipts);
             observe(goal,report.observations);
@@ -1177,15 +1289,31 @@ relay --version        Show the installed version`);
               if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");
             }
           }
-          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done" || reviewingPair);
+          const combined = offer && goal.autonomous?.review && !messages.pending.length &&
+            !turn.unsent.length && reviewed(offer, report);
+          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done" || !!combined || reviewingPair);
           // Let the planner review an independently verified result instead
           // of delegating the same checks to the builder again.
           if(reviewingPair && pair && completion(goal).state==="clear"){
             pair.ready=true;
             pair.checksOnly=0;
           }
-          checkCompletion(goal);
+
+          const reviewResult = offer && combined && completedNote && !controller.signal.aborted &&
+            !messages.pending.length && finishReviewedTurn(goal, offer, report.actions, true);
+          if (reviewResult === true) goal.note = completedNote;
+          const emptyRetry = !planning && !messages.pending.length && !turn.unsent.length &&
+            spentRecovery(goal,report,turn.receipts.length,reviewing);
+          const after = before && assessment(goal.specification!);
+          const unchanged = !!priorRecovery && !!after && !messages.pending.length && !turn.unsent.length &&
+            !turn.receipts.length && !report.discoveries?.length && !report.observations?.length &&
+            recoveryKey(goal,after)===priorRecovery;
+          if(before && after)metric("worker.gain",{newPasses:after.items.filter(i=>i.status==="passed"&&
+            !before.items.some(b=>b.status==="passed"&&b.check.id===i.check.id&&b.check.version===i.check.version)).length,
+            open:after.gaps.length,receipts:turn.receipts.length,unchanged:Number(unchanged)});
+          checkCompletion(goal, reviewResult === "gaps" || emptyRetry || unchanged);
           checkReceipts(goal);
+          if(goal.continuous)refreshProgress(goal);
           if(!planning && !ordinary && goal.specification?.verification && !goal.adaptive){
             const score=progressScore();
             if(goal.specification.verification.checks.some(c=>!c.retired && c.retried)){
@@ -1195,8 +1323,18 @@ relay --version        Show the installed version`);
           }
           conversation.goal = goal;
           feed.checkpoint(goal, planning);
+          remaining=messages.status.remaining ?? "100%";
+          if(selective && actual && !turn.compacted && parseInt(remaining)>AUTO_COMPACT_REMAINING && !messages.pending.length){
+            prepared.commit(actual);
+            if(focused)child=actual;
+          }else{
+            child=undefined;
+            working.reset();
+          }
           failures = 0;
         } catch (error) {
+          working.reset();
+          child=undefined;
           if(error instanceof ContextStall){
             if(fresh || isolated || controller.signal.aborted)throw error;
             fresh=true;
@@ -1223,7 +1361,10 @@ relay --version        Show the installed version`);
           addChat(messages, "Agent", planning ? pair!.summary! : goal.note?.current ?? "");
         }
         const result = planning ? pair?.summary : goal.status==="done" && goal.finalAnswer || goal.note?.current;
-        if (result && conversation.messages.at(-1)?.text !== result) conversation.add("Relay",result,feed.run,backend==="agents","checkpoint");
+        // Native parent responses are already present when routing chose reuse.
+        const detached = privateTurn && !isolated;
+        if (result && (detached || conversation.messages.at(-1)?.text !== result))
+          conversation.add("Relay",result,feed.run,backend==="agents","checkpoint",detached ? workSummary(goal) : undefined);
         sessionName ??= ordinary ? pair?.board?.title ?? goal.objective : goal.objective;
         await saveName();
         if (messages.pending.length) {
@@ -1253,6 +1394,7 @@ relay --version        Show the installed version`);
         }
         if (context && !lowContext()) autoCompactReady = true;
         if (!fresh && autoCompactReady && lowContext() && !controller.signal.aborted) {
+          working.reset();
           messages.notice = "New messages will go into the next step.";
           messages.status = status(`${options.model ?? defaults.model} · ${options.modelReasoningEffort ?? defaults.effort}`);
           const panel = liveProgress(goal, messages, true);

@@ -1,3 +1,4 @@
+import type { Facts } from "./observed-facts.ts";
 import MarkdownIt from "markdown-it";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -45,8 +46,10 @@ function fileResult(
   project: Snapshot,
   text: string,
   original?: string,
+  facts?: Facts,
 ) {
   if (rule.kind === "directory") return;
+  const value = facts?.(text);
   if (rule.kind === "reference") {
     const before = project.files.get(rule.reference);
     if (!original || before === undefined || digest(before) !== original) return;
@@ -69,11 +72,11 @@ function fileResult(
       case "unchanged":
         return original ? digest(text) === original : undefined;
       case "contains":
-        return text.includes(t.value);
+        return value ? value.compare("contains", t.value) : text.includes(t.value);
       case "excludes":
-        return !text.includes(t.value);
+        return value ? value.compare("excludes",t.value) : !text.includes(t.value);
       case "exact":
-        return text === t.value;
+        return value ? value.compare("exact", t.value) : text === t.value;
       case "heading": {
         const tokens = new MarkdownIt("commonmark").parse(text, {});
         return tokens.some((token, i) => token.type === "heading_open" && tokens[i + 1]?.content === t.value);
@@ -86,7 +89,7 @@ function fileResult(
       }
       case "lines":
       case "bytes": {
-        const count = t.op === "bytes" ? Buffer.byteLength(text) : lineCount(text);
+        const count = t.op === "bytes" ? value?.bytes ?? Buffer.byteLength(text) : value?.lines ?? lineCount(text);
         return t.comparison === "exactly"
           ? count === t.value
           : t.comparison === "at least"
@@ -96,7 +99,7 @@ function fileResult(
     }
   }
   if (rule.kind === "csv") {
-    const { header, records } = csvRows(text);
+    const { header, records } = value?.csv() ?? csvRows(text);
     if (rule.data.field && !header.includes(rule.data.field)) return rule.data.test.op === "absent";
     if (rule.data.test.op === "ascending" || rule.data.test.op === "descending") {
       if (records.some((r) => /^[+-]?\d/.test(r[rule.data.field]))) return;
@@ -108,10 +111,10 @@ function fileResult(
     if (!original || !current) return;
     if (current !== original) return false;
   }
-  return checkData(jsonValue(text), rule.data);
+  return checkData(value ? value.json() : jsonValue(text), rule.data);
 }
 
-function apiResult(rule: Extract<LocalRule, { kind: "api" }>, output: string) {
+function apiResult(rule: Extract<LocalRule, { kind: "api" }>, output: string, facts?: Facts) {
   const header = /^HTTP\/(?:1\.[01]|2|3) (\d{3})[^\r\n]*\r?\n([\s\S]*?)\r?\n\r?\n/.exec(output);
   if (
     !header ||
@@ -125,7 +128,7 @@ function apiResult(rule: Extract<LocalRule, { kind: "api" }>, output: string) {
   const body = output.slice(header[0].length);
   const length = /^content-length:\s*(\d+)\s*$/im.exec(header[2]);
   if (length && Number(length[1]) !== Buffer.byteLength(body)) return;
-  return checkData(jsonValue(body), rule.data);
+  return checkData(facts ? facts(body).json() : jsonValue(body), rule.data);
 }
 
 // Require the original untrimmed command event. Never execute a command taken from model output.
@@ -134,6 +137,7 @@ export function observeLocal(
   project: Snapshot,
   source: Reading & { alternative?: Reading },
   original?: string,
+  facts?: Facts,
 ) {
   const run = commandResult(source);
   if (
@@ -181,7 +185,7 @@ export function observeLocal(
         (project.modified?.get(file) ?? Infinity) > run.at + 1
       )
         return;
-      met = fileResult(rule, project, text, original);
+      met = fileResult(rule, project, text, original, facts);
       detail = Buffer.byteLength(text) + " bytes";
       if (rule.kind === "file" && rule.test.op === "lines") detail += ", " + lineCount(text) + " lines";
       if ("data" in rule && rule.data.field) detail += ", field " + rule.data.field;
@@ -189,7 +193,7 @@ export function observeLocal(
       if (command !== rule.command) return;
       if (rule.kind === "api") {
         if (run.exit !== 0) return;
-        met = apiResult(rule, run.output);
+        met = apiResult(rule, run.output, facts);
       } else {
         if ([124, 125, 126, 127].includes(run.exit) || run.exit >= 128) return;
         if (rule.within !== undefined && (!Number.isFinite(run.duration) || run.duration! < 0)) return;

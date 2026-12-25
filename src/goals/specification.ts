@@ -136,9 +136,20 @@ export function indexes(goal: Goal) {
   return result;
 }
 
+// This refers only to the specification. A project may still need inspection.
+export function inlineSource(goal: Goal) {
+  return !!goal.specification?.indexDigest && !goal.specification.files.length &&
+    !goal.references.length && !revisions(goal).length && goal.objective.length <= 4000;
+}
+
 export function structureGuide(goal: Goal) {
   const spec = goal.specification;
   if (!spec?.indexDigest) return "";
+  if (inlineSource(goal)) {
+    checkOriginal(goal);
+    return "\nSource P is complete above. No separate specification files. Read it directly." +
+      referenceGuide(resolveReferences(indexes(goal), spec.files));
+  }
   return (
     "\nA local outline of the original request and supported files is available if needed at " +
     JSON.stringify(join(folder(spec.id), "structure.json")) +

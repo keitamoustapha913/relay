@@ -1,7 +1,9 @@
 import {ContextStall,pressureWatch} from "../codex/pressure.ts";
+import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
+import {nameResult} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -11,6 +13,7 @@ import type { liveProgress } from "../terminal/progress.ts";
 export type Messages = {
   assignment?:number[];
   countRequest?:string;
+  observeWork?:ReturnType<typeof import("./continuous.ts").supervise>["observe"];
   guard?:Protection;
   protected?:boolean;
   recorded?:()=>string;
@@ -50,18 +53,22 @@ export async function goalTurn(
 ) {
   const guidance = guidanceDelivery(detail);
   let response = "";
+  let compacted=false, since=0;
   let activeTurn:string|undefined;
   const repeated=repeatGuard();
   const watch=detail && !messages.protected ? pressureWatch() : undefined;
   let recovering=false;
+  const gain=requestGain();
   const observations: Evidence[] = [];
   // A turn can start with many reads. Keep recent verification output
   // separately so it does not increase the feature inspector’s prompt.
+  let position=0;
   const receipts: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
   let request = 10;
   const waiting = new Map<number, string>();
+  const recalls = new Set<number>();
   const text = (value: string) => ({ type: "text", text: value, text_elements: [] });
   const notice = (message: string) => {
     messages.notice = message;
@@ -96,6 +103,7 @@ export async function goalTurn(
         threadId = result.thread.id;
         started(result.thread.id);
         if (signal.aborted) break;
+        since=performance.now();
         send("turn/start", 3, {
           threadId, effort: options.modelReasoningEffort, outputSchema,
           input: input.map(i => i.type === "text" ? text(i.text) : { type: "localImage", path: i.path }),
@@ -121,13 +129,22 @@ export async function goalTurn(
           notice("Sending your message…");
         };
         for (const queued of messages.pending.slice(included)) messages.send(queued);
+      } else if (recalls.delete(id)) {
+        if (error) throw Error("Could not deliver the requested context. Restarting with a full handoff.");
       } else if (waiting.has(id)) {
         if (!error) waiting.delete(id);
         notice(waiting.size ? "Waiting to send remaining messages…" : "Message received by Relay.");
       } else if (params?.threadId === threadId) {
+        if(method==="thread/compacted" || params.item?.type==="contextCompaction") compacted=true;
         if (method === "thread/tokenUsage/updated") {
           const total = params.tokenUsage.total?.totalTokens;
           const used = params.tokenUsage.last?.totalTokens;
+          const u=params.tokenUsage.last;
+          if(u && activeTurn){
+            const now=performance.now();
+            metric("worker.usage",{...gain.take(),input:u.inputTokens,cached:u.cachedInputTokens,fresh:u.inputTokens-u.cachedInputTokens,output:u.outputTokens,intervalMs:Math.round(now-since)});
+            since=now;
+          }
           const limit = params.tokenUsage.modelContextWindow;
           if(Number.isFinite(used) && limit>0)watch?.usage(used,limit);
           if (messages.status && Number.isFinite(used) && limit > 0) {
@@ -148,9 +165,14 @@ export async function goalTurn(
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
             const guide = guidance(item);
-            if (guide && activeTurn && !signal.aborted)
+            if (guide && activeTurn && !signal.aborted) {
+              metric("worker.recall",{chars:guide.length});
+              recalls.add(request);
               send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(guide)]});
+            }
+            if (["commandExecution","mcpToolCall","dynamicToolCall"].includes(item.type)) position++;
             const observed = toolEvidence(item,options.sandboxMode);
+            gain.item(item.type,observed?.method,observed?.text);
             const hint=repeated(item,observed);
             if(hint && activeTurn && !signal.aborted && !messages.pending.length && options.sandboxMode!=="read-only")
               send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(hint)]});
@@ -158,9 +180,11 @@ export async function goalTurn(
               // Adaptive copies have their own absolute working directory.
               // Use the corresponding relative path in the published project.
               if(observed.cwd===cwd)delete observed.cwd;
+              nameResult(observed,position);
               receipts.push(observed);
               if (receipts.length > 32) receipts.shift();
             }
+            messages.observeWork?.(item,observed,position);
             const discovery = observed && !(item.type==="commandExecution" && (item.aggregatedOutput??"").trim().length<8);
             if (observed && discovery && observations.length < 8) observations.push(observed);
             else if (discovery) {
@@ -184,8 +208,9 @@ export async function goalTurn(
           if(recovering && !signal.aborted && params.turn.status==="interrupted")
             throw new ContextStall("Codex repeated the same reads across compactions.");
           if (params.turn.status !== "completed") throw new Error(params.turn.error?.message ?? "Step interrupted.");
+          if (recalls.size) throw Error("Delivery of requested context was not confirmed.");
           messages.send = undefined;
-          return { response, included, observations, receipts, unsent: [...waiting.values()] };
+          return { response, included, observations, receipts, ...(compacted?{compacted}:{}), unsent: [...waiting.values()] };
         }
       }
     }

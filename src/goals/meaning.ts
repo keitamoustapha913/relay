@@ -78,14 +78,14 @@ const requirementField = {
 };
 
 const list = <T extends object>(items: T) => ({ type: "array", items });
-const object = (properties: Record<string, unknown>) => ({
+const object = <T extends Record<string, unknown>>(properties: T) => ({
   type: "object",
   additionalProperties: false,
   required: Object.keys(properties),
   properties,
 });
 export const draftSchema = object(requirementField);
-export const planReviewFields = (ids: string[]) => ({
+export const planReviewFields = (ids: string[], numericGroups = true) => ({
   requirements: list(
     object({
       ...requirementField.requirements.items.properties,
@@ -136,7 +136,7 @@ export const planReviewFields = (ids: string[]) => ({
           join: { type: "string", enum: joins },
           quote: string,
           terms: list(
-            object({ field: string, operator: { type: "string", enum: operators }, value: string, unit: string }),
+            object({ field: string, operator: { type: "string", enum: numericGroups ? operators : ["is", "is not"] }, value: string, unit: string }),
           ),
         }),
       ),
@@ -178,17 +178,19 @@ export const planReviewFields = (ids: string[]) => ({
       }),
     ),
     workflows: list(object({ targets: list({ type: "integer" }), action: string })),
-    scenarios: list(
-      object({
-        targets: list({ type: "integer" }),
-        focus: { type: "string", enum: focuses },
+    // Constrain the shape at generation time, keeping the cross-reference
+    // and semantic checks in auditScenarios for every returned example.
+    scenarios: list({
+      anyOf: [false, true].map(combined => object({
+        focus: { type: "string", enum: focuses.filter(f => (f === "combined") === combined) },
+        targets: { ...list({ type: "integer", minimum: 1 }), minItems: combined ? 2 : 1 },
         example: string,
         original: { type: "string", enum: verdicts },
         draft: { type: "string", enum: verdicts },
         final: { type: "string", enum: verdicts },
         why: string,
-      }),
-    ),
+      })),
+    }),
     passages: list(object({ ids: list(ids.length ? { type: "string", enum: ids } : string), kind: { type: "string", enum: classifications }, reason: string })),
     forbidden: string,
     allowed: string,

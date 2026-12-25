@@ -1,0 +1,7 @@
+batch,run,mode,task,requests,tokens,fresh,cached,output,tools,seconds,delivered,status,strategyPrompts,promptsWithOriginalHandler
+recheck,bc-data,bc,data,13,223190,61110,156249,5831,6,161.79,1,done,0,0
+recheck,both-data,both,data,4,80889,11190,66651,3048,1,80.6,0,error,0,0
+review,bc-api,bc,api,21,443261,85496,344947,12818,10,329.36,1,done,1,0
+review,both-api,both,api,5,90619,31965,53919,4735,1,118.47,0,preapproval,1,0
+strategy,both-data,both,data,9,193169,28644,159050,5475,3,145.75,1,done,0,0
+source,both-api,both,api,21,585041,83339,488546,13156,9,338.33,1,paused,1,1

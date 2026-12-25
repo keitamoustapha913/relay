@@ -316,7 +316,7 @@ for (const optimized of [false, true]) {
     assert.equal(board.results[3], undefined);
     assert.equal(board.results[4], undefined);
     plannerResult(goal, finish);
-    assert.equal(board.results[4]?.check, "Page ready.");
+    assert.equal(pair.board!.results[4]?.check, "Page ready.");
     assert.equal(board.active, 0);
   });
 }

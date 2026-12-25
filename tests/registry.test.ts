@@ -197,3 +197,45 @@ test("subject, action and object appear in requirement history without implying 
   assert.match(report, /Subject · User\nAction · Create\nObject · Task/);
   assert.match(report, /No evidence recorded/);
 });
+
+test("initial plans repair only redundant draft matches and never convert draft IDs to history", async () => {
+  const { reliability } = await import("../src/goals/reliability.ts");
+  const { ReviewValidationError } = await import("../src/goals/review-error.ts");
+  const g = goal();
+  const proposal = (target: number) => ({
+    ...review(decision("same", ["A1"], [target], "P", create.quote)),
+    decisions: [
+      {
+        inputs: ["A1"],
+        outcome: "keep" as const,
+        targets: [1],
+        source: "",
+        quote: "",
+        reason: "The original asks for creation.",
+      },
+    ],
+  });
+  const apply = (target: number) => applyReview(g, [create], proposal(target), undefined, [create]);
+  if (!reliability("az")) return assert.throws(() => apply(1), /Invalid requirement history/);
+  assert.throws(() => apply(2), ReviewValidationError);
+  assert.equal(g.specification!.registry, undefined);
+  apply(1);
+  assert.deepEqual(rows(g), [["R001", 1]]);
+  assert.deepEqual(g.specification!.review!.changes, []);
+  assert.throws(() => apply(1), ReviewValidationError);
+  assert.deepEqual(rows(g), [["R001", 1]]);
+});
+
+test("corruption in saved history does not invite a model repair", async () => {
+  const { reliability } = await import("../src/goals/reliability.ts");
+  if (!reliability("az")) return;
+  const { ReviewValidationError } = await import("../src/goals/review-error.ts");
+  const g = goal();
+  applyReview(g, [create], review());
+  g.specification!.registry!.reviewedDigest = "altered";
+  assert.throws(
+    () => applyReview(g, [save], review()),
+    (e: unknown) =>
+      e instanceof Error && !(e instanceof ReviewValidationError) && /history changed/.test(e.message),
+  );
+});
