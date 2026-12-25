@@ -24,6 +24,7 @@ export type Goal = {
   specification?: Specification;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;
+  planningReplies?: string[];
   pair?: import("../pair/pair.ts").Pair;
   autonomous?: import("./autonomous.ts").Autonomous;
   objective: string;

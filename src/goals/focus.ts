@@ -1,13 +1,14 @@
 import type { Goal } from "./goal.ts";
 import { requestLine } from "./guidance.ts";
 
-// The native parent retains every planning turn. Only keep a short-lived
-// copy of model replies for on-demand recall during the first work turn.
-export function planningMemory() {
+// Native tools remain in the parent. Save model replies with the goal when
+// focused work may continue across a restart. Legacy recall is first-turn only.
+export function planningMemory(archive?:string[]) {
   const replies: string[] = [];
   let available = true, joined = false;
   return {
     record(response: string, usedTools: boolean, combined=false) {
+      archive?.push(response);
       joined ||= combined;
       if (usedTools || response.length > 48000 || replies.length >= 2) available = false;
       if (available) replies.push(response);

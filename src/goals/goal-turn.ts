@@ -49,6 +49,7 @@ export async function goalTurn(
 ) {
   const guidance = guidanceDelivery(detail);
   let response = "";
+  let compacted=false, since=0;
   let activeTurn:string|undefined;
   const repeated=repeatGuard();
   const observations: Evidence[] = [];
@@ -60,6 +61,7 @@ export async function goalTurn(
   let included = messages.pending.length;
   let request = 10;
   const waiting = new Map<number, string>();
+  const recalls = new Set<number>();
   const text = (value: string) => ({ type: "text", text: value, text_elements: [] });
   const notice = (message: string) => {
     messages.notice = message;
@@ -94,6 +96,7 @@ export async function goalTurn(
         threadId = result.thread.id;
         started(result.thread.id);
         if (signal.aborted) break;
+        since=performance.now();
         send("turn/start", 3, {
           threadId, effort: options.modelReasoningEffort, outputSchema,
           input: input.map(i => i.type === "text" ? text(i.text) : { type: "localImage", path: i.path }),
@@ -119,15 +122,22 @@ export async function goalTurn(
           notice("Sending your message…");
         };
         for (const queued of messages.pending.slice(included)) messages.send(queued);
+      } else if (recalls.delete(id)) {
+        if (error) throw Error("Could not deliver the requested context. Restarting with a full handoff.");
       } else if (waiting.has(id)) {
         if (!error) waiting.delete(id);
         notice(waiting.size ? "Waiting to send remaining messages…" : "Message received by Relay.");
       } else if (params?.threadId === threadId) {
+        if(method==="thread/compacted" || params.item?.type==="contextCompaction") compacted=true;
         if (method === "thread/tokenUsage/updated") {
           const total = params.tokenUsage.total?.totalTokens;
           const used = params.tokenUsage.last?.totalTokens;
           const u=params.tokenUsage.last;
-          if(u && activeTurn)metric("worker.usage",{input:u.inputTokens,cached:u.cachedInputTokens,output:u.outputTokens});
+          if(u && activeTurn){
+            const now=performance.now();
+            metric("worker.usage",{input:u.inputTokens,cached:u.cachedInputTokens,fresh:u.inputTokens-u.cachedInputTokens,output:u.outputTokens,intervalMs:Math.round(now-since)});
+            since=now;
+          }
           const limit = params.tokenUsage.modelContextWindow;
           if (messages.status && Number.isFinite(used) && limit > 0) {
             messages.status.remaining = Math.round(100 * Math.max(0, 1 - used / limit)) + "%";
@@ -143,8 +153,11 @@ export async function goalTurn(
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
             const guide = guidance(item);
-            if (guide && activeTurn && !signal.aborted)
+            if (guide && activeTurn && !signal.aborted) {
+              metric("worker.recall",{chars:guide.length});
+              recalls.add(request);
               send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(guide)]});
+            }
             if (["commandExecution","mcpToolCall","dynamicToolCall"].includes(item.type)) position++;
             const observed = toolEvidence(item,options.sandboxMode);
             const hint=repeated(item,observed);
@@ -179,8 +192,9 @@ export async function goalTurn(
           ) }, false);
         } else if (method === "turn/completed") {
           if (params.turn.status !== "completed") throw new Error(params.turn.error?.message ?? "Step interrupted.");
+          if (recalls.size) throw Error("Delivery of requested context was not confirmed.");
           messages.send = undefined;
-          return { response, included, observations, receipts, unsent: [...waiting.values()] };
+          return { response, included, observations, receipts, ...(compacted?{compacted}:{}), unsent: [...waiting.values()] };
         }
       }
     }

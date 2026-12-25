@@ -31,12 +31,14 @@ export function connectedPlanner(cli: string, options: ThreadOptions, signal: Ab
         busy = true;
         const stop = timer("planner.turn");
         let active: string | undefined;
+        let since = 0;
         const interrupt = () => {
           if (active) send?.("turn/interrupt", ++request, { threadId: id, turnId: active });
         };
         signal.addEventListener("abort", interrupt, { once: true });
         function start() {
           signal.throwIfAborted();
+          since = performance.now();
           send!("turn/start", ++request, {
             threadId: id,
             effort: options.modelReasoningEffort,
@@ -79,12 +81,17 @@ export function connectedPlanner(cli: string, options: ThreadOptions, signal: Ab
             } else if (id && p?.threadId === id) {
               if (msg.method === "thread/tokenUsage/updated") {
                 const u = p.tokenUsage.last;
-                if (u)
+                if (u && active) {
+                  const now = performance.now();
                   metric("planner.usage", {
+                    fresh: u.inputTokens - u.cachedInputTokens,
+                    intervalMs: Math.round(now - since),
                     input: u.inputTokens,
                     cached: u.cachedInputTokens,
                     output: u.outputTokens,
                   });
+                  since = now;
+                }
               }
               if (p.turnId && p.turnId !== active) continue;
               if (msg.method === "item/completed" || msg.method === "item/started") {

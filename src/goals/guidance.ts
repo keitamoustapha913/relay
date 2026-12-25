@@ -68,19 +68,26 @@ Resolve routine issues independently. Record resolved items with reasons, limita
 
 export const requestLine = "Relay guidance: verification";
 export function guidanceDelivery(detail?: () => string) {
-  let sent = false;
+  let remaining: string | undefined;
+  let page = 1;
   return (item: { type: string; text?: string; phase?: string }) => {
     if (
       guidanceMode() !== "progressive" ||
       !detail ||
-      sent ||
+      remaining === "" ||
       item.type !== "agentMessage" ||
       item.phase === "final_answer" ||
-      item.text?.trim() !== requestLine
+      item.text?.trim() !== (page === 1 ? requestLine : requestLine + " " + page)
     )
       return;
-    sent = true;
-    return detail();
+    // Bound a single steer, never the saved source. A separate exact request
+    // advances each page, so duplicate events cannot drain the archive.
+    remaining ??= detail();
+    let end = 32_000;
+    if (/[\uD800-\uDBFF]/.test(remaining.charAt(end - 1))) end--;
+    const part = remaining.slice(0, end);
+    remaining = remaining.slice(end);
+    return remaining ? part + "\nFor the next part send this standalone commentary: " + requestLine + " " + ++page : part;
   };
 }
 

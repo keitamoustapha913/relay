@@ -592,3 +592,4 @@ See [request timing and combined planning](docs/performance.md) for the executio
 See [evidence references and focused recovery](docs/evidence.md) for the 5AX and 5AY settings and live comparison.
 
 See [planning reliability and completion review](docs/reliability.md) for the 5AZ and 5BA settings and benchmark results.
+See [selective working context](docs/working-context.md) for memory recall, follow-up turns and the 5BB benchmarks.

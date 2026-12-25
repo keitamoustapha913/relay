@@ -2,6 +2,7 @@ import {evidenceMode} from "./goals/evidence-mode.ts";
 import {collectComparisons,receiptGuide} from "./goals/receipts.ts";
 import {connectedPlanner} from "./codex/planner.ts";
 import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
+import {contextMode, corrections, fullHistory, recallGuide, workingContext} from "./goals/working-context.ts";
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
 import { guidanceMode } from "./goals/guidance.ts";
@@ -500,9 +501,10 @@ relay --version        Show the installed version`);
 
   async function reviewAndRun(goal: Goal, revision = "") {
     const draft = goal.autonomous!;
-    const memory = backend === "codex" && guidanceMode() === "progressive" && !thread.id &&
-      !draft.plan && !revision && !goal.pair && !goal.adaptive && conversation.messages.length === 1
-      ? planningMemory() : undefined;
+    const archive = contextMode("focus") && !goal.guardKey && !process.env.RELAY_GUARD;
+    const initial = !thread.id && !draft.plan && !revision && conversation.messages.length === 1;
+    const memory = backend === "codex" && guidanceMode() === "progressive" && !goal.pair && !goal.adaptive &&
+      (archive || initial) ? planningMemory(archive ? (goal.planningReplies ??= []) : undefined) : undefined;
     const pair = goal.adaptive ?? goal.pair;
     if (draft.partial && (revision || draft.evidence?.every(Boolean))) {
       if (!revision) return terminalOutput.log("Independent steps finished. Use /goal review then /goal resume followed by your answer.");
@@ -662,6 +664,7 @@ relay --version        Show the installed version`);
       controller.abort();
       messages.refresh?.();
     };
+    const working = workingContext();
     const goalTurn:typeof nativeTurn=async (...args)=>{
       if(goal.adaptive && switchedRoles(goal)){
         args[2]={...args[2],model:options.model,modelReasoningEffort:options.modelReasoningEffort};
@@ -672,6 +675,7 @@ relay --version        Show the installed version`);
         context=readContext(thread.id);
         if (context && !lowContext()) autoCompactReady=true;
         if (autoCompactReady && lowContext() && !args[5].aborted) {
+          working.reset();
           if (!await compactConversation(true)) throw Error("Could not make room for the next goal turn.");
           args[5].throwIfAborted();
         }
@@ -952,9 +956,14 @@ relay --version        Show the installed version`);
         await refreshUsage();
         if (!controller.signal.aborted) { showGoal(goal); return; }
       }
+      let child: string | undefined, childTotal=0, remaining="100%";
       let failures = 0;
       let stalled = 0;
       while (!controller.signal.aborted) {
+        if(messages.pending.length || goal.autonomous?.execution?.finding){
+          working.reset();
+          child=undefined;
+        }
         if(!await beforeWork())return;
         const pair = goal.pair;
         const planning = Boolean(pair && !pair.assignment);
@@ -973,8 +982,20 @@ relay --version        Show the installed version`);
         const covered = !!offer && coversPlan(goal, offer);
         const recall = covered && thread.id && !messages.pending.length && !failures ? planningRecall : undefined;
         planningRecall = undefined;
-        const privateTurn = isolated || !!recall;
+        // Keep the native parent intact for planning and corrections. Only a
+        // linked worker with its own confirmed checkpoint may reuse guidance.
+        const selective = backend==="codex" && guidanceMode()==="progressive" && !guard && !pair &&
+          !goal.adaptive && !!thread.id && !!goal.autonomous?.approved && !!goal.specification?.verification;
+        const focused = selective && contextMode("focus");
+        const privateTurn = isolated || !!recall || focused;
+        const worker = focused ? child ?? null : privateTurn ? null : thread.id;
+        if(focused && !worker){
+          const updates=corrections(goal, conversation.messages);
+          if(updates)input.push({type:"text",text:updates});
+        }
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal, covered) });
+        // Always resend the current assignment, plan, corrections and attachments.
+        const firstGuide=input.length;
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
@@ -986,7 +1007,9 @@ relay --version        Show the installed version`);
           ? workReport(goal.specification!.verification!.checks,direct) : undefined;
         if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
         if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal)});
-        if (recall) input.push({type:"text", text:focusGuide});
+        const delta=selective && contextMode("delta");
+        if (focused || delta) input.push({type:"text", text:recallGuide});
+        else if (recall) input.push({type:"text", text:focusGuide});
         if (performanceMode("av") && goal.autonomous && !pair && !planning) {
           let current="";
           try {
@@ -1012,10 +1035,11 @@ relay --version        Show the installed version`);
             messages.tokens = totalTokens(base) + added;
           };
         } else {
-          // A fresh worker reports only its own usage. A resumed parent
-          // includes its prior turns but omits all linked worker usage.
-          const outside = Math.max(0, (sessionTotal() ?? 0) - (recall ? 0 : context?.total ?? 0));
+          // Native totals include previous turns in this thread only. Add
+          // usage from the other threads once, including on worker resume.
+          const outside = Math.max(0, (sessionTotal() ?? 0) - (privateTurn ? (worker ? childTotal : 0) : context?.total ?? 0));
           messages.updateTokens = total => {
+            if(focused)childTotal=total;
             messages.tokens = backend==="agents" ? (messages.tokens??0)+total : total + outside;
           };
         }
@@ -1024,22 +1048,34 @@ relay --version        Show the installed version`);
         if (ordinary && pair?.board && (!sessionName || sessionName === goal.objective)) {
           messages.status.name = pair.board.title;
         }
-        if (privateTurn) messages.status.remaining = "100%";
+        if (privateTurn) messages.status.remaining = worker ? remaining : "100%";
         const progress = liveProgress(goal, messages);
         let turn:Awaited<ReturnType<typeof goalTurn>>;
         try {
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
             : withObservations(goal,goal.autonomous ? (offer ? withReview(workSchema) : workSchema) : goal.specification ? defaultGoalSchema : checkpointSchema);
+          if (delta && !privateTurn && worker) context=readContext(worker);
+          if (messages.pending.length || (!privateTurn && (!context || lowContext()))) working.reset();
+          const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta);
+          let actual:string|undefined;
+          const detail=()=>[
+            verificationGuide(goal, planning, undefined, true),
+            focused || delta ? instructions(goal) : "",
+            prepared.stats.reused ? input.slice(firstGuide).map(i=>i.type==="text"?i.text:"").join("\n") : "",
+            focused || delta ? fullHistory(conversation.messages,goal) : recall,
+          ].filter(Boolean).join("\n");
           const endWork=timer("worker");
-          turn = await goalTurn(cli, privateTurn ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
+          turn = await goalTurn(cli, worker, settings, planning ? undefined : folder, prepared.packet, controller.signal,
             messages, id => {
-              if (privateTurn) linkBuilder(home, thread.id!, id);
+              actual=id;
+              if(selective && worker && id!==worker) throw Error("Unexpected worker session.");
+              if (privateTurn && !worker) linkBuilder(home, thread.id!, id);
               else if (!thread.id) thread = openThread(options, id, folder);
               remember();
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand), privateTurn ? "isolated" : pair ? "shared" : undefined,
-            undefined, () => [verificationGuide(goal, planning, undefined, true), recall].filter(Boolean).join("\n")).finally(()=>{endWork();progress.stop();});
+            undefined, detail).finally(()=>{endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
           const report = JSON.parse(turn.response);
           const problem = goal.autonomous && report.conflict?.trim();
@@ -1125,8 +1161,18 @@ relay --version        Show the installed version`);
           checkReceipts(goal);
           conversation.goal = goal;
           feed.checkpoint(goal, planning);
+          remaining=messages.status.remaining ?? "100%";
+          if(selective && actual && !turn.compacted && parseInt(remaining)>AUTO_COMPACT_REMAINING && !messages.pending.length){
+            prepared.commit(actual);
+            if(focused)child=actual;
+          }else{
+            child=undefined;
+            working.reset();
+          }
           failures = 0;
         } catch (error) {
+          working.reset();
+          child=undefined;
           // A denied operation or an identical checkpoint won't improve by replaying the turn.
           if (pair && error instanceof Error && /permission denied|access denied|operation not permitted|no change since the previous checkpoint/i.test(error.message)) throw error;
           if ((!goal.autonomous && !pair) || controller.signal.aborted || ++failures > 2) throw error;
@@ -1145,7 +1191,7 @@ relay --version        Show the installed version`);
           addChat(messages, "Agent", planning ? pair!.summary! : goal.note?.current ?? "");
         }
         const result = planning ? pair?.summary : goal.status==="done" && goal.finalAnswer || goal.note?.current;
-        if (result && (recall || conversation.messages.at(-1)?.text !== result)) conversation.add("Relay",result,feed.run,backend==="agents","checkpoint",recall ? workSummary(goal) : undefined);
+        if (result && (focused || recall || conversation.messages.at(-1)?.text !== result)) conversation.add("Relay",result,feed.run,backend==="agents","checkpoint",focused || recall ? workSummary(goal) : undefined);
         sessionName ??= ordinary ? pair?.board?.title ?? goal.objective : goal.objective;
         await saveName();
         if (messages.pending.length) {
@@ -1175,6 +1221,7 @@ relay --version        Show the installed version`);
         }
         if (context && !lowContext()) autoCompactReady = true;
         if (autoCompactReady && lowContext() && !controller.signal.aborted) {
+          working.reset();
           messages.notice = "New messages will go into the next step.";
           messages.status = status(`${options.model ?? defaults.model} · ${options.modelReasoningEffort ?? defaults.effort}`);
           const panel = liveProgress(goal, messages, true);
