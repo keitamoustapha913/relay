@@ -1,3 +1,5 @@
+import { workReport, sharedReportGuide } from "./goals/work-report.ts";
+import { guidanceMode } from "./goals/guidance.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewInstruction, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
 import { clearWorkerDrafts } from "./adaptive/files.ts";
@@ -955,6 +957,9 @@ relay --version        Show the installed version`);
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (offer) input.push({type:"text", text:reviewInstruction});
+        const expand = offer && guidanceMode() !== "original"
+          ? workReport(goal.specification!.verification!.checks) : undefined;
+        if (expand) input.push({type:"text", text:sharedReportGuide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
@@ -993,7 +998,7 @@ relay --version        Show the installed version`);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined,
+            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand), isolated ? "isolated" : pair ? "shared" : undefined,
             undefined, () => verificationGuide(goal, planning, undefined, true)).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
           const report = JSON.parse(turn.response);
@@ -1049,6 +1054,7 @@ relay --version        Show the installed version`);
             delete goal.reconciled;
             linkFiles(goal,report.artifacts);
             inspect(goal);
+            if (expand) report.verification = expand(report.verification,turn.receipts);
             linkTools(report.verification,turn.receipts);
             linkTools(report.observations,turn.receipts);
             observe(goal,report.observations);

@@ -1,3 +1,4 @@
+import { sharedSchema } from "./work-report.ts";
 import { checkContext } from "./work-context.ts";
 import { guidanceMode, verificationInstructions } from "./guidance.ts";
 import { methodForRule, ruleFor, localProbe } from "./local-rules.ts";
@@ -702,7 +703,7 @@ const fields = {
   observed: text,
   limitation: text,
 };
-export function withVerification(goal: Goal, schema: { required: string[]; properties: object }) {
+export function withVerification(goal: Goal, schema: { required: string[]; properties: object }, shared = false) {
   const checks = goal.specification?.verification?.checks.filter((c) => !c.retired);
   if (!checks?.length) return schema;
   const discover = hasScopes(goal.specification!);
@@ -728,7 +729,7 @@ export function withVerification(goal: Goal, schema: { required: string[]; prope
       },
       verification: {
         type: "array",
-        items: { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
+        items: shared ? sharedSchema(properties) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
       },
     },
   };

@@ -31,6 +31,9 @@ const { cases, planIssue } = await import("../src/goals/adjudication.ts");
 const { supported } = await import("./reviewed.ts");
 const { probeSuite, challenge } = await import("../src/goals/probes.ts");
 const { authorize, expertRequest } = await import("../src/goals/witness.ts");
+const { workReport } = await import("../src/goals/work-report.ts");
+const { independentInspection, inspectionLines } = await import("../src/goals/inspection.ts");
+const { reviewStrategies } = await import("../src/goals/strategy-review.ts");
 const rule = "The guide must include the help command.";
 const strategy: Strategy = {
   kind: "structural",
@@ -91,6 +94,7 @@ async function run(
     mutant?: boolean;
     contrary?: boolean;
     unavailable?: boolean;
+    shared?: boolean;
     count?: number;
   } = {},
 ) {
@@ -120,8 +124,12 @@ async function run(
     alternativeReceipt: options.both ? "Good sample matched" : "",
     limitation: "",
   }));
-  linkTools(reports, options.fake ? structuredClone(receipts) : receipts);
-  recordVerification(goal, reports);
+  const entries = options.shared ? workReport(s.verification!.checks)([{
+    artifact:"guide.md", method:"cat guide.md", receipt:"",
+    passes:reports.map(({id, observed})=>({id, observed})),
+  }], receipts) : reports;
+  linkTools(entries, options.fake ? structuredClone(receipts) : receipts);
+  recordVerification(goal, entries);
   capture(goal);
   const read: Inspector = async (prompt) => {
     if (options.unavailable) throw Error("unavailable");
@@ -270,7 +278,6 @@ test("isolated dry-run controls catch temporary writes and reject broken monitor
   );
   assert.equal(blind.qualified, false);
 });
-const { reviewStrategies } = await import("../src/goals/strategy-review.ts");
 test("a compound source with an omitted property is challenged before execution", async () => {
   const x = start("Include a guide and a glossary.", ["Include a guide"]);
   await reviewStrategies(
@@ -454,7 +461,6 @@ test("a new applicable path adds evidence requirements without changing the appr
   assert.notEqual(completion(goal).state, "clear");
 });
 
-const { independentInspection, inspectionLines } = await import("../src/goals/inspection.ts");
 async function exactFile(
   value: string | undefined,
   options: { extra?: boolean; conflicting?: boolean; fake?: boolean; altered?: boolean; other?: string } = {},
@@ -785,4 +791,57 @@ test("live criteria replace exactly one display copy only for a complete fresh r
   assert.ok(!coversPlan({ ...goal, step: 1 }, offer));
   writeFileSync(goal.autonomous.approved!, "changed");
   assert.throws(() => instructions(goal, true), /saved plan has changed/);
+});
+
+test("a shared output restores individual observations and versions without certifying a pass", () => {
+  const {goal,s} = start(rule, ["Command is present", "Command includes help flag"]);
+  const checks = s.verification!.checks;
+  const expand = workReport(checks);
+  const receipts = [toolEvidence({type:"commandExecution", command:"/bin/bash -lc 'cat guide.md'",
+    exitCode:0, aggregatedOutput:text})!];
+  const passes = checks.slice(0,2).map((c,i) => ({id:c.id, observed:i ? "Includes the --help flag" : "The guide shows relay --help"}));
+  const group = {method:"cat guide.md", artifact:"guide.md", receipt:"", passes};
+  const reports = expand([group], receipts) as any[];
+  assert.equal(reports.length, 2);
+  assert.deepEqual(reports.map(r=>r.receipt), [text,text]);
+  linkTools(reports, receipts);
+  recordVerification(goal, reports);
+  assert.deepEqual(checks.slice(0,2).map(c=>c.reports[0].observed), passes.map(p=>p.observed));
+  assert.ok(assessment(s).items.every(i=>i.status!=="passed"));
+  checks[0].version++;
+  recordVerification(goal, expand([group],receipts));
+  assert.equal(checks[0].reports.length,1);
+});
+
+test("shared reports fail closed on ambiguous evidence, preserve contrary results and never invent findings", () => {
+  const {c} = start();
+  const expand = workReport([c]);
+  const tool = toolEvidence({type:"commandExecution", command:"verify", exitCode:0, aggregatedOutput:text})!;
+  const probe = {attempt:"Inspect the output", finding:"violation", reason:"Missing text", measurements:[]};
+  const finding = {id:c.id, observed:"The result did not match.", probe};
+  const group = {method:"verify", artifact:"output", receipt:"", passes:[finding]};
+  for (const tools of [[],[tool,tool],[{...tool,failed:true}],[{...tool,incomplete:true}],
+      [{...tool,omittedResults:true}],[{...tool,text:"a".repeat(801)}],[{...tool,method:"other"}]]) {
+    const [report] = expand([group],tools) as any[];
+    assert.equal(report.result,"unknown");
+    assert.equal(report.receipt,"");
+    assert.deepEqual(report.probe,probe);
+  }
+  const failure = {id:c.id, version:c.version, result:"failed", limitation:"Wrong data"};
+  const [a,b] = expand([{...group, receipt:"Explicit conflicting quote"},failure],[tool]) as any[];
+  assert.equal(a.receipt,"Explicit conflicting quote");
+  assert.equal(b,failure);
+  assert.throws(()=>expand([{...group,passes:[{...finding,id:"unknown"}]}],[tool]));
+  assert.throws(()=>expand([{...group,passes:[{...finding,result:"failed"}]}],[tool]));
+  assert.throws(()=>expand([{...group,limitation:"incomplete"}],[tool]));
+  assert.deepEqual(expand([], [tool]),[]);
+});
+
+test("shared passes still need independent support and current evidence for every check", async () => {
+  for (const options of [{}, {contrary:true}, {unavailable:true}, {count:1}]) {
+    const x = start(rule, ["Show the help command", "Show the option spelling"]);
+    await run(x, {count:2, ...options, shared:true});
+    assert.equal(completion(x.goal).state === "clear", Object.keys(options).length === 0, completion(x.goal).reason);
+    if ("count" in options) assert.equal(assessment(x.s).passed, 1);
+  }
 });

@@ -584,3 +584,4 @@ For eligible autonomous goals, Relay can finish the final review in the last wor
 Relay also checks whether proposed verification methods fit the request and limits repeated attempts. See [verification relevance and the Codex CLI comparison](docs/verification-efficiency.md).
 
 Relay can also reuse verified source text and share repeated verification instructions. See [context efficiency and Codex CLI benchmarks](docs/context-efficiency.md).
+See [shared verification reports and benchmark results](docs/report-efficiency.md) for automatic evidence capture.
