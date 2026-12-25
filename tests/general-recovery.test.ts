@@ -347,3 +347,13 @@ test("pair handoff checks current files before proposing reuse",async()=>{
   files.delete("totals.txt");
   assert.equal(check(),"");
 });
+
+test("an explicitly named stopping label can have zero occurrences after interruption", async()=>{
+  const {countHint}=await import("../src/goals/evidence.ts");
+  const rows=new Map([["events.txt",{queued:2}]]);
+  const task="Run until events.txt shows two successes, then save the queued and success counts in totals.txt.";
+  assert.match(countHint(task,rows),/queued=2, success=0.*0 of 2.*not been reached/);
+  assert.equal(countHint(task.replace("and success","and error"),rows),"");
+  assert.equal(countHint(task.replace("two successes","two successes and no errors"),rows),"");
+  assert.equal(countHint(task,new Map([["events.txt",{other:2}]])),"");
+});

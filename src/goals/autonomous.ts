@@ -174,7 +174,8 @@ Previous proposal: ${JSON.stringify(draft.plan??null)}` : `Goal for review only:
 Read-only planning. Do not implement anything, change files, contact services or take external actions.
 First explain in plain beginner language what the user wants, what success means and what is out of scope.
 In overview give 2–5 short phase names in order for a diagram of the plan. Use everyday words, under 24 characters each, no numbers or pipes.
-Then write an ordered plan from start to finish. Do not number steps yourself. Each step must explain the result, why it matters
+Write the ordered steps for the worker after approval. Include the requested actions, deliverables and checks within execution access. The temporary planning restriction applies only to this turn. Do not turn it into a review-only assignment unless the user requested review only.
+Do not number steps yourself. Each step must explain the result, why it matters
 and how it will be tested. Explain technical terms immediately. Include a final end-to-end check.
 Make all routine decisions yourself. List in ${questions} ONLY concrete things the user must supply
 before the approved work can finish. Check existing files and available access first.

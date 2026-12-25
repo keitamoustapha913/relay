@@ -381,16 +381,29 @@ export function fileCounts(root:string, request:string) {
   return result;
 }
 
+const totalFields=/\b(?:save|write|record) (?:the )?([\w-]+(?:, |,? and )[\w-]+(?:,? and [\w-]+)?) (?:counts|totals) (?:in|to) ([\w./-]+\.\w+)\.?$/i;
+
 // A literal event threshold is a recovery hint, never a verification verdict.
 // Leave compound or ambiguous stopping conditions to the normal reviewer.
 export function countHint(request:string, counts:Map<string,Record<string,number>>) {
   const match=/\buntil\s+([\w./-]+)\s+(?:shows|has|contains|records)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+([a-z][\w-]*)(?=,?\s+then\b|[.]?$)/i.exec(request);
   if(!match)return "";
   const [,file,amount,plural]=match;
-  const rows=counts.get(file);
+  let rows=counts.get(file);
   if(!rows)return "";
   const number=Number(amount)||"zero one two three four five six seven eight nine ten".split(" ").indexOf(amount.toLowerCase());
-  const labels=Object.keys(rows).filter(s=>[s,s+"s",s+"es"].includes(plural));
+  const matches=(s:string)=>[s,s+"s",s+"es"].includes(plural);
+  const labels=Object.keys(rows).filter(matches);
+  // Only infer absence for a literal label named by the user, with every
+  // other requested field observed and no unrelated labels in this file.
+  if(!labels.length){
+    const named=totalFields.exec(request.slice(match.index+match[0].length))?.[1].split(/,? and |, /);
+    if(!named || new Set(named).size!==named.length || Object.keys(rows).length!==named.length-1)return "";
+    const missing=named.filter(s=>!Object.hasOwn(rows!,s));
+    if(missing.length!==1 || !matches(missing[0]))return "";
+    labels.push(missing[0]);
+    rows={...rows,[missing[0]]:0};
+  }
   if(labels.length!==1 || number<=0)return "";
   const label=labels[0], observed=rows[label];
   const following=request.slice(match.index+match[0].length);
@@ -405,7 +418,7 @@ export function countHint(request:string, counts:Map<string,Record<string,number
 // Compare simple requested line totals independently of a reviewer's arithmetic.
 // This can identify a discrepancy, never establish successful execution.
 function compareTotals(request:string, project:Snapshot) {
-  const match=/\b(?:save|write|record) (?:the )?([\w-]+(?:, |,? and )[\w-]+(?:,? and [\w-]+)?) (?:counts|totals) (?:in|to) ([\w./-]+\.\w+)\.?$/i.exec(request);
+  const match=totalFields.exec(request);
   if(!match || project.limited)return;
   const [,fields,file]=match;
   const text=project.files.get(file)?.trim();
