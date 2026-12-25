@@ -1,3 +1,4 @@
+import { ProposalError } from "./guidance.ts";
 import { authorityConflicts } from "./source-authority.ts";
 import type { Meaning, Review } from "./meaning.ts";
 import type { Requirement, Specification } from "./specification.ts";
@@ -75,7 +76,7 @@ export function checkPolicy(rows: Requirement[], review: Review) {
   const questions = new Set(review.questions),
     repairs = new Set([...(review.recheck ?? []), ...authorityConflicts(rows).values()]);
   function fail(): never {
-    throw new Error("Invalid decision or missing supporting requirement. Use /goal resume to review it again.");
+    throw new ProposalError("Invalid decision or missing supporting requirement. Use /goal resume to review it again.");
   }
   if (!Array.isArray(choices)) fail();
   for (const c of choices) {

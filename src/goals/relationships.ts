@@ -1,3 +1,4 @@
+import { ProposalError } from "./guidance.ts";
 import { createHash } from "node:crypto";
 import type { Requirement, Specification } from "./specification.ts";
 import type { Schedule } from "../adaptive/schedule.ts";
@@ -117,7 +118,7 @@ export function prepare(rows: Requirement[], legacy = true) {
             !l.evidence.trim() ||
             ![r, other].some((x) => x.quote.includes(l.evidence!))))
       )
-        throw new Error("Invalid relationship evidence or scope for item " + (i + 1) + ".");
+        throw new ProposalError("Invalid relationship evidence or scope for item " + (i + 1) + ".");
       const states = [m.state, other.meaning!.state];
       if (states.includes("not_applicable"))
         return { ...l, applies: "excluded", scope: l.scope || "Outside the current request" };

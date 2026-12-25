@@ -1,3 +1,4 @@
+import { understandingSchema } from "./guidance.ts";
 import {planIssue} from "./adjudication.ts";
 import {planLines} from "./contracts.ts";
 import {historyIssue} from "./registry.ts";
@@ -6,7 +7,7 @@ import {readySteps,runtimeLines,type Execution} from "./execution.ts";
 import {mandatoryIssues} from "./governing.ts";
 import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
-import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
+import {finalReview, localReview, understandingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,reviewFields,type Review} from "./meaning.ts";
 import { briefing, discoveryContext } from "./governing.ts";
 import { checkRelationships, mapSteps } from "./relationships.ts";
@@ -161,16 +162,17 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     }
     return JSON.parse(response);
   }
-  const draftItems = goal.specification ? (await read(readingPrompt(goal),draftSchema)).requirements : undefined;
+  const initial = goal.specification ? await read(understandingPrompt(goal),understandingSchema(draftSchema)) : undefined;
+  const draftItems = initial?.requirements;
   const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
-  const prompt = goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
+  const prompt = (retry: boolean) => goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
   function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
   const staged = goal.specification ? {...goal.specification} : undefined;
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
-        const result = await read(prompt+extra+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),schema);
+        const result = await read(prompt(!!extra)+extra+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),schema);
         return {...result, needs: result.needs ?? result.review?.questions};
       },
         ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal,plannerCritic())

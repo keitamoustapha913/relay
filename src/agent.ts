@@ -1,3 +1,4 @@
+import { understandingSchema } from "./goals/guidance.ts";
 import { planIssue } from "./goals/adjudication.ts";
 import {policy,planLines} from "./goals/contracts.ts";
 import {linkTools} from "./goals/adequacy.ts";
@@ -15,7 +16,7 @@ import {observationGuide,withObservations,observe,checkCompletion} from "./goals
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
-import {finalReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
+import {finalReview, readingPrompt, understandingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {draftSchema, reviewSchema} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
 import { independentInspection, lunaReader } from "./goals/inspection.ts";
@@ -662,12 +663,12 @@ relay --version        Show the installed version`);
             return JSON.parse(reading.response);
           };
           const prompt = readingPrompt(goal);
-          const draft = await read(prompt,draftSchema);
+          const draft = await read(understandingPrompt(goal),understandingSchema(draftSchema));
           const reading = await independentReading(goal,draft.requirements,thread.id,
             readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
           terminalOutput.log("Checking for missing or changed requirements…");
-          const check=prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading);
-          await finalReview(goal,draft.requirements,reading,extra=>read(check+extra,reviewSchema),
+          const check=(retry:boolean)=>prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading,draft.guidance,retry);
+          await finalReview(goal,draft.requirements,reading,extra=>read(check(!!extra)+extra,reviewSchema),
             ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal,thread.id?strategyCritic(thread.id):undefined);
         }
         terminalOutput.log(requirementList(goal));
@@ -793,7 +794,8 @@ relay --version        Show the installed version`);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
+            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined,
+            undefined, () => verificationGuide(goal, planning, undefined, true)).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
           const problem=goal.autonomous&&JSON.parse(turn.response).conflict?.trim();
           if(problem){

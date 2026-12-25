@@ -515,3 +515,7 @@ Run `npm test` to run the TypeScript tests with Node's built-in test runner.
 ### Verification and evidence
 
 New goals define what each required result must demonstrate before work starts. Autonomous goals include those checks in the existing plan approval. Use `/goal review` for decisions and `/goal review R001` to see the evidence for one requirement. See the [verification guide](docs/verification-protocol.md) for risk levels, expert review, protected session storage, limits and reproducible experiments.
+
+### Progressive goal guidance
+
+Relay selects detailed instructions during the existing first reading and restores them as needed during review and verification. It keeps the approved plan, permissions and mandatory checks. See the [design and benchmark results](docs/guidance-benchmark.md).

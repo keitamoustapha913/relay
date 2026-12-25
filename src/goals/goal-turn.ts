@@ -1,3 +1,4 @@
+import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
@@ -37,8 +38,9 @@ export async function goalTurn(
   cli: string, threadId: string | null, options: ThreadOptions, folder: string | undefined,
   input: UserInput[], signal: AbortSignal, messages: Messages,
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
-  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(),
+  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(), detail?: () => string,
 ) {
+  const guidance = guidanceDelivery(detail);
   let response = "";
   let activeTurn:string|undefined;
   const repeated=repeatGuard();
@@ -117,6 +119,9 @@ export async function goalTurn(
           const complete = method === "item/completed";
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
+            const guide = guidance(item);
+            if (guide && activeTurn && !signal.aborted)
+              send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(guide)]});
             const observed = toolEvidence(item,options.sandboxMode);
             const hint=repeated(item,observed);
             if(hint && activeTurn && !signal.aborted && !messages.pending.length && options.sandboxMode!=="read-only")

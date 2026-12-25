@@ -465,6 +465,8 @@ test("combined risks also require joint evidence and cannot pass in isolation", 
   assert.equal(assessment(g.specification!).passed, 0);
   recordVerification(g, [report]);
   assert.equal(assessment(g.specification!).passed, 1);
+  assert.match(verificationGuide(g), /workflow.start/);
+  assert.doesNotMatch(verificationGuide(g), /Use null for workflow when present/);
   assert.match(reviewRequest(g, "review R002")!, /Exported a synthetic account/);
 });
 test("an earlier approval gains edge checks on resume and retains valid original evidence", async () => {

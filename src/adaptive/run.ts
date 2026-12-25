@@ -216,6 +216,7 @@ export async function execute(goal: Goal, ctx: Context) {
             withVerification(goal,withConflict(withObservations(goal,resultsSchema))),
             solo ? "shared" : "isolated",
             copies[i]?.cwd,
+            () => verificationGuide(goal,false,isolated?assigned:undefined,true),
           );
           const response=JSON.parse(turn.response);
           const problem=response.conflict?.trim();
