@@ -3,7 +3,7 @@ import { methodForRule, ruleFor, localProbe } from "./local-rules.ts";
 import { caseLines } from "./adjudication.ts";
 import { runGap, failureFor } from "./witness.ts";
 import { contract, compactContract } from "./contracts.ts";
-import { violated, accepted, advice, attach, describe, replayed, userEvidence, type Audit } from "./adequacy.ts";
+import { noNewEvidence, violated, accepted, advice, attach, describe, replayed, userEvidence, type Audit } from "./adequacy.ts";
 import { binding, expectation, proofs } from "./methods.ts";
 import type { Evidence as ToolEvidence } from "./evidence.ts";
 import { authorityConflicts } from "./source-authority.ts";
@@ -756,6 +756,7 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
     excluded = exclusions(spec);
   const active = new Map(spec.verification.checks.filter((c) => !c.retired).map((c) => [c.id, c]));
   const seen = new Set<string>();
+  let verified: Set<Check> | undefined;
   for (const item of raw) {
     const check = active.get(item?.id);
     if (
@@ -770,6 +771,19 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
       !progress.includes(item.implementation)
     )
       continue;
+    const prior = check.reports.at(-1);
+    // A summary may omit structured detail that is already on record. Only
+    // reuse an identical, independently accepted observation. Compare raw
+    // strings before trimming or truncation so new information cannot vanish.
+    if (prior?.result === "passed" && (prior.workflow || prior.probe) && !check.outdated && !seen.has(check.id) &&
+        item.result === "passed" && item.implementation === prior.implementation &&
+        item.artifact === prior.artifact && item.method === prior.method &&
+        item.observed === prior.observed && item.limitation === prior.limitation &&
+        item.workflow == null && item.probe == null && noNewEvidence(item) &&
+        accepted(prior.audit) && prior.audit?.binding === binding(check, prior)) {
+      verified ??= new Set(assessment(spec).items.filter(i => i.status === "passed").map(i => i.check));
+      if (verified.has(check)) continue;
+    }
     const report: Evidence = {
       result: item.result,
       implementation: item.implementation,
@@ -827,7 +841,6 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
     }
     // A conflicting batch cannot certify a shared check just because a
     // passing worker happened to be first in the schedule.
-    const prior = check.reports.at(-1);
     if (seen.has(check.id) && (prior?.result === "failed" || report.result === "passed")) continue;
     seen.add(check.id);
     // Replayed reports after a restart do not represent fresh evidence.

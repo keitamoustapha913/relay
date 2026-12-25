@@ -417,3 +417,24 @@ test("a later pass cannot erase a failure on the same implementation", () => {
   recordVerification(resumed,[ok(1)]);
   assert.equal(finish(resumed),"done");
 });
+
+test("a repeated summary preserves verified joint evidence but never masks fresh information", async () => {
+  const { linkTools } = await import("../src/goals/adequacy.ts");
+  for (const variant of ["summary", "failure", "observation", "receipt", "tool", "outdated", "limitation"]) {
+    const g = todo();
+    recordVerification(g, [1, 2, 3, 4].map(ok));
+    const joint = g.specification!.verification!.checks.find((c) => c.workflow)!;
+    assert.equal(assessment(g.specification!).passed, 4);
+    const summary = { ...ok(4), workflow: null, receipt: "" };
+    if (variant === "failure") summary.result = "failed";
+    if (variant === "observation") summary.observed += " But the search was empty.";
+    if (variant === "receipt") summary.receipt = "Unexpected result";
+    if (variant === "limitation") summary.limitation = "Could not see search results.";
+    if (variant === "outdated") joint.outdated = true;
+    if (variant === "tool")
+      linkTools([summary], [{ kind: "observed", artifact: "search", text: "Empty", failed: true }]);
+    recordVerification(g, [summary]);
+    assert.equal(joint.reports.length, variant === "summary" ? 1 : 2, variant);
+    assert.equal(assessment(g.specification!).passed, variant === "summary" ? 4 : 3, variant);
+  }
+});

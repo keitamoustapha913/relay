@@ -607,3 +607,84 @@ test("packing precedes batching and a missing citation only rejects its own chec
   assert.equal(assessment(s).passed, 10);
   assert.equal(assessment(s).items[3].status, "unknown");
 });
+
+test("same-turn final review requires complete independent coverage and current inputs", async () => {
+  const { reviewOffer, reviewed, finishReviewedTurn } = await import("../src/goals/review-turn.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  for (const change of [
+    "none",
+    "edited",
+    "contradicted",
+    "version",
+    "expected",
+    "pending",
+    "limited",
+    "actions",
+    "plan",
+  ]) {
+    const x = start();
+    const g = x.goal;
+    g.status = "continue";
+    g.autonomous = {
+      revisions: [],
+      plan: {
+        understanding: "Write help",
+        steps: ["Provide help"],
+        needs: [],
+        stepRules: [["R001"]],
+        stepRoots: [["R001"]],
+      },
+    };
+    approve(g);
+    independentInspection(root).start(g);
+    const offer = reviewOffer(g)!;
+    assert.ok(offer);
+    assert.equal(reviewed(offer, { status: "continue", reviewedChecks: [x.c.id] }), false);
+    assert.equal(reviewed(offer, { status: "done", reviewedChecks: [] }), false);
+    assert.equal(reviewed(offer, { status: "done", reviewedChecks: [x.c.id], missing: "Access" }), false);
+    assert.equal(reviewed(offer, { status: "done", reviewedChecks: [x.c.id] }), true);
+    g.autonomous.review = true;
+    g.autonomous.evidence = ["Read the complete guide."];
+    assert.equal(finishReviewedTurn(g, offer, ["Wrote help"]), false);
+    await run(x, { contrary: change === "contradicted" });
+    if (change === "edited") writeFileSync("guide.md", "Changed");
+    if (change === "version") x.c.version++;
+    if (change === "expected") x.c.expected = "Verify another outcome";
+    if (change === "pending") x.s.inspection!.pending = "Inspection pending";
+    if (change === "limited") x.s.inspection!.limited = true;
+    if (change === "plan") {
+      writeFileSync(g.autonomous.approved!, "Changed after approval");
+      assert.throws(() => finishReviewedTurn(g, offer, ["Wrote help"]), /saved plan has changed/);
+      assert.equal(g.status, "continue");
+      continue;
+    }
+    const finished = finishReviewedTurn(g, offer, change === "actions" ? [""] : ["Wrote help"]);
+    assert.equal(finished, change === "none", change);
+    assert.equal(g.status, finished ? "done" : "continue");
+    assert.equal(g.autonomous.review, !finished);
+  }
+});
+
+test("incomplete mappings, delegated work and higher risks keep a separate review", async () => {
+  const { reviewOffer, reviewed } = await import("../src/goals/review-turn.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  const g = start(rule, ["Title", "Content"]).goal;
+  g.autonomous = { revisions: [], plan: { understanding: "Write help", steps: ["Write"], needs: [] } };
+  approve(g);
+  independentInspection(root).start(g);
+  assert.equal(reviewOffer(g), undefined);
+  g.autonomous.plan!.stepRules = [["R001"]];
+  const offer = reviewOffer(g)!;
+  assert.equal(reviewed(offer, { status: "done", reviewedChecks: ["VER-0001", "VER-0001"] }), false);
+  assert.equal(reviewOffer({ ...g, pair: { planner: { model: "a" }, builder: { model: "b" } } }), undefined);
+  g.autonomous.recovery = "Verify changed requirements";
+  assert.equal(reviewOffer(g), undefined);
+  delete g.autonomous.recovery;
+  g.autonomous.review = true;
+  assert.equal(reviewOffer(g), undefined);
+  g.autonomous.review = false;
+  const high = start(rule, [rule], { ...strategy, depth: 3 }).goal;
+  high.autonomous = g.autonomous;
+  independentInspection(root).start(high);
+  assert.equal(reviewOffer(high), undefined);
+});

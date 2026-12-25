@@ -200,6 +200,11 @@ export function linkTools(items: unknown, tools: Evidence[]) {
   if (Array.isArray(items))
     for (const item of items) if (item && typeof item === "object") workers.set(item, tools);
 }
+// A checkpoint can restate an existing result without performing a new
+// test. Any tool activity or supplied receipt must go through normal intake.
+export function noNewEvidence(item: { receipt?: unknown; alternativeReceipt?: unknown }) {
+  return !workers.get(item)?.length && !item.receipt && !item.alternativeReceipt;
+}
 export function attach(target: object, item: object, quote: unknown, tools = workers.get(item) ?? []) {
   if (typeof quote !== "string" || quote.trim().length < 4 || quote.length > 800) return;
   function matches(value: string) {

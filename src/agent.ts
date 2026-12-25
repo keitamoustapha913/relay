@@ -1,3 +1,4 @@
+import { reviewOffer, reviewed, withReview, reviewInstruction, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
 import { clearWorkerDrafts } from "./adaptive/files.ts";
 import { understandingSchema } from "./goals/guidance.ts";
@@ -952,6 +953,8 @@ relay --version        Show the installed version`);
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
+        const offer = reviewOffer(goal);
+        if (offer) input.push({type:"text", text:reviewInstruction});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
@@ -982,7 +985,7 @@ relay --version        Show the installed version`);
         let turn;
         try {
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous))
-            : withObservations(goal,goal.autonomous ? workSchema : goal.specification ? defaultGoalSchema : checkpointSchema);
+            : withObservations(goal,goal.autonomous ? (offer ? withReview(workSchema) : workSchema) : goal.specification ? defaultGoalSchema : checkpointSchema);
           turn = await goalTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
             messages, id => {
               if (isolated) linkBuilder(home, thread.id!, id);
@@ -993,11 +996,12 @@ relay --version        Show the installed version`);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined,
             undefined, () => verificationGuide(goal, planning, undefined, true)).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
-          const problem=goal.autonomous&&JSON.parse(turn.response).conflict?.trim();
+          const report = JSON.parse(turn.response);
+          const problem = goal.autonomous && report.conflict?.trim();
+          let completedNote: Goal["note"];
           if(problem){
             // Preserve a reported attempt for safe reuse without accepting it
             // as verification of disputed work.
-            const report=JSON.parse(turn.response);
             if(!planning&&Array.isArray(report.actions)){
               const state=goal.autonomous!;
               state.actions=state.plan!.steps.map((_,i)=>report.actions[i]?.trim().slice(0,800)||state.actions?.[i]||"");
@@ -1007,7 +1011,7 @@ relay --version        Show the installed version`);
             continue;
           }
           if (planning) {
-            const gap = JSON.parse(turn.response).permissionGap?.trim();
+            const gap = report.permissionGap?.trim();
             if (gap && !pair!.accessFixed) {
               track(goal,"waiting");
               onGoalKey();
@@ -1030,6 +1034,7 @@ relay --version        Show the installed version`);
             }
             if (next.autonomous) {
               const previous = goal.autonomous?.evidence?.filter(Boolean).length ?? 0;
+              if (offer && next.note) completedNote = { ...next.note };
               checkPlan(next, turn.response);
               const checked = next.autonomous.evidence!.filter(Boolean).length;
               const repeating = next.note?.verified === goal.note?.verified || next.autonomous.review;
@@ -1042,7 +1047,6 @@ relay --version        Show the installed version`);
             goal = next;
             goal.checkpointActivity=log.progress.activity??0;
             delete goal.reconciled;
-            const report=JSON.parse(turn.response);
             linkFiles(goal,report.artifacts);
             inspect(goal);
             linkTools(report.verification,turn.receipts);
@@ -1062,7 +1066,13 @@ relay --version        Show the installed version`);
               if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");
             }
           }
-          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done");
+          const combined = offer && goal.autonomous?.review && !messages.pending.length &&
+            !turn.unsent.length && reviewed(offer, report);
+          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done" || !!combined);
+          if (offer && combined && completedNote && !controller.signal.aborted &&
+              !messages.pending.length && finishReviewedTurn(goal, offer, report.actions)) {
+            goal.note = completedNote;
+          }
           checkCompletion(goal);
           checkReceipts(goal);
           conversation.goal = goal;
