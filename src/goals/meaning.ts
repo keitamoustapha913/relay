@@ -1,3 +1,4 @@
+import { strategySchema } from "./contracts.ts";
 import type { Scope } from "./scope.ts";
 import { relations, bases, applicability, labels as relationNames, type Link } from "./relationships.ts";
 import { levels, methods, type Formalization } from "./formalization.ts";
@@ -47,6 +48,7 @@ export type Review = {
   readiness?: Readiness;
   resolved?: string[];
   recheck?: string[];
+  workflows?: { targets: number[]; action: string }[];
   scenarios?: Scenario[];
   scenarioSummary?: string;
   passages?: Classification[];
@@ -93,6 +95,7 @@ export const planReviewFields = (ids: string[]) => ({
           quote: string,
           method: { type: "string", enum: methods },
           checks: list(string),
+          strategy: strategySchema,
         }),
       ),
       subject: string,
@@ -173,6 +176,7 @@ export const planReviewFields = (ids: string[]) => ({
         quote: string,
       }),
     ),
+    workflows: list(object({ targets: list({ type: "integer" }), action: string })),
     scenarios: list(
       object({
         targets: list({ type: "integer" }),

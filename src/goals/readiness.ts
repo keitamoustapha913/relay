@@ -1,3 +1,4 @@
+import { mandatoryIssues } from "./governing.ts";
 import type { Review } from "./meaning.ts";
 import type { Specification } from "./specification.ts";
 import type { auditPassages } from "./passages.ts";
@@ -22,6 +23,7 @@ export function assess(
 ) {
   const review = spec.review!;
   const repair = new Set([...(review.recheck ?? []), ...(passages?.blocking.values() ?? [])]);
+  for (const issue of mandatoryIssues(spec)) repair.add(issue);
   const warnings: string[] = [];
   if (review.local) warnings.push("Only the requested edit boundary was checked.");
   if (review.limitations.length && !review.local) warnings.push("Some limits are listed below.");

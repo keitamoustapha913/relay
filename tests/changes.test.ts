@@ -8,9 +8,10 @@ import type { Link } from "../src/goals/relationships.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-changes-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification, observe } = await import("./reviewed.ts");
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
-const { observe, checks, checkCompletion } = await import("../src/goals/observations.ts");
+const { checks, checkCompletion } = await import("../src/goals/observations.ts");
 const { reuseMeasurements, linkFiles, affectedSteps } = await import("../src/goals/changes.ts");
 const { reviseApproved } = await import("../src/goals/revision.ts");
 const { approve, approvedDocument, stepDocument } = await import("../src/goals/autonomous.ts");
@@ -238,7 +239,6 @@ test("missing evidence triggers one recovery and cannot be accepted after a rest
   checkCompletion(restored);
   assert.equal(restored.status, "blocked");
   // Step summaries alone no longer prove the three nonnumeric requirements.
-  const { recordVerification } = await import("../src/goals/verification.ts");
   const observed = new Map([
     ["R002", "Theme changed to dark"],
     ["R003", "Display showed 180 ms"],
@@ -325,4 +325,31 @@ test("two live corrections keep the same approval, with the newest version activ
   assert.match(approvedDocument(g), /200 ms/);
   g.autonomous!.plan!.steps[0] = "Replace the entire plan";
   assert.throws(() => approvedDocument(g), /saved plan/);
+});
+test("an unresolved governing link during a correction holds affected work under the original approval", async () => {
+  const g = live(),
+    original = approvedDocument(g);
+  g.autonomous!.evidence![1] = "";
+  let attempts = 0;
+  await reviseApproved(g, [correction.text], { ...decision(), independent: [2, 3, 4] }, async () => {
+    attempts++;
+    const draft = response();
+    return {
+      ...draft,
+      requirements: [
+        {
+          ...correction,
+          links: [
+            { relation: "constrained_by", target: 3, applies: "unknown", scope: "Does the display limit apply?" },
+          ],
+        },
+        ...rows.slice(1),
+      ],
+    };
+  });
+  assert.equal(attempts, 2);
+  assert.equal(approvedDocument(g), original);
+  assert.equal(g.autonomous!.execution!.change, undefined);
+  assert.deepEqual(g.autonomous!.execution!.hold!.allowed, [2]);
+  assert.equal(g.status, "continue");
 });

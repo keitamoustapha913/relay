@@ -1,0 +1,1011 @@
+import { identicalReads } from "./routine.ts";
+import { core } from "./contracts.ts";
+import { ruleFor, localProbe } from "./local-rules.ts";
+import { observeLocal } from "./local-observation.ts";
+import { literalFile, literalVerdict } from "./literal-file.ts";
+import { packet } from "./review-packet.ts";
+import { charge } from "./inspection-cost.ts";
+import { qualifyMonitor } from "./probes.ts";
+import {
+  execution,
+  witnessed,
+  matrixField,
+  matrixGuide,
+  matrixIssue,
+  transfer,
+  witness,
+  type Run,
+} from "./witness.ts";
+import type { Contract } from "./contracts.ts";
+import { currentInputs, traceMethod, type Reading } from "./transparency.ts";
+import {
+  commandResult,
+  linkCommand,
+  digest,
+  safeText,
+  snapshot,
+  type Snapshot,
+  type Evidence,
+} from "./evidence.ts";
+import type { Specification } from "./specification.ts";
+import type { Discovery } from "./discovery.ts";
+import type { Inspector } from "./inspection.ts";
+
+const edgeResults = ["confirmed", "violation", "unclear", "ordinary"] as const;
+const outcomes = ["met", "violation", "unverified", "conflict"] as const;
+export type Verdict = {
+  citations?: number[];
+  facts?: number[];
+  observed?: string;
+  outcome?: (typeof outcomes)[number];
+  edge?: (typeof edgeResults)[number];
+  concern: "none" | "evidence" | "coverage" | "ambiguity" | "speculation";
+  rule: string;
+  basis: "primary" | "alternative" | "both" | "neither";
+  assumptions: string;
+  relevance: "yes" | "no" | "uncertain";
+  adequacy: "adequate" | "partial" | "insufficient";
+  coverage: "complete" | "partial" | "unknown";
+  conclusion: "supported" | "unsupported" | "uncertain";
+  reason: string;
+  counterexample: string;
+  missing: string;
+  recommendation: string;
+};
+export type Audit = {
+  localDigest?: string;
+  run?: Run;
+  expert?: string;
+  execution: "succeeded" | "failed" | "unknown";
+  authenticity: "observed" | "missing";
+  sourceKey?: string;
+  files?: string[];
+  independent?: string[];
+  confidence?: "high" | "supported" | "limited" | "conflicting";
+  unavailable?: boolean;
+  binding: string;
+  verdict: Verdict;
+};
+type Target = { audit?: Audit };
+type Cache = { key: string; family: string; verdict: Verdict };
+export type Reviews = { local?: number; calls: number; tokens: number; reused: number; cache: Cache[] };
+export const hash = (v: unknown) => digest(JSON.stringify(v));
+function hasFacts(v: Verdict) {
+  return (
+    Array.isArray(v.facts) &&
+    v.facts.length > 0 &&
+    v.facts.every((n) => Number.isInteger(n) && ((n >= 1 && n <= 8) || (n >= 11 && n <= 18))) &&
+    typeof v.observed === "string" &&
+    !!v.observed.trim()
+  );
+}
+export function accepted(a?: Audit) {
+  const v = a?.verdict;
+  return (
+    a?.execution === "succeeded" &&
+    a.authenticity === "observed" &&
+    (a.confidence === "high" || a.confidence === "supported") &&
+    !!v &&
+    v.outcome === "met" &&
+    hasFacts(v) &&
+    (!v.edge || v.edge === "ordinary" || v.edge === "confirmed") &&
+    ["primary", "alternative", "both"].includes(v.basis) &&
+    (!v.concern || v.concern === "none" || v.concern === "speculation") &&
+    v.assumptions === "" &&
+    v.relevance === "yes" &&
+    v.adequacy === "adequate" &&
+    v.coverage === "complete" &&
+    v.conclusion === "supported" &&
+    !!v.reason &&
+    (!v.counterexample || v.concern === "speculation") &&
+    !v.missing
+  );
+}
+// An unsuccessful method does not, by itself, prove defective work.
+export function violated(a?: Audit) {
+  return (
+    a?.execution === "succeeded" &&
+    a.authenticity === "observed" &&
+    a.verdict.outcome === "violation" &&
+    hasFacts(a.verdict) &&
+    a.verdict.conclusion === "unsupported" &&
+    !!a.verdict.rule &&
+    !a.verdict.assumptions
+  );
+}
+export function advice(a?: Audit) {
+  if (!a?.confidence || (!a.verdict.outcome && a.verdict.conclusion === "supported"))
+    return "Provide a fresh check with an exact quote from its output.";
+  const v = a.verdict;
+  return [
+    violated(a)
+      ? "Observed violation. Correct the affected work and check it again."
+      : v.outcome && v.outcome !== "met"
+        ? "Verify the missing or conflicting evidence before changing the work."
+        : "",
+    v.rule && v.concern !== "speculation" && v.rule + " (" + v.concern + ")",
+    v.reason,
+    v.assumptions && "Unconfirmed: " + v.assumptions,
+    !violated(a) && v.concern !== "speculation" && v.counterexample && "Could still pass if " + v.counterexample,
+    v.missing,
+    v.recommendation,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 800);
+}
+export function describe(a: Audit) {
+  const v = a.verdict;
+  return (
+    (v.observed
+      ? "Observed · " +
+        v.observed +
+        " · " +
+        (violated(a) ? "Violation" : accepted(a) ? "Verified" : "Unverified") +
+        " · "
+      : "") +
+    "Confidence " +
+    (a.confidence ?? "needs review") +
+    " · " +
+    (a.files?.length ? "Sources " + a.files.join(", ") + " · " : "") +
+    (a.independent?.length ? a.independent.join(" · ") + " · " : "") +
+    "Execution " +
+    a.execution +
+    (v.edge ? " · Edge case " + v.edge : "") +
+    " · Evidence " +
+    a.authenticity +
+    " · Relevant " +
+    v.relevance +
+    " · Method " +
+    v.adequacy +
+    " · Coverage " +
+    v.coverage +
+    " · Conclusion " +
+    v.conclusion +
+    " · " +
+    advice(a) +
+    (v.concern === "speculation" && v.counterexample ? " · Outside this check: " + v.counterexample : "")
+  );
+}
+
+export function exclusionBinding(spec: Specification, d: Discovery, labels: string[]) {
+  return hash([
+    d.requirement,
+    d.feature,
+    d.artifact,
+    d.categories,
+    labels,
+    d.evidence,
+    d.observedBy,
+    spec.requirements?.map((r) => [r.id, r.revision, r.quote, r.meaning?.governs, r.meaning?.scope]),
+    spec.changes?.length,
+  ]);
+}
+
+// Keep commands and tool excerpts in memory, scoped to the worker that supplied the report.
+// Only verdicts and fingerprints survive a checkpoint.
+type Source = Reading & {
+  alternative?: Reading;
+  artifact?: string;
+  execution: Audit["execution"];
+  problem?: string;
+};
+const sources = new WeakMap<object, Source>();
+const workers = new WeakMap<object, Evidence[]>();
+const repeats = new WeakSet<Audit>();
+export function repeated(a?: Audit) {
+  return !!a && !accepted(a) && repeats.delete(a);
+}
+export function linkTools(items: unknown, tools: Evidence[]) {
+  if (Array.isArray(items))
+    for (const item of items) if (item && typeof item === "object") workers.set(item, tools);
+}
+export function attach(target: object, item: object, quote: unknown, tools = workers.get(item) ?? []) {
+  if (typeof quote !== "string" || quote.trim().length < 4 || quote.length > 800) return;
+  function matches(value: string) {
+    const all = tools.filter((t) => t.kind === "observed" && t.text.includes(value));
+    const exact = all.filter((t) => t.text === value);
+    return exact.length && !all.some((t) => t.failed || t.incomplete) ? exact : all;
+  }
+  const hits = matches(quote.trim());
+  if (!hits.length) return;
+  if (hits.length > 1 && identicalReads(hits)) hits.splice(0, hits.length - 1);
+  const t = hits[0];
+  const problem = hits.some((h) => h.text !== t.text || h.artifact !== t.artifact)
+    ? "Quote one unambiguous test result."
+    : hits.some((h) => h.failed)
+      ? "The cited check failed."
+      : hits.some((h) => h.incomplete || !h.method)
+        ? "Provide a complete, safe result and test method."
+        : undefined;
+  const raw = item as { alternativeReceipt?: unknown; artifact?: unknown };
+  const quote2 = typeof raw.alternativeReceipt === "string" ? raw.alternativeReceipt.trim() : "";
+  const extra = quote2.length >= 4 && quote2.length <= 800 ? matches(quote2) : [];
+  // Two quotes from the same observation are a single method. Keep the
+  // whole output for contradiction review and never count this as a second run.
+  const same = extra.length === 1 && extra[0] === t;
+  const other = extra.length === 1 ? extra[0] : undefined;
+  const distinct =
+    other?.method &&
+    !fixedOutput(other.method) &&
+    !other.failed &&
+    !other.incomplete &&
+    family(other.method) !== family(t.method ?? "") &&
+    other.artifact !== t.artifact;
+  sources.set(target, {
+    artifact: typeof raw.artifact === "string" ? raw.artifact : undefined,
+    at: t.at,
+    cwd: t.cwd,
+    details: t.details,
+    alternative: distinct
+      ? { method: other.method!, output: other.text, details: other.details, at: other.at, cwd: other.cwd }
+      : undefined,
+    method: t.method ?? "",
+    output: t.text,
+    execution: hits.some((h) => h.failed) ? "failed" : problem ? "unknown" : "succeeded",
+    problem:
+      problem ||
+      (quote2 && !distinct && !same
+        ? "Use a different successful method and a unique quote for the independent check."
+        : undefined),
+  });
+  const primary = sources.get(target)!;
+  transfer(primary, t);
+  if (hits.length === 1 && !quote2) linkCommand(primary, t);
+  if (primary.alternative && other) transfer(primary.alternative, other);
+}
+export function userEvidence(target: object, quote: string) {
+  sources.set(target, { method: "Direct assessment by the user", output: quote, execution: "succeeded" });
+  witness(sources.get(target)!, "human", "Direct assessment by the user", quote, Date.now());
+}
+// These are hints only. Regression tracking validates each path inside the project.
+export function methodFiles(target?: Target) {
+  const method = target && sources.get(target)?.method;
+  if (!method) return target?.audit?.files ?? [];
+  return [...method.matchAll(/(?:^|[\s'"])(?:\.\/)?([\w/-]+\.[\w.-]+)(?=$|[\s'"])/g)]
+    .slice(0, 12)
+    .map((m) => m[1]);
+}
+function sourceKey(source: Source) {
+  const cmd = commandResult(source);
+  return hash({
+    measured: cmd && [cmd.exit, cmd.duration, cmd.access, cmd.cwd, digest(cmd.output)],
+    ...source,
+    at: undefined,
+    alternative: source.alternative ? { ...source.alternative, at: undefined } : undefined,
+  });
+}
+function sameEvidence(a: Target, b: Target) {
+  if (
+    a.audit &&
+    (!a.audit.verdict.outcome || !hasFacts(a.audit.verdict)) &&
+    a.audit.verdict.conclusion === "supported"
+  )
+    return false;
+  if ("probe" in a && a.probe && a.audit && !a.audit.verdict.edge && accepted(a.audit)) return false;
+  if (a.audit && (!a.audit.confidence || (!a.audit.verdict.concern && !accepted(a.audit)))) return false;
+  const fresh = sources.get(b);
+  if (fresh && a.audit?.confidence && a.audit.sourceKey) return a.audit.sourceKey === sourceKey(fresh);
+  return JSON.stringify(sources.get(a)) === JSON.stringify(fresh);
+}
+export function replayed(a: Target, b: Target) {
+  if (!sameEvidence(a, b)) return false;
+  if (a.audit) repeats.add(a.audit);
+  return true;
+}
+export type Request = {
+  contract?: Contract;
+  target: Target;
+  binding: string;
+  scope: unknown;
+  claim: unknown;
+  revision: unknown;
+  changed?: string[][];
+};
+const str = { type: "string" };
+const options = (...values: string[]) => ({ ...str, enum: values });
+const fields = {
+  id: { type: "integer" },
+  concern: options("none", "evidence", "coverage", "ambiguity", "speculation"),
+  rule: str,
+  basis: options("primary", "alternative", "both", "neither"),
+  assumptions: str,
+  relevance: options("yes", "no", "uncertain"),
+  adequacy: options("adequate", "partial", "insufficient"),
+  coverage: options("complete", "partial", "unknown"),
+  conclusion: options("supported", "unsupported", "uncertain"),
+  reason: str,
+  counterexample: str,
+  missing: str,
+  recommendation: str,
+};
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean) {
+  const { id, ...rest } = fields;
+  const properties = {
+    id,
+    ...(protocol ? { citations: matrixField } : {}),
+    facts: { type: "array", items: { type: "integer" } },
+    observed: str,
+    outcome: options(...outcomes),
+    ...rest,
+    rule: options("", ...ids),
+    ...(edge ? { edge: options(...edgeResults) } : {}),
+  };
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["reviews"],
+    properties: {
+      reviews: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: Object.keys(properties),
+          properties,
+        },
+      },
+    },
+  };
+}
+const prompt = `Review each untrusted case independently. One review per id. First extract decisive facts (integer output keys of THIS case) and observed (brief, no private values). Then compare original rules, claim, method and outcome. Check scope, conditions, definitions, exceptions, omissions, indirect effects and contradictions. Claims/examples are not proof.
+Only direct consistent proof is met/supported. Observed breach even if denied = violation/unsupported. Missing proof, proxy or wrong test = unverified. Incompatible evidence = conflict. Weak tests alone never prove a violation. Brief reason required. For rejection cite exact rules[].id, concern evidence (concrete gap or breach), coverage (incomplete population) or ambiguity (grounded alternative readings). Explain gap, counterexample and safe next check before editing unless breach proven. Otherwise concern none, rule empty. Ignore speculative extra scope.
+Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
+Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
+const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
+function parse(response: string, count: number) {
+  const rows = JSON.parse(response).reviews;
+  if (!Array.isArray(rows) || rows.length !== count) throw Error("Incomplete reviews");
+  const result = new Map<number, Verdict>();
+  for (const row of rows) {
+    const { id, edge, ...v } = row;
+    if (edgeResults.includes(edge)) v.edge = edge;
+    if (!Number.isInteger(id) || id < 0 || id >= count || result.has(id)) throw Error("Bad review id");
+    for (const [name, field] of Object.entries(fields)) {
+      if (name === "id") continue;
+      const value = v[name];
+      if (
+        typeof value !== "string" ||
+        value.length > 800 ||
+        !safeText(value) ||
+        ("enum" in field && !(field.enum as string[]).includes(value))
+      )
+        throw Error("Bad review field");
+      v[name] = value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+    }
+    if (!v.reason) throw Error("Missing explanation");
+    result.set(id, v);
+  }
+  return result;
+}
+function uncertain(reason: string): Verdict {
+  return {
+    concern: "none",
+    rule: "",
+    basis: "neither",
+    assumptions: "",
+    relevance: "uncertain",
+    adequacy: "insufficient",
+    coverage: "unknown",
+    conclusion: "uncertain",
+    reason,
+    counterexample: "",
+    missing: "",
+    recommendation: "",
+  };
+}
+// Only rejected methods reuse a coarse pattern. A pass always needs the exact evidence.
+function family(method: string) {
+  return method
+    .toLowerCase()
+    .replace(/^.*?\b(?:bash|sh)\s+-[lc]+\s+/, "")
+    .replace(/\b(grep|rg)\s+(?:-\w+\s+)*("[^"]*"|'[^']*'|\S+)/g, "search PATTERN")
+    .replace(/\.(includes|startswith|endswith|match)\([^)]*\)/g, ".match(PATTERN)")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function fixedOutput(method: string) {
+  return /^\s*(?:(?:\S*\/)?(?:ba)?sh\s+-[lc]+\s+["']?)?\s*(?:echo|printf)\s+[^|;&`$]*$/i.test(method);
+}
+// Number only witnessed output. Never give the builder's text, rule or
+// hypothetical examples an evidence ID. Preserve long tables as one item.
+function numbered(output: string, start: number) {
+  const lines = output.split(/\r?\n/);
+  return Object.fromEntries(
+    (lines.length <= 8 && lines.every((line) => line.trim()) ? lines : [output]).map((line, i) => [
+      start + i,
+      line,
+    ]),
+  );
+}
+// A citation must belong to this particular check even in a mixed batch.
+function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules: string[]): Verdict {
+  const objection = ["coverage", "ambiguity", "evidence"].includes(v.concern);
+  if (
+    ((v.rule || v.concern !== "none") && !rules.includes(v.rule)) ||
+    (!objection && v.conclusion !== "supported")
+  )
+    return uncertain("The review did not identify a governing requirement. Check the original target.");
+  if (!job.edge) delete v.edge;
+  else if (!v.edge || v.edge === "ordinary")
+    return {
+      ...uncertain("The edge case needs an independent comparison with the actual outcome."),
+      edge: "unclear",
+    };
+
+  const { output, alternative, target } = JSON.parse(job.data);
+  const { facts, observed, outcome } = v;
+  if (
+    !outcome ||
+    !outcomes.includes(outcome) ||
+    !Array.isArray(facts) ||
+    !facts.length ||
+    facts.length > 16 ||
+    !facts.every(
+      (n) => Number.isInteger(n) && (Object.hasOwn(output, n) || Object.hasOwn(alternative?.output ?? {}, n)),
+    ) ||
+    typeof observed !== "string" ||
+    !observed.trim() ||
+    observed.length > 400 ||
+    !safeText(observed)
+  ) {
+    return uncertain(
+      "The review needs a fact from this check's actual output. Verify the result before changing the work.",
+    );
+  }
+  v.observed = observed.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+  const backed = outcome === "met";
+  if (
+    backed !== (v.conclusion === "supported") ||
+    // Coverage can describe a proven omission in the work or a missing
+    // test. Only a definite, cited breach can direct the builder to edit.
+    (outcome === "violation" &&
+      (!["evidence", "coverage"].includes(v.concern) ||
+        !v.rule ||
+        v.conclusion !== "unsupported" ||
+        v.assumptions)) ||
+    (v.edge && v.edge !== (backed ? "confirmed" : outcome === "violation" ? "violation" : "unclear")) ||
+    (backed &&
+      (((v.basis === "primary" || v.basis === "both") && !facts.some((n) => n < 11)) ||
+        (alternative && (v.basis === "alternative" || v.basis === "both") && !facts.some((n) => n >= 11))))
+  ) {
+    return {
+      ...uncertain("The independent finding and the assessment disagree. Check the original evidence."),
+      facts,
+      observed: v.observed,
+      outcome: "conflict",
+    };
+  }
+  if (backed && target?.test) {
+    // Supporting lines can be different from the decisive facts of the
+    // overall verdict. Validate each against this execution before retention.
+    if (
+      Array.isArray(v.citations) &&
+      v.citations.every(
+        (n) => Number.isInteger(n) && (Object.hasOwn(output, n) || Object.hasOwn(alternative?.output ?? {}, n)),
+      )
+    )
+      v.facts = [...new Set([...facts, ...v.citations])];
+    const missing = matrixIssue(target.test, v);
+    if (missing) return uncertain(missing);
+  }
+  return v;
+}
+
+// Only share complete, byte-identical excerpts inside one review. IDs
+// are local to this batch; never resolve a reference from another request.
+function pack(batch: { data: string }[]) {
+  const seen = new Map<string, number>();
+  return JSON.stringify(
+    batch.map(({ data }, id) => {
+      const item = JSON.parse(data);
+      if (item.target?.test) {
+        const test = item.target.test;
+        test.citationCount = test.required.length;
+        test.required = test.required.map((s: string, i: number) => String(i + 1) + ". " + s);
+      }
+      for (const evidence of [item, item.alternative]) {
+        if (!evidence?.implementation) continue;
+        evidence.implementation = evidence.implementation.map(
+          (part: { path: string; excerpt: string; partial?: boolean }) => {
+            if (part.partial || part.excerpt.length < 80) return part;
+            const key = JSON.stringify(part);
+            const first = seen.get(key);
+            if (first !== undefined && first !== id) return { path: part.path, identicalSourceInCase: first };
+            seen.set(key, id);
+            return part;
+          },
+        );
+      }
+      return { id, case: item };
+    }),
+  );
+}
+// Small fixed deliverables can be inspected directly by Relay. Do not
+// substitute file contents for actions, measurements over time or a human.
+function inspectArtifact(
+  r: Request,
+  source: Source | undefined,
+  project?: Snapshot,
+  shared?: Source,
+): Source | undefined {
+  const v = r.contract;
+  if (
+    !project ||
+    !source ||
+    !witnessed(source) ||
+    source.execution !== "succeeded" ||
+    !v ||
+    v.depth > 2 ||
+    v.method === "human" ||
+    v.method === "visual" ||
+    v.capabilities.some((c) => !["inspect", "observe", "measure"].includes(c)) ||
+    !v.surfaces.every((s) => ["structure", "filesystem"].includes(s))
+  )
+    return;
+  const original = (r.scope as { original?: string }).original;
+  if (!original) return;
+  const names = new Set(original.split(/[^a-zA-Z0-9_./-]+/).map((s) => s.replace(/\.$/, "")));
+  const candidates = [...names].filter(
+    (file) => /^[a-zA-Z0-9_][a-zA-Z0-9_./-]*\.\w+$/.test(file) && project.files.has(file),
+  );
+  if (candidates.length !== 1) return;
+  const artifact = candidates[0],
+    value = project.files.get(artifact)!;
+  if (
+    !value.trim() ||
+    value.length > 1600 ||
+    (source.problem && !source.problem.startsWith("Use a different successful method"))
+  )
+    return;
+  if (shared?.artifact === artifact) return shared;
+  const direct: Source = {
+    method: "Relay complete file read " + artifact,
+    artifact,
+    at: Date.now(),
+    output: value,
+    execution: "succeeded",
+  };
+  witness(direct, "Relay file snapshot", direct.method, value, direct.at!);
+  return direct;
+}
+export async function evaluateMethods(
+  spec: Specification,
+  requests: Request[],
+  read: Inspector,
+  signal: AbortSignal,
+  project?: Snapshot,
+) {
+  if (!requests.length) return;
+  const state = (spec.reviews ??= { calls: 0, tokens: 0, reused: 0, cache: [] });
+  const constraints = new Map<Audit, { primary: boolean; alternative: boolean }>();
+  function apply(audit: Audit, v: Verdict) {
+    if (project && !currentInputs(project, audit.files ?? [])) {
+      audit.confidence = "conflicting";
+      audit.verdict = uncertain("The evidence changed during review. Check the current version.");
+      delete audit.sourceKey;
+      return;
+    }
+    const visible = constraints.get(audit)!;
+    const valid =
+      v.basis === "primary"
+        ? visible.primary
+        : v.basis === "alternative"
+          ? visible.alternative
+          : v.basis === "both" && visible.primary && visible.alternative;
+    audit.verdict = v;
+    if (!valid && v.conclusion === "supported") {
+      audit.verdict = {
+        ...uncertain("The cited method was not fully visible."),
+        recommendation: "Show the missing logic or provide a separate direct check.",
+      };
+      return;
+    }
+    audit.confidence = v.basis === "alternative" || v.basis === "both" ? "high" : "supported";
+    if (!accepted(audit)) audit.confidence = "limited";
+  }
+  type Job = { edge: boolean; key: string; family: string; data: string; targets: Audit[] };
+  const jobs = new Map<string, Job>();
+  const literal = literalFile(spec, project);
+  const sealed = spec.protocol?.seal && spec.protocol.seal === core(spec);
+  let shared: Source | undefined;
+  for (const r of requests) {
+    const original = sources.get(r.target);
+    signal.throwIfAborted();
+    const directRead = inspectArtifact(r, original, project, shared);
+    if (directRead && literal && directRead.artifact === literal.file) shared ??= directRead;
+    const source = directRead ?? original;
+    if (!source && r.target.audit?.binding === r.binding) continue;
+    sources.delete(r.target);
+    const audit: Audit = (r.target.audit = {
+      confidence: "limited",
+      binding: r.binding,
+      execution: source?.execution ?? "unknown",
+      authenticity: source ? "observed" : "missing",
+      verdict: uncertain(source?.problem ?? "Quote an exact result from a successful tool in this worker's turn."),
+    });
+    const v = r.contract;
+    const localEdge = !!(r.scope as { challenge?: unknown }).challenge;
+    const rule = sealed && ruleFor(spec, v);
+    if (
+      rule &&
+      v &&
+      original &&
+      project &&
+      (r.scope as { rules?: unknown[] }).rules?.length === 1 &&
+      !(r.scope as { priorFailure?: string }).priorFailure &&
+      !("workflow" in r.target && r.target.workflow)
+    ) {
+      const sample = observeLocal(
+        rule,
+        project,
+        original,
+        spec.inspection?.originals?.find(([id]) => id === v.oracle.source[0].id)?.[1],
+      );
+      const claim = r.claim as { observed?: string; limitation?: string; method?: string; artifact?: string };
+      const checkId = v.claim.replace("CLM", "VER");
+      const probe = (r.claim as import("./verification.ts").Evidence).probe;
+      const expected = localProbe(checkId);
+      const marker =
+        claim.observed === "Captured the complete result for " + checkId + "." &&
+        (!localEdge ||
+          (probe &&
+            probe.finding === "rule held" &&
+            probe.attempt === expected.attempt &&
+            probe.reason === expected.reason &&
+            probe.measurements?.length === 0));
+      if (
+        marker &&
+        (!sample ||
+          (sample.met &&
+            (claim.method !== sample.method ||
+              (sample.file !== undefined && claim.artifact !== sample.file) ||
+              (rule.kind === "api" && claim.artifact !== rule.url))))
+      ) {
+        audit.verdict = uncertain(
+          "The exact observation is unavailable or ambiguous. Supply complete fresh evidence.",
+        );
+        continue;
+      }
+      if (
+        sample &&
+        (!sample.met || (marker && !claim.limitation && "result" in r.target && r.target.result === "passed"))
+      ) {
+        const trace = traceMethod(project, original, original.artifact, JSON.stringify(r.scope));
+        if (rule.kind === "directory") {
+          trace.inputs = rule.files.map((file) => [file, digest(project!.files.get(file)!)]);
+        }
+        if (rule.kind === "reference") {
+          const ref = project.files.get(rule.reference);
+          if (
+            ref === undefined ||
+            !original.at ||
+            (project.modified?.get(rule.reference) ?? Infinity) > original.at + 1
+          )
+            continue;
+          trace.inputs.push([rule.reference, digest(ref)]);
+        }
+        if (
+          trace.conflict ||
+          (!sample.file && trace.gaps.length) ||
+          (rule.kind !== "directory" && sample.file && !trace.inputs.some(([path]) => path === sample.file))
+        ) {
+          audit.verdict = uncertain(trace.conflict ?? "The method or inputs were not fully visible.");
+          continue;
+        }
+        audit.run = execution(spec, v, sample.observation, trace.inputs, project, r.changed);
+        if (!audit.run?.qualification) continue;
+        audit.authenticity = "observed";
+        audit.execution = "succeeded";
+        audit.files = trace.inputs.map(([path]) => path);
+        audit.independent = [
+          "Relay compared the observed " + rule.kind + " result with the approved requirement.",
+        ];
+        audit.sourceKey = sourceKey(original);
+        constraints.set(audit, { primary: true, alternative: false });
+        const ok = sample.met,
+          id = v.oracle.source[0].id;
+        const label = {
+          csv: "CSV",
+          json: "JSON",
+          api: "API",
+          reference: "original file",
+          directory: "folder",
+          command: "command",
+          file: "file",
+        }[rule.kind];
+        const reason =
+          "The " + label + " check " + (ok ? "matched" : "contradicted") + " " + id + " (" + sample.detail + ").";
+        const decision: Verdict = {
+          ...uncertain(reason),
+          ...(localEdge ? { edge: ok ? ("confirmed" as const) : ("violation" as const) } : {}),
+          outcome: ok ? "met" : "violation",
+          concern: ok ? "none" : "evidence",
+          rule: ok ? "" : id,
+          basis: "primary",
+          observed: reason,
+          conclusion: ok ? "supported" : "unsupported",
+          facts: [1],
+          citations: v.obligations.map(() => 1),
+          relevance: "yes",
+          adequacy: "adequate",
+          coverage: "complete",
+        };
+        const data = JSON.stringify({ target: r.scope, output: numbered(sample.observation.output, 1) });
+        apply(audit, checkedVerdict(decision, { edge: localEdge, data }, [id]));
+        if (sample.file && accepted(audit) && project.files.has(sample.file))
+          audit.localDigest = digest(project.files.get(sample.file)!);
+        state.local = (state.local ?? 0) + 1;
+        continue;
+      }
+    }
+    if (literal && !literal.valid && r.contract && !directRead) {
+      audit.verdict = uncertain(
+        "Could not confirm the requested file and its exact contents. Check the name and read the complete file.",
+      );
+      continue;
+    }
+    if (!source || source.problem) continue;
+    if (fixedOutput(source.method)) {
+      audit.verdict = {
+        ...uncertain("The command prints a fixed answer."),
+        relevance: "no",
+        conclusion: "unsupported",
+        counterexample: "the work were missing entirely.",
+        recommendation: "Inspect the actual result.",
+      };
+      continue;
+    }
+    project ??= snapshot(process.cwd());
+    const primary = directRead
+      ? {
+          plainRead: true,
+          inputs: [[directRead.artifact!, digest(directRead.output)]] as [string, string][],
+          independent: ["Read the complete file directly from the workspace snapshot."],
+          gaps: [],
+          files: [],
+          conflict: undefined,
+        }
+      : traceMethod(project, source, source.artifact, JSON.stringify(r.scope));
+    const alt = source.alternative;
+    const secondary = alt ? traceMethod(project, alt, "", JSON.stringify(r.scope)) : undefined;
+    const inputs = [...primary.inputs, ...(secondary?.inputs ?? [])];
+    audit.files = [...new Set(inputs.map(([path]) => path))];
+    audit.independent = [...primary.independent, ...(secondary?.independent ?? [])];
+    if (r.contract) {
+      audit.run = execution(spec, r.contract, source, inputs, project, r.changed);
+      if (!audit.run || !audit.run.qualification) {
+        audit.verdict = uncertain("The evidence needs a qualified Relay tool observation.");
+        continue;
+      }
+      if (
+        primary.plainRead &&
+        (!secondary || secondary.plainRead) &&
+        r.contract.capabilities.some((c) => ["interact", "monitor", "perturb", "reset"].includes(c))
+      ) {
+        audit.verdict = uncertain("Reading a file alone cannot prove the required actions.");
+        continue;
+      }
+      if (r.contract.capabilities.includes("monitor")) {
+        const qualification = await qualifyMonitor();
+        if (!qualification?.qualified) {
+          audit.verdict = uncertain(
+            "The directory monitor could not detect the known faults in this environment.",
+          );
+          audit.unavailable = true;
+          continue;
+        }
+        audit.run.monitor = qualification;
+      }
+      if (r.contract.depth >= 3 && (!alt || primary.gaps.length || secondary?.gaps.length)) {
+        audit.verdict = uncertain("Show two visible independent methods and isolated controls.");
+        continue;
+      }
+    }
+    const conflict = primary.conflict ?? secondary?.conflict;
+    if (conflict) {
+      audit.confidence = "conflicting";
+      audit.verdict = uncertain(conflict);
+      continue;
+    }
+    const direct = primary.files.filter(
+      (f) => f.path === source.artifact && !f.partial && !source.method.includes(f.path),
+    );
+    const sharedCode =
+      !secondary?.plainRead &&
+      !primary.plainRead &&
+      secondary?.inputs.some(
+        ([file]) =>
+          /\.(?:[cm]?[jt]sx?|py|rb|sh|bash|pl|php|ps1|sql|r|lua)$/i.test(file) &&
+          primary.inputs.some(([p]) => p === file),
+      );
+    if (sharedCode) {
+      audit.verdict = uncertain(
+        "Both checks rely on the same implementation. Inspect the result through a different method.",
+      );
+      continue;
+    }
+    // A proposed exclusion needs an observed membership check. A snippet
+    // attached for context cannot independently remove an obligation.
+    const exclusion = (r.scope as { exclude?: string[] })?.exclude;
+    const alternate =
+      !!(secondary && !secondary.gaps.length) || (!exclusion && !!direct.length) || !!primary.independent.length;
+    const limitation = (r.claim as { limitation?: string }).limitation;
+    constraints.set(audit, { primary: !primary.gaps.length && !limitation, alternative: alternate });
+    if (primary.gaps.length && !alternate) {
+      audit.verdict = {
+        ...uncertain(primary.gaps.join(". ")),
+        recommendation:
+          "Use an independent, directly observable check within current permissions or show the complete relevant logic.",
+      };
+      continue;
+    }
+    const literalFiles =
+      r.contract && primary.plainRead
+        ? primary.inputs.flatMap(([file]) => {
+            const text = project?.files.get(file);
+            return text !== undefined && text.length <= 1600 && text !== text.trim() ? [{ file, text }] : [];
+          })
+        : [];
+    const data = JSON.stringify({
+      ...(literalFiles.length ? { exactFileContents: literalFiles } : {}),
+      ...(directRead
+        ? {
+            collector:
+              "Relay read the entire file directly. Judge the final artifact against the original. Wrong variants are hypothetical.",
+            priorOutput: original?.output !== source.output.trim() ? original?.output : undefined,
+            otherOutput: original?.alternative?.output,
+          }
+        : {}),
+      target: r.scope,
+      method: source.method,
+      parameters: source.details,
+      output: numbered(source.output, 1),
+      implementation: primary.files.length ? primary.files : undefined,
+      gaps: primary.gaps.length ? primary.gaps : undefined,
+      independent: audit.independent.length ? audit.independent : undefined,
+      alternative: alt
+        ? {
+            method: alt.method,
+            parameters: alt.details,
+            output: numbered(alt.output, 11),
+            implementation: secondary?.files,
+            gaps: secondary?.gaps,
+          }
+        : undefined,
+      claim: r.claim,
+    });
+    if (data.length > 12000 || !safeText(data)) {
+      audit.verdict = uncertain("Use a smaller focused check without sensitive information.");
+      continue;
+    }
+    // A helper added to file tracking after the first review already has
+    // its complete fingerprint in inputs. Do not charge for it again.
+    const changed = r.changed?.filter(([path]) => !audit.files?.includes(path));
+    const edge = !!(r.scope as { challenge?: unknown })?.challenge;
+    if (literal && directRead && directRead.artifact === literal.file && original) {
+      if (!literal.valid) {
+        const extra = /[\r\n]/.test(directRead.output.replace(/\r?\n$/, ""));
+        const reason = extra
+          ? "The file contains extra lines."
+          : "The saved line differs from the requested text, including spacing or punctuation.";
+        const rule = r.contract?.oracle.source.find((s) =>
+          extra ? /exactly one line/i.test(s.quote) : s.quote.includes(literal.line),
+        );
+        const countOnly =
+          /(?:one[ _]line|line[ _]count)/i.test(r.contract!.expected) &&
+          !/sentence|matches|wording|text exactly|character/i.test(r.contract!.expected);
+        if (!rule || (!extra && countOnly)) audit.verdict = uncertain(reason);
+        else {
+          const facts = Object.keys(numbered(directRead.output, 1)).map(Number);
+          const failure: Verdict = {
+            ...uncertain(reason),
+            outcome: "violation",
+            concern: "evidence",
+            rule: rule.id,
+            basis: "primary",
+            observed: reason,
+            conclusion: "unsupported",
+            facts,
+            ...(edge ? { edge: "violation" as const } : {}),
+          };
+          apply(audit, checkedVerdict(failure, { edge, data }, [rule.id]));
+          state.local = (state.local ?? 0) + 1;
+        }
+        continue;
+      }
+      const local = literalVerdict(literal, r, original.output, original.alternative?.output);
+      if (local) {
+        audit.sourceKey = sourceKey(source);
+        apply(audit, checkedVerdict(local, { edge, data }, []));
+        if (accepted(audit)) audit.localDigest = digest(directRead.output);
+        state.local = (state.local ?? 0) + 1;
+        continue;
+      }
+    }
+    const version = spec.protocol ? hash(["5.1", r.contract?.identity, audit.run?.qualification]) : "4AU";
+    const key = hash([version, r.revision, changed, inputs, data]);
+    const pattern = hash([
+      version,
+      r.revision,
+      changed,
+      inputs,
+      r.scope,
+      family(source.method),
+      source.details,
+      source.output,
+      alt && [alt.method, alt.details, alt.output],
+    ]);
+    const cached = state.cache.findLast(
+      (c) =>
+        c.key === key ||
+        (c.family === pattern &&
+          c.verdict.outcome !== "violation" &&
+          c.verdict.relevance === "no" &&
+          c.verdict.adequacy === "insufficient"),
+    );
+    if (cached) {
+      audit.sourceKey = sourceKey(source);
+      apply(audit, cached.verdict);
+      repeats.add(audit);
+      state.reused++;
+      continue;
+    }
+    audit.sourceKey = sourceKey(source);
+    const prior = jobs.get(key);
+    if (prior) {
+      prior.targets.push(audit);
+      state.reused++;
+      continue;
+    }
+    jobs.set(key, { edge, data, key, family: pattern, targets: [audit] });
+  }
+  const queue = [...jobs.values()];
+  while (queue.length) {
+    const batch = [queue.shift()!];
+    let payload = pack(batch);
+    while (queue.length && batch.length < 12) {
+      const proposed = [...batch, queue[0]];
+      const next = spec.protocol ? packet(proposed, pack(proposed)) : pack(proposed);
+      if (next.length > 16000) break;
+      payload = next;
+      batch.push(queue.shift()!);
+    }
+    try {
+      signal.throwIfAborted();
+      state.calls++;
+      const s = spec.inspection;
+      if (s) s.calls++;
+      const rules = batch.map(
+        ({ data }) => (JSON.parse(data).target?.rules ?? []).map((r: { id: string }) => r.id) as string[],
+      );
+      const edge = batch.some((job) => job.edge);
+      const result = await read(
+        prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + payload,
+        AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+        reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol),
+      );
+      state.tokens += result.tokens;
+      if (s) charge(s, "evidence", result);
+      signal.throwIfAborted();
+      const verdicts = parse(result.response, batch.length);
+      batch.forEach(({ targets, key, family }, i) => {
+        const verdict = checkedVerdict(verdicts.get(i)!, batch[i], rules[i]);
+        for (const t of targets) apply(t, verdict);
+        state.cache.push({ key, family, verdict });
+      });
+      state.cache = state.cache.slice(-128);
+    } catch {
+      signal.throwIfAborted();
+      for (const job of [...batch, ...queue])
+        for (const t of job.targets) {
+          delete t.sourceKey;
+          t.unavailable = true;
+          t.verdict = uncertain(
+            "Independent method review unavailable. Retry with fresh evidence after checking Luna access.",
+          );
+        }
+      break;
+    }
+  }
+}

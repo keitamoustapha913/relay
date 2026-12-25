@@ -43,9 +43,17 @@ function checkQuantity(t: Term, quote: string, source: string) {
   });
 }
 
+export class GroupConflict extends Error {
+  reason: string;
+  constructor(id: string, reason: string) {
+    super(id + " · " + reason + " Review the original wording and use /goal resume.");
+    this.reason = reason;
+  }
+}
+
 export function checkedGroups(groups: Group[], quote: string, id: string) {
   function fail(reason: string): never {
-    throw new ReviewValidationError(id + " · " + reason);
+    throw new GroupConflict(id, reason);
   }
   if (!Array.isArray(groups)) fail("Missing structured rules.");
   for (const g of groups) {

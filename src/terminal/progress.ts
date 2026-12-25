@@ -258,6 +258,11 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     put(accent(stageLabel));
     if(checks?.items.length&&height>=18&&!messages.fullChat)put(accent(width>=68?verificationCounts(checks):
       "Built "+checks.built+"/"+checks.required.length+" · Checks "+checks.passed+"/"+checks.items.length+" · Failed "+checks.failed));
+    if(checks&&height>=21&&!messages.fullChat){
+      const stale=checks.gaps.filter(i=>i.status==="outdated").length;
+      const joint=checks.items.filter(i=>i.check.workflow);
+      if(stale||joint.length)put(accent([stale?stale+" checks need updating":"",joint.length?"Combined checks "+joint.filter(i=>i.status==="passed").length+"/"+joint.length:""].filter(Boolean).join(" · ")));
+    }
     const detail = messages.detailTop !== undefined;
     const compact = height < 20;
     const quiet = Math.floor((Date.now() - changed) / 1000);
@@ -269,8 +274,10 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       messages.readingPlan ? (detail ? "Esc Back" : "Enter Details") : "↑↓ Scroll",
       !messages.readingPlan && width >= 51 ? "Enter Send" : ""].filter(Boolean).join(width < 45 ? " " : "   ");
     const tokens = (messages.tokens?.toLocaleString("en-US") ?? "?") + " tokens";
-    const counts = messages.roles && (pair || goal.adaptive)
+    const pairedCounts = messages.roles && (pair || goal.adaptive)
       ? `Planner ${messages.roles.Planner.toLocaleString("en-US")}   Builder ${messages.roles.Builder.toLocaleString("en-US")}` : "";
+    const reviewed = messages.roles?.Inspector ?? goal.specification?.inspection?.tokens;
+    const counts = [pairedCounts, reviewed ? "Inspector " + reviewed.toLocaleString("en-US") : ""].filter(Boolean).join("   ");
     const footer = [pad(counts, width - cells(tokens)) + bold(tokens), rule(width), keys];
     if (counts && cells(counts) + cells(tokens) + 1 > width) {
       footer[0] = counts;

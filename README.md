@@ -35,6 +35,8 @@ Both backends support the same slash commands. `/rename` updates the Relay sessi
 
 Relay keeps the full transcript locally for resume and export. When rebuilding chat history for Agents or handing work to Codex, it sends at most 48 KiB of serialized history before SDK formatting. Longer chats use a saved summary when available, the opening requests, recent exchanges and selected earlier user messages. Very long messages may be excerpted. Selecting excerpts runs locally. Use `/tokens` to see the saved message count and replay size.
 
+In Codex mode, independent goal inspections use Luna where available. In Agents mode, these inspections use the selected API model in a separate request without tools or chat history. These requests count toward API usage.
+
 Agents automatically requests a summary after 48 KiB of new serialized messages or a combination of messages and completed Agents goal command output. Relay checks after a prompt, at goal checkpoints and on resume. This uses the selected API model and incurs API usage. It keeps selected original user directions and corrections separately, with bounded excerpts of long requests. During goals it includes checkpoint and action evidence, including recent numeric IDs from small local receipt ledgers named in the goal and observed changing. Relay asks for tracked identifiers explicitly. If a summary omits one, Relay keeps the narrative and supplies the identifier from saved directions. Empty, oversized or one-word replies trigger fallback to saved context. The local session keeps the last 50 compaction outcomes, missing identifier counts and fallback reasons. Relay tracks actions and file changes since the last goal report. If that report is stale, pause and resume show observed receipts or flag work for verification. Goal summaries cover decisions and constraints while Relay supplies execution evidence separately. During goal compaction Relay rebuilds the narrative from the original conversation, excluding the active run’s checkpoint reports, fulfilled single-token “reply only” acknowledgements and previous generated summaries. The full transcript remains available locally. Compaction diagnostics count exclusions. The action journal records the source of displayed progress and when Relay ignores placeholder updates, without copying commentary text into those entries. Always verify important work against the workspace.
 
 Codex keeps its native thread and automatic compaction. Relay sends only missing Agents exchanges to an existing Codex thread. Isolated builders continue to receive their assignments separately. The replay budget excludes the current request, approved plans, tool output and native context, so it cannot guarantee a particular token cost or prevent every context overflow. Earlier details can fall outside the replay. Use `/compact` to request an earlier summary.
@@ -315,7 +317,11 @@ Use `/goal review` for the overall results. Use `/goal review R002` to see the i
 - **Failed** means a reported case violates the rule. Relay blocks completion until the failure is addressed. A new observation for the same case and revision replaces the active result and preserves the earlier evidence.
 - **Unknown** means evidence is missing, incomplete or incompatible. Mandatory checks need current evidence before completion. Relay keeps different cases separate.
 
-The evaluator supports nested all, any, exactly one, negation and one-way conditions. It compares exact decimal quantities with matching units. For “every” and “at least one,” a partial list can establish a violation or a qualifying example respectively. A known complete empty list satisfies “every” and fails “at least one.”
+The evaluator supports nested all, any, exactly one, negation and one-way conditions. It compares exact decimal quantities with matching units. For “every” and “at least one,” a partial list can establish a violation or a qualifying example respectively. A known complete empty list satisfies “every” in logic and fails “at least one.”
+
+Relay separately checks whether the observations actually exercise the required behavior. For example, “Every administrative endpoint requires a second sign-in check” remains **unverified** if the list is empty or contains only public endpoints. Only a reviewed exclusion can remove the duty. An empty, complete inventory can still prove an explicit absence requirement, such as “No unsafe endpoints exist.”
+
+For nested rules, each mandatory condition needs a matching case. Distinct cases can exercise independent duties. A condition and its outcome must come from the same case. If each team needs at least one qualifying member, Relay checks each team separately. Valid alternatives require only one matching choice. Use `/goal review R001` to see which conditions applied and what remains untested. Saved observations are evaluated again on review and resume.
 
 Before and after are strict. Within includes the deadline and uses elapsed milliseconds on one timeline. Until needs continuous coverage from the start up to the event, excluding the event itself. An isolated reading cannot establish continuous coverage.
 
@@ -343,7 +349,13 @@ Use `/goal review R001` to see which rules affect R001 and why. For example, an 
 - Changes travel back through affected connections. Relay flags earlier observations for those requirements and keeps unrelated checks. Old approved plans keep their saved format.
 - An unresolved conflict needs a decision. A replacement link alone cannot retire a requirement. Unknown conditions remain open and are never permission to bypass a restriction.
 
-These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.These checks use the saved goal and the existing review request. They require no extra agent or database. Complete tracking of implementation and test evidence for every requirement remains future work.
+These checks use the saved goal and the existing review request. They require no extra agent or database.
+
+### Reviewing a relationship
+
+Use `/goal review R001` to see the history of links involving that requirement. Each new relationship revision records when it was checked and why it changed. **Supported** means the link was stated explicitly with a matching source excerpt. **Inferred** means Relay connected the requirements during review. Neither label proves the interpretation is correct. The history also identifies unresolved, excluded and retired links. Older records keep their original history without invented review dates.
+
+Before approval, resumption, handoff and completion, Relay checks the saved links against the reviewed requirements. A current link must refer to the current revision at both ends. Earlier links retain their original revision numbers. A corrected source excerpt can reopen affected checks without changing the requirement itself. If a link points to a missing version or the saved history is inconsistent, Relay stops and identifies the problem. Restore the intact goal record before continuing. A local fingerprint helps detect accidental edits to new histories. It is not a digital signature.
 
 ### Where a rule applies
 
@@ -387,13 +399,124 @@ Answer in live chat or use `/goal resume` followed by your answer after a pause.
 
 Run `node scripts/benchmark-closure.mjs` to measure local rule collection without any model calls.
 
-This uses the existing model review. Local checks catch common mismatches in numbers, units, English comparisons and simple alternatives. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
+Before work starts, Relay compares formal rules with the quoted source even when both readings agree. Local checks look for reversed event order, changes between “every” and “at least one”, negation, swapped conditions and outcomes, added reverse obligations, and changes to numbers, units or alternatives. For example, “shipment after payment” agrees with “payment before shipment”. A contradiction triggers one read-only recheck. If it persists, approval stays blocked. Use `/goal review` to see the issue.
+
+Relay also checks whether the review preserved how strongly you worded each instruction. “Must” requires delivery, “must not” forbids an action, “may” gives permission, and “optional” leaves the choice open. “Should” is a recommendation unless a quoted definition makes it binding. To change a requirement, give the revised wording in a clarification. Relay checks the saved source if a review finds no mandatory work, including plain text, Markdown and reStructuredText attachments. A genuinely optional request can pass without mandatory checks.
+
+These checks recognize common English phrasing. They cannot prove that every condition was found or that complex wording was interpreted correctly. Older goals and Adaptive’s minimal local review keep their existing format.
 
 Use `/goal review` at the approval prompt or after a goal pauses or finishes. Each numbered item shows its role, any conditions or exceptions, and connections to other items. Preferences, definitions, examples and background information are separate from obligations. For example, “limits R001” means this rule restricts what the first item allows.
 
 Relay compares the draft with the original wording and revisions. It looks for missing, invented or altered rules and shows examples of what should be allowed and ruled out. For “over 10 MB”, an example at exactly 10 MB can expose a mistaken “at least” interpretation. The corrected list goes to execution. The examples stay in the review. It does not certify completeness or test the finished software.
 
 If incompatible requirements need your decision, answer at the plan prompt. In Default mode use `/goal resume` followed by your clarification. Relay checks the revised request before starting. Minimal Adaptive edits keep the local shortcut. Their limited review covers only the file restriction.
+
+### When a goal is ready to finish
+
+Relay checks the rules behind mandatory work before approval and again before completion. If a privacy rule might govern an export, Relay checks the source again. If it still cannot establish whether the rule applies, the export cannot pass simply because its individual tests succeeded. Known conditions and explicitly excluded cases stay separate from unanswered questions. Unrelated preferences can remain as notes.
+
+Use `/goal review` or `/goal status` to see why completion is pending or on hold. During an approved goal, Relay keeps working on steps it can establish are independent. Clarify a held rule in live chat or with `/goal resume` followed by your answer. Relay checks the clarification against the original approval. Material changes still need review.
+
+### Reopening saved goals
+
+Relay saves a checksum (a fingerprint of the saved data) with each goal and recovery checkpoint. It binds that fingerprint to the session or recovery slot. A separate fingerprint records the reviewed requirements and their history. Saving progress cannot refresh that review.
+
+When Relay opens a record it checks the saved request and source copies, the document outline, approved plan when present, requirement versions, relationships and expected checks. It reassesses the recorded evidence against those checks and inspects tracked project files. A previously completed goal can reopen if its proof is stale. Loading performs these checks locally without calling a model.
+
+If a record is incomplete or its fingerprint disagrees, Relay stops using it. Restore the matching goal, original snapshots and approval document from a known good backup. Keep the damaged file for investigation. Older records without a checksum keep their reports for context but require fresh verification before those passes count again.
+
+These checks detect accidental changes. Someone with permission to rewrite both the data and its checksum could replace them together. Restoring an entire older valid snapshot can also go undetected.
+
+### Testing edge cases
+
+During a full review, Relay looks for examples that could expose a mistake in the requirements. It uses confirmed examples of prohibited behavior, boundaries, exceptions, alternatives and interactions to check the finished work. For example, an export can contain all requested names and still leak email addresses. The builder can export a fictional contact and inspect the resulting file to check for that leak.
+
+Use `/goal review` to see **Edge cases** and `/goal review R001` to see what the builder tried, what happened and why it matters. An example alone cannot pass a check. A reported violation keeps the goal open even if the builder also marked it passed. A check blocked by permissions stays blocked. Existing approvals stay valid, but older goals with reviewed examples may need additional evidence when resumed.
+
+For numeric boundaries Relay records the actual field, decimal value and unit separately. It compares them directly to the reviewed limit. An upload of 9 MB cannot establish what happens above 10 MB, even if the description mentions a planned 11 MB upload. Missing measurements, mismatched units and conflicting input descriptions leave the check open.
+
+Relay checks for direct contradictions in simple prohibitions. In the existing review request, Luna also compares the original rule, actual tool result, observation, finding and explanation. A claimed pass requires independent confirmation. A verified violation fails the check. Conflicting or incomplete evidence needs clarification from the builder. Run `node scripts/benchmark-edge-cases.mjs` for a metered review of five synthetic reports, or `node --test tests/verification.test.ts` for offline tests.
+
+These checks depend on the examples identified during review and the builder's observations. They cannot establish that every possible failure has been tested. Optional choices remain optional.
+
+### Features found during work
+
+If every administrative endpoint needs a second sign-in check, a new settings endpoint needs one too. During a goal, the builder reports new features, where it found them and the evidence for how they fit the existing rules. Relay adds checks for applicable mandatory rules without changing the approved plan. A missing label leaves the question open. A confirmed exclusion needs evidence, and changes to tracked files reopen affected exclusions.
+
+A builder’s explanation alone cannot remove a check. For example, calling an export public does not prove it has no administrative function. Relay looks for an exact result from the same builder’s tools during that turn, such as `results.md | Findings | chart=false`. This covers only the chart rule for that feature. It says nothing about tables or other features. The test must actually examine the feature. Relay checks the reported result but cannot prove the test itself is correct.
+
+Use short, focused checks. For exclusions Relay keeps up to eight tool results per turn. If that limit is exceeded, or the cited result failed, was cut short (over 1,600 characters), or conflicts with another result, the exclusion stays open for investigation. Relay also rechecks saved exclusions when reopening goals.
+
+Relay marks these connections as “Found during work” and follows the same definitions, exceptions and prerequisites as the original rules. For example, an administrative export brings the sign-in rule and its definition into the reporting service’s instructions, even after resuming. Changing that definition flags the service for another check. Discoveries stay separate from the approved requirements.
+
+Use `/goal review` for the list and `/goal review R001` for the supporting details. The approved plan and permissions stay the same.
+
+### Does the check prove the requirement?
+
+A backup file can exist and still be corrupt. For a recovery requirement, Relay asks how the builder restored it and compared the restored contents with the originals. A file listing leaves recovery unverified. For a rule about administrator access, checking the spelling of an address leaves the actual permissions unverified.
+
+Default, Autonomous, Pair, Lean and Adaptive goals with reviewed requirements share this check. Before work, Relay supplies the original wording, relevant definitions, conditions, exceptions and what the check needs to establish. During work it compares the builder’s quoted result with the tools that worker actually ran. A human assessment must quote the user’s own message. The builder cannot approve its own evidence.
+
+Relay checks failures, missing results, measured conditions and coverage locally. It asks the lightweight Luna inspector to review new methods in batches, including proposed exclusions. Luna looks for an example where a test could succeed while the requirement is violated. Relay keeps a mandatory check open if that example survives, coverage is incomplete, evidence is missing or the review is unavailable. A failed test needs correction. A weak test needs a better method. Access limits stay in force and independent work can continue.
+
+Use `/goal review` for the overall status and `/goal review R001` for the details. You can see whether the test ran, whether Relay observed the result, what the method tested, how much it covered and why the conclusion is supported or still uncertain. Method review tokens are included in **Inspector**. Saved goals with earlier unreviewed passes can reopen.
+
+Relay keeps the most recent 32 eligible text results in memory per turn for ordinary checks. A quote must identify a single complete result of up to 1,600 characters. For large deliverables, use focused checks that report their method and coverage. A screenshot alone cannot establish a text result. Relay saves the verdict and fingerprints for reuse. The underlying builder report, quoted findings and review explanations remain part of the goal record. Changes to tracked files or expectations can require another review. Repeating an equivalent rejected search with the same output cannot produce a pass. The usual one focused recovery per check version still applies.
+
+### What a check must cover
+
+Relay asks Luna to judge the subject named in the original requirement. If the task says the saved dashboard must open offline, opening it with networking disabled can establish that. If **every** saved dashboard must open offline, checking one requires evidence that it is the entire applicable set or another way to establish full coverage.
+
+Luna identifies missing evidence, incomplete coverage or genuinely ambiguous wording and cites the relevant requirement. Relay checks that the citation belongs to this check. A hypothetical extra scenario can appear in `/goal review` without becoming a new task. A missing or unrelated citation leaves the result unresolved. This happens in the existing review request. See the [scope benchmark](docs/verification-benchmark.md#phase-4ap-results).
+
+### What happened and what remains uncertain
+
+Use `/goal review R001` to see the inspector's observation and decision for a requirement. Relay numbers the results of each check. In the same request Luna identifies the evidence, summarizes what happened and compares it with the rule and the builder's account. Only observed results receive reference numbers. Relay validates them locally and keeps the short summary with the decision.
+
+- **Verified** means the evidence supports the requirement and the method passed review.
+- **Violation** means the evidence establishes a breach. Relay directs the builder to correct the affected work and check it again.
+- **Unverified** means the evidence is missing, contradictory or insufficient. Relay asks the builder to resolve that uncertainty before editing. The check remains open.
+
+For example, a missing record in a complete comparison can establish a violation. If the source list is incomplete, Relay needs more evidence. A reviewer's interpretation can still be mistaken. Older passes without a fact assessment need fresh evidence on resume. See the [qualitative verification benchmarks](docs/qualitative-benchmark.md).
+
+### How Relay checks the test itself
+
+A deletion test can report zero customers while counting only active accounts. Relay now looks for the script, its helpers and the filters they use. It includes relevant excerpts in the existing Luna review. The inspector reads permitted project snapshots and selected tool fields. It never runs those scripts itself.
+
+Each method can include up to eight files, 2,200 characters per file and 4,200 characters total. Relay follows common local references, including package scripts, imports, queries and configuration overrides. It can compare simple file reads and counts with the snapshot and recalculate simple SUM ranges in unquoted CSV or TSV files. For a service, browser or binary workbook, provide observable actions, results and relevant source values. Relay cannot see inside external systems or decode arbitrary binary formats.
+
+When the original check leaves a gap, the builder can supply a second result from a different method in the same turn. For example, read the finished guide directly to confirm the required sections. A second check is optional. Repeating the same script cannot establish independence.
+
+In `/goal review`, **supported** means the primary method covers the claim. **High** means independent evidence covers it. **Limited** means proof is missing or incomplete. **Conflicting** flags evidence such as a file that changed after the check. Only supported or high results can satisfy the method review. These labels describe evidence, without guaranteeing that Luna interpreted it correctly.
+
+Relay reuses assessments for unchanged evidence. Changes to tracked helpers or inputs can reopen a check, as can an older pass without a reliability assessment. See the [method benchmark](docs/verification-benchmark.md) and [source inspection results](docs/transparency-benchmark.md).
+
+### Independent checks with Luna
+
+During a reviewed goal, Relay records the starting state of the project and compares it with later changes. It also collects short text results from completed commands and tools. These can provide evidence for work such as research, document editing and system configuration. In Adaptive mode, Relay inspects the combined project after the workers publish their changes.
+
+Relay batches small changes until the final review. Three changed files, a change of 2,000 characters, a file missing from the builder’s feature reports when category rules apply, or changed requirements can trigger an earlier check. Unchanged evidence needs no new request, including after a restart.
+
+Luna receives the reviewed rules and selected excerpts in a fresh read-only session with web search and network access disabled. Relay uses low reasoning effort. A dedicated Codex SDK client loads short inspection instructions and disables the automatic skill list, shell, apps, browser, computer controls, plugins and subagents for these requests. Planner and builder sessions keep their own settings.
+
+The initial request leaves out the builder’s report. Relay compares the results locally and asks Luna at most once more per batch to resolve disagreements. A finding must quote the evidence and point to an existing requirement. A new match gets the same checks as a builder report. Confirmed violations reopen verification. Unresolved significant differences prevent completion. If a request fails, Relay records the problem and waits for a resume before trying again. There is no automatic switch to another model.
+
+Use `/goal review` to see Luna’s usage, findings and limits. Cached tokens are already part of input and reasoning tokens are already part of output. Older goals may have only a total for earlier reviews. The `/tokens` report separates **Inspector** from **Builder** even when both use Luna. See the [inspection benchmark](docs/inspection-benchmark.md) for measurements and test cases.
+
+Relay scans the project folder only, skips hidden, linked, binary and commonly sensitive files, and respects Git ignore rules for untracked files. It checks up to 1,500 text files and 16 MiB per scan, with a 256 KiB limit per file. Each batch sends up to 18,000 characters of evidence across 40 excerpts. Filtering cannot guarantee removal of every secret. Keep private data outside the working folder and command output.
+
+The goal saves file fingerprints, review results and short supporting quotes. Unsent command output is temporary. Work outside the project, results visible only in an external service and files beyond the limits can be missed. A lack of independent evidence is shown as a limitation, never as proof that a requirement passed.
+
+### Checking that features still work together
+
+A full goal review can add combined checks. For example, Relay can ask the builder to create a task, rename it, refresh the page and find the new title. Passing separate checks for editing and searching leaves that whole sequence unverified. A worker in a separate project copy cannot certify a change another worker has yet to publish.
+
+One test can support several checks. Relay keeps the starting state, the actions in order, what happened for each requirement and how the final result connects them. For example, the task changed from Milk to Bread, search returned one Bread row, and the same renamed task was still searchable after a refresh. The same file or test can be reused. Copying one finding across separate required checks leaves them open. Older combined reports without these details stay in the history and need supporting evidence before they count again.
+
+- Use `/goal review` for individual and combined results, earlier passes kept, and failures found and fixed. Use `/goal review R001` to see related checks and changes.
+- A **baseline** is a saved record of the last successful evidence for each check. A **regression** means a previously passing check failed under the same requirement. A changed file alone means the result needs checking again.
+- Relay looks at linked files at work checkpoints, on review or resume, and before completion. It uses reported dependencies and plan assignments to identify affected work. Relay can try one focused recovery for a gap, within the selected permissions. Blocked checks and checks requiring a person wait for input. A restart preserves outstanding work and the retry limit.
+- Relay tracks up to 512 project files. It skips symbolic links and common sensitive paths, compares content fingerprints when file details change, and uses file details alone above 4 MiB. It does not scan the whole project or continuously monitor it. Unreported dependencies, external services and changes outside the project can escape detection. A passing result covers the recorded checks and depends on the accuracy of reported observations.
 
 ## Adaptive goals
 
@@ -447,3 +570,11 @@ Use Tab and the arrow keys to inspect step results. You can send corrections whi
 ## Tests
 
 Run `npm test` to run the TypeScript tests with Node's built-in test runner.
+
+### Verification and evidence
+
+New goals define what each required result must demonstrate before work starts. Autonomous goals include those checks in the existing plan approval. Use `/goal review` for decisions and `/goal review R001` to see the evidence for one requirement. See the [verification guide](docs/verification-protocol.md) for risk levels, expert review, protected session storage, limits and reproducible experiments.
+
+### Progressive goal guidance
+
+Relay selects detailed instructions during the existing first reading and restores them as needed during review and verification. It keeps the approved plan, permissions and mandatory checks. See the [design and benchmark results](docs/guidance-benchmark.md).

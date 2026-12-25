@@ -21,15 +21,16 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
         return result;
       }
       const runner = new Runner({tracingDisabled:true,modelProvider:new OpenAIProvider({apiKey})});
-      const catalog=model||request.compact?[]:await skills(request.cwd??process.cwd());
+      const isolated=request.compact||request.inspection;
+      const catalog=model||isolated?[]:await skills(request.cwd??process.cwd());
       const agent = new Agent({
         ...(request.schema?{outputType:{type:"json_schema" as const,name:"relay",strict:true,schema:request.schema as any}}:{}),
         name:"Relay",model:model??request.model??apiModel,
         modelSettings:{parallelToolCalls:false,store:false,...(request.effort && (request.effort==="low"||request.effort==="medium"||request.effort==="high")?{reasoning:{effort:request.effort}}:{})},
-        instructions:request.compact?request.instructions:"You are Relay, a coding assistant. Use foreground for direct script launches. When separate foreground runs are requested, call foreground once per script invocation so Relay can verify each one. Do not wrap those runs in shell loops or helper scripts. Use shell for project files, edits and tests. Access: "+
+        instructions:isolated?request.instructions:"You are Relay, a coding assistant. Use foreground for direct script launches. When separate foreground runs are requested, call foreground once per script invocation so Relay can verify each one. Do not wrap those runs in shell loops or helper scripts. Use shell for project files, edits and tests. Access: "+
           describeAccess(request.sandbox,request.folder,request.cwd)+" Check AGENTS.md before project work. "+request.instructions+
           (catalog.length?"\nAvailable skills (name, description, file). Read the relevant SKILL.md using shell and follow it.\n"+JSON.stringify(catalog):""),
-        tools:request.compact?[]:[...(request.guard?guardedTools.map(t=>tool({
+        tools:isolated?[]:[...(request.guard?guardedTools.map(t=>tool({
           name:t.name,description:t.description,parameters:t.inputSchema as any,
           execute:(args:any)=>track(()=>request.guard!.call(t.name,args,signal).catch(e=>{
             if(e instanceof Error && e.message.startsWith("Guard "))return e.message;

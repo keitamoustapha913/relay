@@ -172,7 +172,7 @@ export function summary(plan: Schedule) {
   ].join("\n");
 }
 
-export function metrics(a: Adaptive, plan?: Schedule) {
+export function metrics(a: Adaptive, plan?: Schedule, inspection = 0) {
   const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s";
   return (
     (plan?.depth ? "Adaptive · " + plan.depth + " plan · " + plan.strategy + "\n" : "") +
@@ -188,8 +188,9 @@ export function metrics(a: Adaptive, plan?: Schedule) {
     a.plannerTokens.toLocaleString("en-US") +
     " · Builders " +
     a.builderTokens.toLocaleString("en-US") +
+    (inspection ? " · Luna review " + inspection.toLocaleString("en-US") : "") +
     " · Total " +
-    (a.plannerTokens + a.builderTokens).toLocaleString("en-US") +
+    (a.plannerTokens + a.builderTokens + inspection).toLocaleString("en-US") +
     " tokens"
   );
 }

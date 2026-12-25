@@ -1,11 +1,13 @@
 import { basename } from "node:path";
-import {sharedChecks,verificationGuide,withVerification,recordVerification,verificationScope} from "../goals/verification.ts";
+import {linkTools} from "../goals/adequacy.ts";
+import {inspect,capture,regressionGuide} from "../goals/regression.ts";
+import {sharedChecks,verificationGuide,withVerification,recordDiscoveries,recordVerification,verificationScope} from "../goals/verification.ts";
 import {linkFiles} from "../goals/changes.ts";
 import {executionGuide as conflictGuide,reportConflict,withConflict} from "../goals/execution.ts";
 import {observationGuide,withObservations,observe,checkCompletion} from "../goals/observations.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { describeAccess } from "../codex/access.ts";
-import { linkBuilder } from "../codex/usage.ts";
+import { linkBuilder, totalTokens } from "../codex/usage.ts";
 import { stepDocument } from "../goals/autonomous.ts";
 import { referenceInputs, type Goal } from "../goals/goal.ts";
 import { goalTurn, type Messages } from "../goals/goal-turn.ts";
@@ -70,6 +72,7 @@ type Context = {
   messages: Messages;
   save: () => void;
   previousTokens: number;
+  inspectChanges?:(observations:import("../goals/evidence.ts").Evidence[], final:boolean)=>Promise<void>;
   beforeWork?:()=>Promise<boolean>;
 };
 
@@ -95,14 +98,15 @@ export async function execute(goal: Goal, ctx: Context) {
     );
   state.actions ??= evidence.map(() => "");
   goal.status = "continue";
-  function finish() {
+  async function finish() {
+    await ctx.inspectChanges?.([],true);
     goal.status="done";
     checkCompletion(goal);
     save();
   }
   while (!signal.aborted) {
     if(evidence.every(Boolean)&&!state.execution?.finding&&!messages.pending.length){
-      finish();
+      await finish();
       if(goal.status!=="continue"||evidence.every(Boolean))return;
     }
     const priorPlannerTokens=stats.plannerTokens;
@@ -117,6 +121,9 @@ export async function execute(goal: Goal, ctx: Context) {
     const documents = batches.map(assigned => stepDocument(goal, assigned));
     const steps = batches.flat();
     const deferred = batches.length === 2 ? sharedChecks(goal, steps) : undefined;
+    // A numbered last step can run alongside siblings. Only a sole worker
+    // with all other results already published can check the whole project.
+    const isolated=parallel&&(batches.length!==1||!evidence.every((v,i)=>v||steps.includes(i+1)));
     if (!steps.length) throw new Error("No step is ready. Check the dependencies.");
     const start = Date.now();
     let copies: ReturnType<typeof projectCopies> = [];
@@ -158,9 +165,10 @@ export async function execute(goal: Goal, ctx: Context) {
             messages.roles = {
               Planner: stats.plannerTokens + (solo ? delta : 0),
               Builder: stats.builderTokens + (solo ? 0 : delta),
+              Inspector: goal.specification?.inspection?.tokens ?? 0,
               Other: 0,
             };
-            messages.tokens = messages.roles.Planner + messages.roles.Builder;
+            messages.tokens = totalTokens(messages.roles);
           },
         };
         workers.push(child);
@@ -173,7 +181,8 @@ export async function execute(goal: Goal, ctx: Context) {
           deferred && deferred.size > 0 && "Integration will verify these shared rules: " + [...deferred].join(", ") +
             ". Record local facts in step evidence. Do not submit partial observations or verdicts for these rules. Report any actual violation.",
           observationGuide(goal, false, deferred),
-          verificationGuide(goal, false, parallel ? assigned : undefined, deferred),
+          verificationGuide(goal, false, isolated ? assigned : undefined, deferred),
+          regressionGuide(goal),
           "Work ONLY on steps " + assigned.join(", ") + " in dependency order. Do not spawn other agents.",
           parallel
             ? "You are in a private project copy. Work relative to the current directory only. Only create or edit these files: " +
@@ -234,6 +243,7 @@ export async function execute(goal: Goal, ctx: Context) {
             withVerification(goal,withConflict(withObservations(goal,resultsSchema))),
             solo ? "shared" : "isolated",
             copies[i]?.cwd,
+            () => verificationGuide(goal,false,isolated?assigned:undefined,true),
           );
           const response=JSON.parse(turn.response);
           const problem=response.conflict?.trim();
@@ -243,7 +253,7 @@ export async function execute(goal: Goal, ctx: Context) {
           const results = checked(turn.response, assigned, (note) => {
             if (!parallel) stats.lastAttempt = note;
           });
-          return { results, assigned, started, finished: Date.now(), verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
+          return { results, assigned, started, finished: Date.now(), receipts:turn.receipts, observed:turn.observations, discoveries:response.discoveries, trackedFiles:response.trackedFiles, verification:response.verification, artifacts:response.artifacts, observations:response.observations, changes: copies[i]?.changes(job.files), delivered };
         } finally {
           firstEnd ||= Date.now();
         }
@@ -292,19 +302,29 @@ export async function execute(goal: Goal, ctx: Context) {
         }
       }
       for (const draft of drafts) draft.clear();
+      inspect(goal);
       linkFiles(goal,outputs.flatMap(output=>output.artifacts??[]));
       // Merge the reports before evaluating them so the last worker cannot
       // overwrite a failed check reported by a sibling in the same batch.
+      for(const output of outputs){
+        linkTools(output.verification,output.receipts);
+        linkTools(output.observations,output.receipts);
+      }
       recordVerification(goal,outputs.flatMap(output=>{
-        const allowed=verificationScope(goal,parallel?output.assigned:undefined);
-        if(!allowed)return output.verification??[];
-        const ids=new Set(goal.specification?.verification?.checks.filter(c=>!c.retired&&allowed.has(c.requirement)).map(c=>c.id));
+        if(!isolated)return output.verification??[];
+        const allowed=verificationScope(goal,output.assigned);
+        const ids=new Set(goal.specification?.verification?.checks.filter(c=>
+          !c.retired&&!c.workflow&&!c.discovery&&(!allowed||allowed.has(c.requirement))
+        ).map(c=>c.id));
         return (output.verification??[]).filter((v:{id:string})=>ids.has(v.id));
       }));
       observe(goal,outputs.flatMap(output=>{
-        const allowed=verificationScope(goal,parallel?output.assigned:undefined);
+        const allowed=verificationScope(goal,isolated?output.assigned:undefined);
         return (output.observations??[]).filter((o:{id:string})=>!allowed||allowed.has(o.id));
       }));
+      for(const output of outputs)recordDiscoveries(goal,output.discoveries,isolated?output.assigned:undefined,output.observed);
+      capture(goal,outputs.flatMap(output=>output.trackedFiles??[]));
+      await ctx.inspectChanges?.(outputs.flatMap(output=>output.observed),false);
       const results = outputs.flatMap((result) => result.results);
       for (const r of results) {
         evidence[r.step - 1] = r.evidence.slice(0, 800);

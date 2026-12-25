@@ -1,4 +1,5 @@
 import { ReviewValidationError } from "./review-error.ts";
+import { strategy, type Strategy } from "./contracts.ts";
 import { numbered, type Drafts } from "./reconciliation.ts";
 import type { Meaning, Review } from "./meaning.ts";
 import type { Requirement } from "./specification.ts";
@@ -23,7 +24,7 @@ const labels = {
 };
 type Level = (typeof levels)[number];
 type Method = (typeof methods)[number];
-export type Part = { level: Level; quote: string; method: Method; checks?: string[] };
+export type Part = { level: Level; quote: string; method: Method; checks?: string[]; strategy?: Strategy };
 export type Formalization = { parts: Part[]; notes: string[] };
 
 export const formalizationGuide = `In each part's checks, give short distinct expected outcomes to demonstrate using its quoted wording. Separate independently testable behaviors (e.g. collapse and expand) and relevant negative cases. Do not invent acceptance criteria, force a converse, or turn suggestions into mandates. Keep checks proportional. Refer to boundaries using the original values and leave sample inputs for execution. For F3 use [] because Relay evaluates the expression locally. Preserve previous checks verbatim when unchanged. In parts classify each distinct aspect of a requirement, including preferences and optional features. For each give level, a short verbatim excerpt of this item's quote and a suggested method. Use [] for background or examples. F1 = wording requiring judgment (visual for appearance, qualitative for writing, usability or other judgment, human only if the user must decide). F2 = structured behavior, roles or restrictions with explicit subject/action/object, conditions or relationships (scenario or structure). F3 = a precise rule represented by the supplied logic (numeric, logical or time). Levels can coexist. Only supply logic when there is an F3 part. A completion flag such as dashboard_designed cannot demonstrate qualitative success. Use F2 for ordinary actions without defined logical or measurement rules. For "beautiful collapsible sidebar exactly 240 px wide", preserve beautiful as F1, collapsible as F2, width as F3. Do not lose qualitative intentions during splitting or turn them into boolean facts. Include enough wording in quote to support each part. Leave uncertain measurements in words and name the missing convention in limitations. Never invent thresholds, units, fonts or design restrictions. Put authorized implementation choices in review.choices, never in the requirements. Check each original passage for lost meaning. Use suitable methods for the domain and available tools. Methods do not change authority or imply success.`;
@@ -125,7 +126,12 @@ export function classify(row: Requirement, requested: Part[] | undefined, review
       throw new ReviewValidationError("Invalid verification criteria.");
     const method = allowed.includes(p.method) ? p.method : fallback;
     const existing = parts.find((x) => x.level === p.level && x.quote === p.quote && x.method === method);
-    const part = existing ?? { level: p.level, quote: p.quote, method };
+    const part: Part = existing ?? { level: p.level, quote: p.quote, method };
+    if (p.strategy) {
+      if (existing?.strategy && JSON.stringify(existing.strategy) !== JSON.stringify(p.strategy))
+        throw Error("Use distinct source excerpts or combine scenarios for the same property.");
+      part.strategy = strategy(p.strategy);
+    }
     if (p.level !== "F3" && checks.length)
       part.checks = [...new Set([...(part.checks ?? []), ...checks.map((c) => c.trim())])];
     if (!existing) add(part);

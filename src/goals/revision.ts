@@ -1,4 +1,6 @@
 import { briefReview } from "./brief-review.ts";
+import type { Inspector } from "./inspection.ts";
+import { mandatoryIssues } from "./governing.ts";
 import { approvedDocument, sealRevision } from "./autonomous.ts";
 import { reuseMeasurements } from "./changes.ts";
 import { finalReview, readingPrompt, reviewGuide } from "./coverage.ts";
@@ -11,7 +13,7 @@ import { checkOriginal } from "./specification.ts";
 
 type Reader = (prompt: string, schema: object) => Promise<{ requirements: unknown; review: Review }>;
 
-async function reconcile(goal: Goal, messages: string[], read: Reader, signal?: AbortSignal) {
+async function reconcile(goal: Goal, messages: string[], read: Reader, signal?: AbortSignal, critic?: Inspector) {
   checkOriginal(goal);
   const staged = structuredClone(goal),
     next = staged.specification!;
@@ -36,6 +38,7 @@ async function reconcile(goal: Goal, messages: string[], read: Reader, signal?: 
     (extra) => read(prompt + extra, reviewSchema),
     () => {},
     signal,
+    critic,
   );
   signal?.throwIfAborted();
   checkOriginal(goal);
@@ -44,8 +47,14 @@ async function reconcile(goal: Goal, messages: string[], read: Reader, signal?: 
   return { staged, next, change };
 }
 
-export async function reviseDefault(goal: Goal, messages: string[], read: Reader, signal?: AbortSignal) {
-  const { next, change } = await reconcile(goal, messages, read, signal);
+export async function reviseDefault(
+  goal: Goal,
+  messages: string[],
+  read: Reader,
+  signal?: AbortSignal,
+  critic?: Inspector,
+) {
+  const { next, change } = await reconcile(goal, messages, read, signal, critic);
   Object.assign(goal.specification!, next);
   if (!next.brief) delete goal.specification!.brief;
   goal.status = reviewBlocked(next.review) ? "blocked" : "continue";
@@ -64,6 +73,7 @@ export async function reviseApproved(
   decision: Decision,
   read: Reader,
   signal?: AbortSignal,
+  critic?: Inspector,
 ) {
   const approved = approvedDocument(goal),
     state = goal.autonomous!,
@@ -74,7 +84,7 @@ export async function reviseApproved(
   const prior = held
     ? (state.execution!.history.findLast((h) => h.decision.outcome === "ask")?.messages ?? [])
     : [];
-  const { staged, next, change } = await reconcile(goal, [...prior, ...messages], read, signal);
+  const { staged, next, change } = await reconcile(goal, [...prior, ...messages], read, signal, critic);
   if (approved !== approvedDocument(goal)) throw new Error("Approval changed during review.");
   const draft = staged.autonomous!;
   const plan = draft.plan!;
@@ -101,9 +111,20 @@ export async function reviseApproved(
         return true;
       return false;
     });
-  if (next.review?.questions.length && !material) {
+  // An in-scope clarification can expose uncertainty even after the bounded
+  // source recheck. Keep the approved snapshot until the answer is available.
+  const unresolved = mandatoryIssues(next);
+  if ((next.review?.questions.length || unresolved.length) && !material) {
     decision.outcome = "ask";
-    decision.explanation = next.review.questions.join(" ");
+    decision.revise = true;
+    decision.explanation =
+      next.review?.questions.join(" ") || "Please clarify the affected rule. " + unresolved.join(" ");
+    if (unresolved.length) {
+      decision.independent = decision.independent.filter((n) => {
+        const roots = plan.stepRoots?.[n - 1];
+        return roots?.length && !mandatoryIssues(next, roots).length;
+      });
+    }
     decision.requirements = [...new Set([...decision.requirements, ...direct.map((d) => d.id)])];
     return decide(goal, approved, messages, decision);
   }

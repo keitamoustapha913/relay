@@ -1,0 +1,326 @@
+import { witness } from "./witness.ts";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  opendirSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join, dirname } from "node:path";
+import { safeFile } from "../adaptive/schedule.ts";
+
+export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+export type Evidence = {
+  method?: string;
+  at?: number;
+  cwd?: string;
+  details?: Record<string, string>;
+  failed?: boolean;
+  incomplete?: boolean;
+  ineligibleForExclusion?: boolean;
+  omittedResults?: boolean;
+  artifact: string;
+  text: string;
+  kind: "created" | "modified" | "removed" | "observed";
+};
+export type Snapshot = {
+  root?: string;
+  modified?: Map<string, number>;
+  binary?: Map<string, string>;
+  files: Map<string, string>;
+  stamps: Map<string, string>;
+  limited: boolean;
+};
+const privatePath =
+  /(^|\/)(?:\.|terminal-(?:builders|goals)(?:\/|$)|node_modules(?:\/|$)|vendor(?:\/|$)|coverage(?:\/|$)|.*(?:credentials?|secrets?|tokens?|passwords?|api[_-]?key)|auth\.json|id_rsa|id_ed25519|.*\.(?:p12|pfx|lock|log)$)/i;
+const secret =
+  /-----BEGIN .*PRIVATE KEY|\b(?:sk-[\w-]{12,}|gh[pousr]_\w{12,}|AKIA[A-Z\d]{16}|Bearer\s+\S+)|(?:api[_-]?key|password|secret|token|authorization)["']?\s*[:=]\s*\S|:\/\/[^/\s]+:[^/\s]+@/i;
+export function privateFile(path: string) {
+  return privatePath.test(path);
+}
+export function safeText(value: string) {
+  return (
+    !/(?:password|passwd|secret|access[_-]?key|token|authorization|cookie|api[_-]?key)["']?\s*[:=]\s*["']?[^\s,}]+|\b[A-Z0-9_]*(?:TOKEN|SECRET|PASSWORD|API_KEY)\s*=|[?&](?:sig|key|auth|token)=|-----BEGIN [^-]+PRIVATE KEY/i.test(
+      value,
+    ) &&
+    !/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(value) &&
+    !secret.test(value)
+  );
+}
+
+// Inspect only selected non-secret method fields. Tool arguments, headers and
+// credentials are never forwarded wholesale or stored in the ledger.
+type Command = {
+  duration?: number;
+  method: string;
+  output: string;
+  exit: number;
+  cwd?: string;
+  access: string;
+  at: number;
+  text: string;
+};
+const executions = new WeakMap<object, Command>();
+function rememberCommand(item: object, command: Command) {
+  executions.set(item, Object.freeze(command));
+}
+export function linkCommand(source: { method: string; output: string; at?: number }, event: object) {
+  const command = executions.get(event);
+  if (command && command.method === source.method && command.text === source.output && command.at === source.at)
+    executions.set(source, command);
+}
+
+export function commandResult(source: object) {
+  return executions.get(source);
+}
+type ToolItem = {
+  type: string;
+  command?: string;
+  durationMs?: number;
+  cwd?: string;
+  arguments?: unknown;
+  exitCode?: number | null;
+  status?: string;
+  success?: boolean;
+  error?: unknown;
+  tool?: string;
+  server?: string;
+  aggregatedOutput?: string;
+  result?: { isError?: boolean; content?: { text?: string }[] };
+  contentItems?: { text?: string }[];
+};
+export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evidence | undefined {
+  const command = item.type === "commandExecution";
+  if (!command && !["dynamicToolCall", "mcpToolCall"].includes(item.type)) return;
+  if (
+    command &&
+    /(?:printenv|\benv\b|\.env|password|secret|token|credential|api[_-]?key|\.ssh|\.codex)/i.test(
+      item.command ?? "",
+    )
+  )
+    return;
+  if (
+    command &&
+    /^(?:pwd|ls|git status|git diff --stat|which|command -v)(?:\s|$)/.test(item.command?.trim() ?? "")
+  )
+    return;
+  const content = item.result?.content ?? item.contentItems;
+  const data = command
+    ? item.aggregatedOutput
+    : Array.isArray(content)
+      ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
+      : "";
+  if (typeof data !== "string" || !safeText(data)) return;
+  const measured =
+    command &&
+    !!access &&
+    !!item.cwd &&
+    Number.isInteger(item.exitCode) &&
+    item.exitCode! >= 0 &&
+    item.exitCode! <= 255 &&
+    !item.error &&
+    item.success !== false &&
+    (!item.status || item.status === "completed" || (item.status === "failed" && !!item.exitCode)) &&
+    data.length <= 1600 &&
+    !/truncated|timed out/i.test(data);
+  if (data.trim().length < 8 && !measured) return;
+  // A short command result remains available to the matching local check only.
+  // Never reuse a generated exit label as generic or exclusion evidence.
+  const details: Record<string, string> = {};
+  if (!command && item.arguments && typeof item.arguments === "object") {
+    for (const [key, value] of Object.entries(item.arguments)) {
+      if (
+        !/^(?:query|sql|formula|range|sheet|file|path|action|selector|assertion|condition|operation|source|filter|expression|calculation|section|passage)$/i.test(
+          key,
+        ) ||
+        typeof value !== "string" ||
+        value.length > 600 ||
+        !safeText(value) ||
+        /[?&]|:\/\/[^/]*@/.test(value)
+      )
+        continue;
+      if (JSON.stringify(details).length + value.length < 1000) details[key] = value;
+    }
+  }
+  const method = command ? item.command : [item.server, item.tool].filter(Boolean).join(".");
+  const failed =
+    !!item.error ||
+    item.result?.isError === true ||
+    item.success === false ||
+    !!(item.status && item.status !== "completed") ||
+    (command && item.exitCode != null && item.exitCode !== 0);
+  const evidence: Evidence = {
+    at: Date.now(),
+    ...(item.cwd ? { cwd: item.cwd } : {}),
+    ...(Object.keys(details).length ? { details } : {}),
+    ...(method && method.length <= 1600 && safeText(method) ? { method } : {}),
+    ...(failed ? { failed: true } : {}),
+    ...(data.trim().length > 1600 || (command && item.exitCode == null) ? { incomplete: true } : {}),
+    artifact:
+      (command ? "Command output" : "Tool result") +
+      " " +
+      digest(command ? (item.command ?? "") : JSON.stringify([item.server, item.tool])).slice(0, 12),
+    kind: "observed",
+    // Keep diagnostic output available to the inspector. It cannot establish
+    // absence if the test failed, the row was printed literally or data was cut.
+    ...(data.trim().length > 1600 ||
+    data.trim().length < 8 ||
+    failed ||
+    (command && (item.exitCode !== 0 || !item.command || /(?:=false|\b(?:echo|printf)\b)/i.test(item.command)))
+      ? { ineligibleForExclusion: true }
+      : {}),
+    text:
+      data.trim().length < 4
+        ? "Command exit " + item.exitCode + " output " + JSON.stringify(data)
+        : data.trim().slice(0, 1600),
+  };
+  if (
+    evidence.method &&
+    data.trim().length >= 8 &&
+    !evidence.failed &&
+    !evidence.incomplete &&
+    (command ? item.exitCode === 0 : item.success === true || item.status === "completed")
+  )
+    witness(evidence, item.type, evidence.method, evidence.text, evidence.at!, item.exitCode ?? undefined, access);
+  if (measured && evidence.method)
+    rememberCommand(evidence, {
+      duration: item.durationMs,
+      method: evidence.method,
+      output: data,
+      text: evidence.text,
+      cwd: item.cwd,
+      access: access!,
+      at: evidence.at!,
+      exit: item.exitCode!,
+    });
+  return evidence;
+}
+
+// In Git projects respect ignore rules. Outside Git use a bounded traversal
+// without following links. Never walk the user's home or a filesystem root.
+function* paths(root: string, dir = "", budget = { left: 4000 }): Generator<string> {
+  const handle = opendirSync(join(root, dir));
+  try {
+    while (budget.left > 0) {
+      const entry = handle.readSync();
+      if (!entry) break;
+      budget.left--;
+      const path = dir + entry.name;
+      if (privatePath.test(path) || !safeFile(path)) continue;
+      if (entry.isFile()) yield path;
+      else if (entry.isDirectory() && path.split("/").length < 20) yield* paths(root, path + "/", budget);
+    }
+    if (!budget.left) throw Error("Scan limit");
+  } finally {
+    handle.closeSync();
+  }
+}
+
+export function snapshot(root: string, prior?: Snapshot): Snapshot {
+  const modified = new Map<string, number>();
+  const binary = new Map<string, string>();
+  const stamps = new Map<string, string>();
+  const files = new Map<string, string>();
+  let limited = false,
+    remaining = 16 * 1024 * 1024;
+  if (root === homedir() || root === dirname(root) || root === process.env.CODEX_HOME)
+    return { files, stamps, limited: true };
+  const git = spawnSync(
+    "git",
+    ["-c", "core.fsmonitor=false", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { cwd: root, env: { ...process.env, LC_ALL: "C" }, encoding: "utf8", timeout: 2500, maxBuffer: 1024 * 1024 },
+  );
+  if (
+    git.status !== 0 &&
+    !git.stderr?.includes("not a git repository") &&
+    (git.error as NodeJS.ErrnoException)?.code !== "ENOENT"
+  )
+    return { files, stamps, limited: true };
+  try {
+    for (const file of git.status === 0 ? git.stdout.split("\0") : paths(root)) {
+      if (!file || file.length > 512 || !safeFile(file) || privatePath.test(file)) continue;
+      if (files.size >= 1500 || remaining <= 0) {
+        limited = true;
+        break;
+      }
+      const path = join(root, file);
+      if (
+        process.env.CODEX_HOME &&
+        process.env.CODEX_HOME.startsWith(root + "/") &&
+        path.startsWith(process.env.CODEX_HOME + "/")
+      )
+        continue;
+      try {
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        if (!stat?.isFile() || realpathSync(path) !== path) continue;
+        if (stat.size > Math.min(remaining, 256 * 1024)) {
+          limited = true;
+          continue;
+        }
+        remaining -= stat.size;
+        modified.set(file, Math.max(stat.mtimeMs, stat.ctimeMs));
+        const stamp = [stat.dev, stat.ino, stat.ctimeMs, stat.mtimeMs, stat.size].join("/");
+        if (Date.now() - stat.ctimeMs > 2000) stamps.set(file, stamp);
+        if (prior?.stamps.get(file) === stamp && prior.files.has(file)) {
+          files.set(file, prior.files.get(file)!);
+          continue;
+        }
+        const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+          const actual = fstatSync(fd);
+          if (
+            !actual.isFile() ||
+            actual.ino !== stat.ino ||
+            actual.dev !== stat.dev ||
+            actual.size !== stat.size
+          ) {
+            limited = true;
+            continue;
+          }
+          const bytes = Buffer.alloc(stat.size);
+
+          if (bytes.length && readSync(fd, bytes, 0, bytes.length, 0) !== bytes.length) {
+            limited = true;
+            continue;
+          }
+          const text = bytes.toString("utf8");
+          if (
+            /\.(?:xlsx|docx|pdf|zip|gz|png|jpg|webp|sqlite|db|ods|parquet)$/i.test(file) &&
+            /[\x00-\x08\ufffd]/.test(text)
+          ) {
+            binary.set(file, createHash("sha256").update(bytes).digest("hex"));
+            limited = true;
+          } else if (safeText(text)) files.set(file, text);
+          else limited = true;
+        } finally {
+          closeSync(fd);
+        }
+      } catch {
+        limited = true;
+      }
+    }
+  } catch {
+    limited = true;
+  }
+  return { files, stamps, limited, root, modified, binary };
+}
+
+// Keep one line of context on each side. The old file body lives only in
+// memory. After a restart a changed file can still be checked by its hash.
+export function difference(before: string | undefined, after: string) {
+  if (before === undefined) return after;
+  const a = before.split("\n"),
+    b = after.split("\n");
+  let start = 0,
+    end = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end])
+    end++;
+  return b.slice(Math.max(0, start - 1), b.length - end + 1).join("\n");
+}

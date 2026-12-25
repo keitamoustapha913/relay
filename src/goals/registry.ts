@@ -1,7 +1,7 @@
 import { scopeText } from "./scope.ts";
 import { partLines, executable } from "./formalization.ts";
 import { describeExpression, sameDuration } from "./logic.ts";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Requirement, Specification } from "./specification.ts";
 import type { Review } from "./meaning.ts";
 
@@ -40,7 +40,7 @@ type RecordEntry = {
     at: string;
   };
 };
-export type Registry = { entries: RecordEntry[]; reviewedChanges: number };
+export type Registry = { reviewedDigest?: string; entries: RecordEntry[]; reviewedChanges: number };
 const current = (entry: RecordEntry) => entry.versions.at(-1)!;
 const normalize = (s: string) => s.trim().replace(/\s+/g, " ");
 const key = (r: Requirement) => JSON.stringify([r.source, normalize(r.quote), normalize(r.text)]);
@@ -296,6 +296,7 @@ export function register(previous: Specification, next: Specification, changes: 
     }
   });
   next.registry = { entries: [...entries.values()], reviewedChanges: changes.length };
+  next.registry.reviewedDigest = reviewDigest(rows, next.registry);
 }
 
 export function history(spec: Specification, id: string) {
@@ -350,4 +351,69 @@ export function history(spec: Specification, id: string) {
               : "Verification · No evidence recorded",
           ]),
   ].join("\n");
+}
+
+// Only a new review can refresh this digest. Runtime verification and
+// implementation states are derived independently when the goal is loaded.
+function reviewDigest(rows: Requirement[], registry: Registry) {
+  const history = registry.entries.map(({ versions, ...entry }) => ({
+    ...entry,
+    versions: versions.map(({ verification, implementation, ...version }) => version),
+  }));
+  return createHash("sha256")
+    .update(JSON.stringify([rows, registry.reviewedChanges, history]))
+    .digest("hex");
+}
+
+// Compare semantic fields using the same rules as revision assignment.
+// An approved paraphrase may have different wording at the same revision.
+export function historyIssue(spec: Specification) {
+  const rows = spec.requirements;
+  if (!rows?.length || rows.some((r) => !r.revision || !r.meaning)) return;
+  const entries = spec.registry?.entries;
+  if (!entries) return "The current requirements are missing their review history.";
+  if (spec.registry?.reviewedDigest && spec.registry.reviewedDigest !== reviewDigest(rows, spec.registry))
+    return "The current requirements or their history changed after review.";
+  const active = new Map(entries.filter((e) => !e.closed).map((e) => [e.id, e]));
+  if (
+    active.size !== rows.length ||
+    new Set(entries.map((e) => e.uid)).size !== entries.length ||
+    new Set(entries.map((e) => e.id)).size !== entries.length
+  )
+    return "The saved requirement identities do not match the reviewed history.";
+  for (const entry of entries) {
+    if (
+      !entry.uid ||
+      !entry.versions.length ||
+      entry.versions.some(
+        (v, i) =>
+          v.requirement.id !== entry.id ||
+          !Number.isSafeInteger(v.revision) ||
+          v.revision < 1 ||
+          (i > 0 && v.revision !== entry.versions[i - 1].revision + 1) ||
+          v.authority !== (v.requirement.meaning?.kind ?? "unknown"),
+      )
+    )
+      return "Incomplete or inconsistent history for " + entry.id;
+  }
+  for (const row of rows) {
+    const previous = active.get(row.id)?.versions.at(-1);
+    if (!previous || previous.revision !== row.revision) return "Review the current version of " + row.id;
+    const equivalent = sameDuration(previous.requirement.meaning?.logic, row.meaning?.logic);
+    const current = {
+      ...previous,
+      authority: row.meaning!.kind,
+      requirement: row,
+      relationships: row.meaning!.links.map((l) => ({
+        relation: l.relation,
+        target: rows[l.target - 1]?.id,
+        scope: l.scope ?? "",
+      })),
+    };
+    if (
+      signature(previous, equivalent) !== signature(current, equivalent) ||
+      JSON.stringify(previous.requirement.meaning?.formalization) !== JSON.stringify(row.meaning?.formalization)
+    )
+      return "The current meaning of " + row.id + " disagrees with its reviewed revision.";
+  }
 }

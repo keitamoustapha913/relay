@@ -556,3 +556,25 @@ test("a repeated finding cannot loop and a held step cannot claim work", () => {
   assert.equal(g.autonomous!.actions![0], "");
   assert.equal(g.autonomous!.evidence![0], "");
 });
+test("an exempt administrator and a non-administrator do not exercise a conditional duty", () => {
+  const g = goal([
+    rule("Log administrative exports.", ["forall", "exports", ["implies", ["fact", "admin"], ["fact", "logged"]]]),
+    demo,
+  ]);
+  const check = (...items: unknown[]) => {
+    observe(g, [
+      {
+        id: "R001",
+        revision: 1,
+        sample: "inventory",
+        facts: JSON.stringify({ exports: { complete: true, items } }),
+        evidence: "Read the audit log.",
+      },
+    ]);
+    return checks(g.specification!, "R001", true).join("\n");
+  };
+  const exempt = { demo_only: true, admin: true, logged: false };
+  assert.match(check(exempt, { admin: false, demo_only: false }), /checks · Unknown[\s\S]*No applicable case/);
+  assert.match(check(exempt, { admin: true, demo_only: false, logged: true }), /checks · Confirmed/);
+  assert.match(check(exempt, { admin: true, demo_only: false, logged: false }), /checks · Failed/);
+});

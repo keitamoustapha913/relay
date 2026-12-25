@@ -1,4 +1,7 @@
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
+import { guidanceDelivery } from "./guidance.ts";
+import {repeatGuard} from "./routine.ts";
+import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
 import { checkpointSchema, type ChatLine } from "./goal.ts";
@@ -40,9 +43,16 @@ export async function goalTurn(
   cli: string, threadId: string | null, options: ThreadOptions, folder: string | undefined,
   input: UserInput[], signal: AbortSignal, messages: Messages,
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
-  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(),
+  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(), detail?: () => string,
 ) {
+  const guidance = guidanceDelivery(detail);
   let response = "";
+  let activeTurn:string|undefined;
+  const repeated=repeatGuard();
+  const observations: Evidence[] = [];
+  // A turn can start with many reads. Keep recent verification output
+  // separately so it does not increase the feature inspector’s prompt.
+  const receipts: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
   let request = 10;
@@ -87,6 +97,7 @@ export async function goalTurn(
         });
       } else if (id === 3) {
         const turnId = result.turn.id;
+        activeTurn=turnId;
         interrupt = () => send("turn/interrupt", 4, { threadId, turnId });
         signal.addEventListener("abort", interrupt, { once: true });
         if (signal.aborted) interrupt();
@@ -97,6 +108,7 @@ export async function goalTurn(
             notice("Checking your message at the next safe stopping point.");
             return;
           }
+          repeated({type:"correction"});
           included++;
           const key = request++;
           waiting.set(key, message);
@@ -124,6 +136,31 @@ export async function goalTurn(
           const item = params.item;
           const complete = method === "item/completed";
           if (complete && item.type === "agentMessage") response = item.text;
+          if (complete) {
+            const guide = guidance(item);
+            if (guide && activeTurn && !signal.aborted)
+              send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(guide)]});
+            const observed = toolEvidence(item,options.sandboxMode);
+            const hint=repeated(item,observed);
+            if(hint && activeTurn && !signal.aborted && !messages.pending.length && options.sandboxMode!=="read-only")
+              send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(hint)]});
+            if (observed) {
+              // Adaptive copies have their own absolute working directory.
+              // Use the corresponding relative path in the published project.
+              if(observed.cwd===cwd)delete observed.cwd;
+              receipts.push(observed);
+              if (receipts.length > 32) receipts.shift();
+            }
+            const discovery = observed && !(item.type==="commandExecution" && (item.aggregatedOutput??"").trim().length<8);
+            if (observed && discovery && observations.length < 8) observations.push(observed);
+            else if (discovery) {
+              // An omitted result could contradict an earlier exclusion.
+              for (const prior of observations) {
+                prior.ineligibleForExclusion = true;
+                prior.omittedResults = true;
+              }
+            }
+          }
           const types: Record<string, string> = {
             agentMessage: "agent_message", commandExecution: "command_execution",
             fileChange: "file_change", webSearch: "web_search", mcpToolCall: "mcp_tool_call", dynamicToolCall: "tool_call",
@@ -136,7 +173,7 @@ export async function goalTurn(
         } else if (method === "turn/completed") {
           if (params.turn.status !== "completed") throw new Error(params.turn.error?.message ?? "Step interrupted.");
           messages.send = undefined;
-          return { response, included, unsent: [...waiting.values()] };
+          return { response, included, observations, receipts, unsent: [...waiting.values()] };
         }
       }
     }

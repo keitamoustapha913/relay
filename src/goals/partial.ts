@@ -44,21 +44,25 @@ export function safeSteps(goal: Goal, candidates: number[], waiting: Set<string>
   if (!spec?.graph || !plan?.stepRoots || !plan.stepRules) return [];
   const jobs = plan.schedule?.jobs;
   const safe = new Set<number>();
+  const rules = plan.stepRules.map((ids) => new Set(ids));
   plan.stepRoots.forEach((roots, i) => {
-    if (!roots.length || affected.has(i + 1) || !candidates.includes(i + 1) || roots.some((id) => waiting.has(id)))
+    const candidate = candidates.includes(i + 1);
+    const reuse = spec.discoveries?.length && goal.autonomous?.evidence?.[i];
+    if (!roots.length || affected.has(i + 1) || (!candidate && !reuse) || roots.some((id) => waiting.has(id)))
       return;
     const view = collect(branch(spec, plan, roots), roots);
+    if (spec.discoveries?.length) for (const e of view.entries) if (e.state !== "excluded") rules[i].add(e.row.id);
     if (
       view.conflicts.length ||
       view.issues.length ||
       view.entries.some((e) => waiting.has(e.row.id) || e.state === "unknown")
     )
       return;
-    safe.add(i + 1);
+    if (candidate) safe.add(i + 1);
   });
   // Verified prerequisites remain available unless the conflict affects them.
   goal.autonomous?.evidence?.forEach((value, i) => {
-    if (value && !affected.has(i + 1) && !plan.stepRules![i].some((id) => waiting.has(id))) safe.add(i + 1);
+    if (value && !affected.has(i + 1) && ![...rules[i]].some((id) => waiting.has(id))) safe.add(i + 1);
   });
   // Propagate blocked dependencies, including shared files, until stable.
   const prerequisites = spec.graph.edges.filter(
@@ -71,7 +75,7 @@ export function safeSteps(goal: Goal, candidates: number[], waiting: Set<string>
       for (const n of safe) {
         const dependsOnHeld = prerequisites.some(
           (e) =>
-            plan.stepRules![n - 1].includes(e.from) &&
+            rules[n - 1].has(e.from) &&
             !plan.stepRoots!.some((group, i) => i < n && safe.has(i + 1) && group.includes(e.to)),
         );
         if (dependsOnHeld) safe.delete(n);

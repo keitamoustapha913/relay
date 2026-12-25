@@ -1,11 +1,16 @@
+import { understandingSchema } from "./guidance.ts";
+import {planIssue} from "./adjudication.ts";
+import {planLines} from "./contracts.ts";
+import {historyIssue} from "./registry.ts";
 import {changeGuide} from "./changes.ts";
 import {readySteps,runtimeLines,type Execution} from "./execution.ts";
+import {mandatoryIssues} from "./governing.ts";
 import {reviewBlocked} from "./readiness.ts";
 import { independentReading, type Reader } from "./independent.ts";
-import {finalReview, localReview, readingPrompt, reviewGuide} from "./coverage.ts";
+import {finalReview, localReview, understandingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,planReviewFields,type Review} from "./meaning.ts";
-import { briefing } from "./governing.ts";
-import { mapSteps } from "./relationships.ts";
+import { briefing, discoveryContext } from "./governing.ts";
+import { checkRelationships, mapSteps } from "./relationships.ts";
 import { passageIds } from "./passages.ts";
 import { indexes, originalRequest, requirementList } from "./specification.ts";
 import { applyThreshold, depthFor, estimateField, estimateGuide, localPlan, preference, type Estimates } from "../adaptive/planning.ts";
@@ -18,7 +23,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SessionThread as Thread } from "../execution/workflows.ts";
-import { checkpointSchema, directory, referenceInputs, type Goal } from "./goal.ts";
+import {checkpointSchema} from "./checkpoint-schema.ts";
+import { directory, referenceInputs, type Goal } from "./goal.ts";
 
 export type Plan = {
   stepTargets?: number[][];
@@ -157,19 +163,21 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     }
     return JSON.parse(response);
   }
-  const draftItems = goal.specification ? (await read(readingPrompt(goal),draftSchema)).requirements : undefined;
+  const initial = goal.specification ? await read(understandingPrompt(goal),understandingSchema(draftSchema)) : undefined;
+  const draftItems = initial?.requirements;
   const reading = goal.specification && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
-  const prompt = goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
+  const prompt = (retry: boolean) => goal.specification ? text+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
+  function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
   const staged = goal.specification ? {...goal.specification} : undefined;
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
-        const result = await read(prompt+extra+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),schema);
+        const result = await read(prompt(!!extra)+extra+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),schema);
         return {...result, needs: result.needs ?? result.review?.questions};
       },
-        ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal)
-    : await read(prompt,schema);
+        ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal,plannerCritic())
+    : await read(prompt(false),schema);
   if (pair && plan.permissionGap?.trim()) return plan;
   if (short && plan.schedule) plan.steps=plan.schedule.jobs.map(job=>job.brief);
   if (!plan.understanding?.trim() || !plan.steps.length || plan.steps.some(s => !s.trim()) || !Array.isArray(plan.needs)) {
@@ -210,6 +218,7 @@ export function documentText(goal: Goal, focused?:string) {
     ...(plan.direction ? [formatDirection(plan.direction)] : []),
     ...(goal.specification ? ["## "+(focused??requirementList(goal))] : []),
     ...(goal.autonomous!.partial ? ["## Limited approval · ONLY the steps below may run. Leave all disputed work and final integration untouched. Report completion of this subset only. Original step numbers · "+goal.autonomous!.partial.numbers.join(", ")] : []),
+    ...(!focused?planLines(goal.specification):[]),
     "## How I will do it", ...plan.steps.map((s,i)=>{
       const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
       const roots=plan.stepRoots?.[i];
@@ -225,8 +234,12 @@ export function documentText(goal: Goal, focused?:string) {
 }
 
 export function approve(goal: Goal) {
+  checkRelationships(goal.specification);
+  if(goal.specification?.registry?.reviewedDigest&&historyIssue(goal.specification))throw Error("This plan is not ready for approval. Restore the reviewed requirements.");
   const draft = goal.autonomous!;
-  if (reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
+  const issue=goal.specification&&planIssue(goal.specification);
+  if(issue)throw Error(issue+" Review the verification plan again before approval.");
+  if ((goal.specification && mandatoryIssues(goal.specification).length) || reviewBlocked(goal.specification?.review) || (goal.specification && !goal.specification.requirements?.length) || !draft.plan || draft.plan.permissionGap?.trim() || draft.plan.needs.length || draft.approved) throw new Error("This plan is not ready for approval.");
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = resolve(directory, randomUUID() + ".md");
   writeFileSync(path, documentText(goal), { flag: "wx", mode: 0o600 });
@@ -247,6 +260,7 @@ export function sealRevision(goal:Goal, original:string){
   state.amendment={original:state.amendment?.original??digest(original),current:digest(documentText(goal))};
 }
 export function approvedDocument(goal: Goal) {
+  checkRelationships(goal.specification);
   const state = goal.autonomous!;
   if (!state.approved || !state.evidence) throw new Error("The plan still needs approval.");
   const document = readFileSync(state.approved, "utf8");
@@ -256,7 +270,7 @@ export function approvedDocument(goal: Goal) {
 }
 
 export function stepDocument(goal:Goal, steps:number[], singleAssignment=true){
-  const approved=approvedDocument(goal);
+  const approved=[approvedDocument(goal),discoveryContext(goal.specification)].filter(Boolean).join("\n");
   const runtime=[...runtimeLines(goal),changeGuide(goal)].filter(Boolean);
   if(runtime.length)return approved+"\nDecisions after approval. Keep the approved scope and access. Never work on held steps or claim full completion with an open question.\n"+runtime.join("\n");
   if(goal.autonomous?.partial)return approved;
@@ -286,7 +300,7 @@ Plan: 2 | 1,3
 The number before | is the approved step you are working on (0 for overall review).
 After | list ALL currently verified approved step numbers, separated by commas, or leave empty.
 Use the original plan numbering, never your own subtask numbers. Do not mark anything complete
-until you have checked it. During final review use the number you are rechecking.
+until you have checked it. During final review use 0 for a single combined update when reviewing current evidence. Only send separate step updates if more work is needed.
 Whenever a step is verified, include a separate line in that same progress message:
 Result 1: What you did | How you checked and what you observed
 Use the actual step number. Explain what changed for the user and why it matters. Keep both parts short, concrete, and beginner-friendly.

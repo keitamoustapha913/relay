@@ -16,6 +16,7 @@ export type Reading = {
   unmatched: number;
 };
 export type Reader = {
+  critic?: (thread: string) => import("./inspection.ts").Inspector;
   open: (options: ThreadOptions) => import("../execution/workflows.ts").SessionThread;
   options: ThreadOptions;
   home: string;

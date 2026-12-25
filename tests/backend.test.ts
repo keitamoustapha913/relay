@@ -208,3 +208,25 @@ test("isolated Agents commands cannot write back into a sibling project under tm
   assert.ok(existsSync(join(cwd, "local")));
   assert.ok(!existsSync(join(parent, "outside")));
 });
+
+test("Agents inspection is isolated and structured turns return command evidence",async()=>{
+  const calls:Request[]=[];
+  const flow=workflows({async *run(r){
+    calls.push(r);
+    if(!r.inspection){
+      const command={type:"command_execution" as const,id:"cmd",command:"cat result.txt"};
+      yield {type:"item.started",item:{...command,status:"in_progress",aggregated_output:""}};
+      yield {type:"item.completed",item:{...command,status:"completed",exit_code:0,aggregated_output:"Exit 0\nactual file contents"}};
+    }
+    yield {type:"item.completed",item:{type:"agent_message",id:"a",text:'{"findings":[]}'}};
+  }},()=>request.history,()=>{});
+  const result=await flow.execute("",null,{sandboxMode:"workspace-write"},undefined,
+    [{type:"text",text:"check"}],signal,{chat:[],draft:"",notice:"",pending:[]},()=>{},()=>{});
+  assert.equal(result.receipts[0].method,"cat result.txt");
+  assert.equal(result.observations[0].text,"actual file contents");
+  assert.equal((await flow.inspect("inspect",signal)).response,'{"findings":[]}');
+  assert.equal(calls[1].inspection,true);
+  assert.equal(calls[1].sandbox,"read-only");
+  assert.deepEqual(calls[1].history,[]);
+  assert.ok(calls[1].schema);
+});

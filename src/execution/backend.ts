@@ -16,6 +16,7 @@ export type Request = {
   schema?:unknown;
   images?:string[];
   compact?:boolean;
+  inspection?:boolean;
 };
 export interface Adapter {
   run(request: Request, signal: AbortSignal): AsyncIterable<ThreadEvent>;

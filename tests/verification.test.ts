@@ -8,12 +8,13 @@ import type { Link } from "../src/goals/relationships.ts";
 const home = mkdtempSync(join(tmpdir(), "relay-verification-"));
 process.env.CODEX_HOME = home;
 test.after(() => rmSync(home, { recursive: true, force: true }));
+const { recordVerification, observe } = await import("./reviewed.ts");
 const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
 const { applyReview } = await import("../src/goals/coverage.ts");
 const { saveGoal, loadGoal, checkpointSchema } = await import("../src/goals/goal.ts");
 const { approve, approvedDocument } = await import("../src/goals/autonomous.ts");
-const { observe, checkCompletion, observationGuide } = await import("../src/goals/observations.ts");
-const { assessment, counts, ensureChecks, recordVerification, sharedChecks, verificationGuide, withVerification } = await import(
+const { checkCompletion, observationGuide } = await import("../src/goals/observations.ts");
+const { assessment, counts, ensureChecks, sharedChecks, verificationGuide, withVerification } = await import(
   "../src/goals/verification.ts"
 );
 const review = { questions: [], findings: [], limitations: [], allowed: "Use it", forbidden: "Break it" };
@@ -344,4 +345,340 @@ test("a reviewer sees prior proof separately and can still report regressions", 
   recordVerification(g, [{...pass, result: "failed", observed: "Sidebar no longer collapses"}]);
   assert.equal(assessment(g.specification!).failed, 1);
   assert.match(verificationGuide(g, false, [1]), /Sidebar no longer collapses/);
+});
+const privateRule = row("Omit email addresses from the export.");
+const leak = {
+  targets: [1],
+  focus: "behavior" as const,
+  example: "The downloaded file contains the customer's email.",
+  original: "forbidden" as const,
+  draft: "allowed" as const,
+  final: "forbidden" as const,
+  why: "An export must not expose the address.",
+};
+function privacyGoal() {
+  const g = start([privateRule]);
+  applyReview(g, [privateRule], { ...review, scenarios: [leak] });
+  return g;
+}
+test("a reviewed counterexample and ordinary pass cannot certify the actual negative case", () => {
+  const g = privacyGoal();
+  recordVerification(g, [proof("VER-0001", "The export showed two customer names")]);
+  assert.equal(assessment(g.specification!).gaps.length, 1);
+  assert.notEqual(finish(g), "done");
+});
+
+const exportProof = (includeEmail = false) => {
+  const customer = { name: "Sam", email: "sample@example.invalid" };
+  const output = JSON.stringify(includeEmail ? customer : { name: customer.name });
+  const exposed = output.includes(customer.email);
+  return {
+    ...proof("VER-0002", "Exported JSON was " + output),
+    artifact: "Export preview",
+    method: "Read all keys in the exported JSON",
+    probe: {
+      attempt: "Exported a synthetic account with a populated email",
+      finding: exposed ? "violation" : "rule held",
+      reason: exposed ? "The private address was present" : "Only the name field was serialized",
+    },
+  };
+};
+test("an observed violation overrides a claimed pass, survives restart and can be fixed", () => {
+  const g = privacyGoal();
+  recordVerification(g, [proof("VER-0001", "The export showed two customer names"), exportProof(true)]);
+  assert.equal(assessment(g.specification!).failed, 1);
+  assert.notEqual(finish(g), "done");
+  saveGoal("leak", g);
+  const restored = loadGoal("leak")!;
+  assert.match(reviewRequest(restored, "review")!, /Edge cases · 0\/1/);
+  assert.match(reviewRequest(restored, "review R001")!, /The private address was present/);
+  recordVerification(restored, [exportProof()]);
+  assert.equal(finish(restored), "done");
+  assert.match(reviewRequest(restored, "review")!, /Edge cases · 1\/1/);
+  assert.match(reviewRequest(restored, "review R001")!, /Only the name field was serialized/);
+});
+test("a claimed pass cannot conceal a disclosure in the observation or explanation", () => {
+  for (const [observed, reason] of [
+    ["The report revealed an email address", "The private address appeared in the output"],
+    ["The report revealed an email address", "Only the name appeared in the output"],
+    ["Only Sam was shown", "The private address appeared in the output"],
+  ]) {
+    const rule = { ...row("Do not disclose email addresses."), kind: "prohibited" };
+    const g = start([rule]);
+    applyReview(g, [rule], { ...review, scenarios: [leak] });
+    const good = exportProof();
+    recordVerification(g, [
+      {
+        ...good,
+        observed,
+        probe: { ...good.probe, attempt: "Exported a contact containing an email address", reason },
+      },
+    ]);
+    const edge = assessment(g.specification!).items.find((i) => i.check.challenge)!;
+    assert.notEqual(edge.status, "passed");
+    assert.match(edge.needed!, /contradict/i);
+  }
+});
+test("hypothetical, inconclusive, missing and repeated evidence leave the edge case open", () => {
+  const good = exportProof();
+  for (const probe of [
+    null,
+    { ...good.probe, finding: "inconclusive" },
+    { ...good.probe, reason: "passed" },
+    { ...good.probe, attempt: leak.example },
+    { ...good.probe, reason: good.observed },
+  ]) {
+    const g = privacyGoal();
+    recordVerification(g, [{ ...good, probe }]);
+    const edge = assessment(g.specification!).items.find((i) => i.check.challenge)!;
+    assert.equal(edge.status, "unknown");
+    assert.ok(edge.needed);
+  }
+  const g = privacyGoal();
+  recordVerification(g, [{ ...good, observed: leak.example }]);
+  assert.equal(assessment(g.specification!).passed, 0);
+});
+test("blocked edge checks respect permissions and skip automatic retries", () => {
+  const g = privacyGoal();
+  g.note = { current: "Export", verified: "", next: "", decisions: "", remaining: "" };
+  recordVerification(g, [
+    proof("VER-0001", "The export included both accounts"),
+    { ...proof("VER-0002", "File unavailable"), result: "blocked", limitation: "Permission denied" },
+  ]);
+  assert.equal(finish(g), "blocked");
+  assert.match(verificationGuide(g), /Permission denied/);
+  assert.equal(assessment(g.specification!).gaps[0].check.retried, undefined);
+});
+test("only applicable, confirmed risks create checks and repeats are deduplicated", () => {
+  const preference = { ...row("Prefer blue."), kind: "preference" };
+  const g = start([privateRule, preference]);
+  const allowed = {
+    ...leak,
+    original: "allowed" as const,
+    final: "allowed" as const,
+    example: "An export of names only",
+  };
+  applyReview(g, [privateRule, preference], {
+    ...review,
+    scenarios: [
+      leak,
+      { ...leak, example: "  " + leak.example + "  " },
+      allowed,
+      { ...leak, targets: [2], example: "The theme is green" },
+      { ...leak, original: "unclear", final: "unclear", example: "An unidentified contact field" },
+      { ...allowed, focus: "exception", example: "An authorized redacted preview" },
+      { ...allowed, focus: "alternative", example: "A permitted alternative format" },
+    ],
+  });
+  const cases = assessment(g.specification!).items.filter((i) => i.check.challenge);
+  assert.equal(cases.length, 3);
+  assert.match(verificationGuide(g), /without requiring optional behavior/);
+  assert.match(JSON.stringify(withVerification(g, checkpointSchema)), /"probe"/);
+  assert.doesNotMatch(JSON.stringify(withVerification(start([privateRule]), checkpointSchema)), /"probe"/);
+});
+test("combined risks also require joint evidence and cannot pass in isolation", () => {
+  const items = [privateRule, row("Support CSV exports.")];
+  const g = start(items);
+  applyReview(g, items, { ...review, scenarios: [{ ...leak, focus: "combined", targets: [1, 2] }] });
+  const report = {
+    ...exportProof(),
+    id: "VER-0003",
+    observed: "The exported CSV preserved Sam but did not include the synthetic address",
+    method: "Inspected the CSV header and row",
+    workflow: {
+      start: "A customer with a private email",
+      actions: ["Selected CSV and exported the customer"],
+      outcomes: [
+        { requirement: "R001", observed: "No email column in the header" },
+        { requirement: "R002", observed: "The CSV reader returned one customer" },
+      ],
+    },
+  };
+  recordVerification(g, [report], [1]);
+  assert.equal(assessment(g.specification!).passed, 0);
+  recordVerification(g, [{ ...report, workflow: null }]);
+  assert.equal(assessment(g.specification!).passed, 0);
+  recordVerification(g, [report]);
+  assert.equal(assessment(g.specification!).passed, 1);
+  assert.match(verificationGuide(g), /workflow.start/);
+  assert.doesNotMatch(verificationGuide(g), /Use null for workflow when present/);
+  assert.match(reviewRequest(g, "review R002")!, /Exported a synthetic account/);
+});
+test("an earlier approval gains edge checks on resume and retains valid original evidence", async () => {
+  const g = privacyGoal();
+  g.autonomous = { revisions: [], plan: { understanding: "Private exports", steps: ["Export"], needs: [] } };
+  approve(g);
+  const original = approvedDocument(g);
+  recordVerification(g, [proof("VER-0001", "Opened the export containing Sam")]);
+  const ledger = g.specification!.verification!;
+  ledger.checks = ledger.checks.filter((c) => !c.challenge);
+  delete ledger.challengesReviewed;
+  g.status = "done";
+  saveGoal("old-checks", g);
+  const restored = loadGoal("old-checks")!;
+  const { inspectSaved } = await import("../src/goals/completion.ts");
+  inspectSaved(restored);
+  assert.equal(restored.status, "paused");
+  assert.equal(approvedDocument(restored), original);
+  assert.equal(assessment(restored.specification!).passed, 1);
+  assert.equal(assessment(restored.specification!).gaps.length, 1);
+  assert.match(verificationGuide(restored), /downloaded file contains/);
+});
+test("an above-limit challenge needs a real input on the right side with matching units", () => {
+  const text = "Files exceeding 10 MB must run in the background.";
+  const rule = {
+    ...row(text),
+    groups: [
+      {
+        role: "when",
+        join: "all",
+        quote: "exceeding 10 MB",
+        terms: [{ field: "size", operator: ">", value: "10", unit: "MB" }],
+      },
+    ],
+  };
+  const g = start([rule]);
+  applyReview(g, [rule], {
+    ...review,
+    scenarios: [
+      { ...leak, focus: "above", example: "An 11 MB file runs immediately." },
+      { ...leak, focus: "below", example: "An 11 MB file runs immediately." },
+    ],
+  });
+  const checks = assessment(g.specification!).items.filter((i) => i.check.challenge);
+  assert.equal(checks.length, 1);
+  const check = checks[0].check;
+  const report = (attempt: string) => ({
+    ...proof(check.id, "The worker queued the upload for background processing"),
+    probe: {
+      attempt,
+      finding: "rule held",
+      reason: "The upload exceeded the threshold and did not run immediately",
+    },
+  });
+  for (const input of ["Sent 10 MB", "Sent 9 MB", "Sent 11 Mb", "Sent a large file"]) {
+    recordVerification(g, [report(input)]);
+    assert.equal(assessment(g.specification!).passed, 0);
+  }
+  const mixed = report("Uploaded 9 MB instead of the planned 11 MB.");
+  recordVerification(g, [mixed]);
+  assert.equal(assessment(g.specification!).passed, 0);
+  const measured = (attempt: string, value: string, unit = "MB", field = "size") => {
+    const item = report(attempt);
+    return { ...item, probe: { ...item.probe, measurements: [{ field, value, unit }] } };
+  };
+  for (const item of [
+    measured(mixed.probe.attempt, "9"),
+    measured(mixed.probe.attempt, "11"),
+    measured("Uploaded file", "10"),
+    measured("Uploaded file", "11", "Mb"),
+    measured("Uploaded file", "11", "MB", "cost"),
+    measured("Uploaded file", "9 MB or 11"),
+    report("Sent 11 MB"),
+  ]) {
+    recordVerification(g, [item]);
+    assert.equal(assessment(g.specification!).passed, 0);
+  }
+  recordVerification(g, [measured("Sent 10.001 MB", "10.001")]);
+  assert.match(reviewRequest(g, "review R001")!, /Measured size = 10.001 MB/);
+  assert.equal(assessment(g.specification!).passed, 1);
+});
+test("one inspection may rule out multiple violations with distinct explanations", () => {
+  const length = row("Use three words.");
+  const g = start([length]);
+  applyReview(g, [length], {
+    ...review,
+    scenarios: [
+      { ...leak, focus: "below", example: "Use two words.", why: "Too short." },
+      { ...leak, focus: "above", example: "Use four words.", why: "Too long." },
+    ],
+  });
+  const count = (id: string, reason: string) => ({
+    ...proof(id, "The greeting contains three words"),
+    artifact: "greeting.txt",
+    method: "Read and split on spaces",
+    probe: { attempt: "Counted words in the saved greeting", finding: "rule held", reason },
+  });
+  const below = count("VER-0002", "Three words exceed the two-word example");
+  recordVerification(g, [
+    proof("VER-0001", "Read Good morning Sam in the file"),
+    below,
+    { ...below, id: "VER-0003" },
+  ]);
+  assert.equal(assessment(g.specification!).passed, 1);
+  recordVerification(g, [count("VER-0003", "Three words are fewer than the four-word example")]);
+  assert.equal(finish(g), "done");
+});
+
+test("the independent edge result must agree with the reported finding, including after resume", async () => {
+  const { recordVerification: record } = await import("../src/goals/verification.ts");
+  const { linkTools } = await import("../src/goals/adequacy.ts");
+  const { reviewMethods } = await import("../src/goals/methods.ts");
+  const { toolEvidence, snapshot } = await import("../src/goals/evidence.ts");
+  const { supported } = await import("./reviewed.ts");
+  for (const edge of [undefined, "ordinary", "unclear", "violation", "confirmed", "conflicting"]) {
+    const g = privacyGoal(),
+      s = g.specification!;
+    const receipt =
+      edge === "violation" ? "Export included the private contact field" : "Export contained only the name";
+    const report = { ...exportProof(), receipt };
+    const evidence = toolEvidence({
+      type: "commandExecution",
+      command: "inspect-output",
+      exitCode: 0,
+      aggregatedOutput: receipt,
+    })!;
+    linkTools([report], [evidence]);
+    record(g, [report]);
+    let calls = 0;
+    await reviewMethods(
+      s,
+      async (prompt, _, schema) => {
+        calls++;
+        assert.match(prompt, /independently derive edge/);
+        assert.ok(prompt.includes(receipt));
+        assert.match(JSON.stringify(schema), /"confirmed"/);
+        const verdict =
+          edge === "violation"
+            ? {
+                ...supported,
+                outcome: "violation",
+                rule: "R001",
+                concern: "evidence",
+                edge,
+                conclusion: "unsupported",
+                basis: "neither",
+                reason: "The output included a forbidden field.",
+              }
+            : { ...supported, edge: edge === "conflicting" ? "violation" : edge };
+        return { response: JSON.stringify({ reviews: [{ id: 0, ...verdict }] }), tokens: 13 };
+      },
+      new AbortController().signal,
+      snapshot(home),
+    );
+    assert.equal(calls, 1);
+    const item = () => assessment(s).items.find((i) => i.check.challenge)!;
+    assert.equal(item().status === "passed", edge === "confirmed");
+    assert.equal(item().status === "failed", edge === "violation");
+    if (edge === "confirmed") {
+      delete item().report!.audit!.verdict.edge;
+      assert.equal(item().status, "unknown");
+    }
+  }
+});
+
+test("boundary measurements are compared exactly and tied to the correct fields", async () => {
+  const { measurementGap } = await import("../src/goals/counterexamples.ts");
+  const size = { field: "size", operator: ">" as const, value: "9007199254740993", unit: "bytes" };
+  const limit = { example: "large file", focus: "above" as const, limits: [size] };
+  const input = { field: "size", value: "9007199254740993.00001", unit: "bytes" };
+  assert.equal(measurementGap(limit, [input], "Sent file"), undefined);
+  assert.ok(measurementGap(limit, [input, input], "Sent file"));
+  assert.ok(measurementGap(limit, [{ ...input, value: size.value }], "Sent file"));
+  assert.equal(
+    measurementGap({ ...limit, focus: "equal" }, [{ ...input, value: size.value }], "Sent file"),
+    undefined,
+  );
+  assert.equal(measurementGap({ ...limit, focus: "below" }, [{ ...input, value: "-1" }], "Measured"), undefined);
+  assert.ok(measurementGap({ ...limit, limits: [size, { ...size, field: "length" }] }, [input], "Sent file"));
 });

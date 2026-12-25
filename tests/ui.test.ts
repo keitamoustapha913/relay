@@ -38,7 +38,7 @@ test("goal display adapts to resizing, supports history and details, and restore
     out.write = data => {events += data;screen = strip(data);return true};
     const messages = {activity:new Activity("test",()=>null),chat:Array.from({length:40},(_,i)=>({who:"You",text:"Chat line "+i})),
       draft:"Draft", tokens:42, status:{model:"Luna · medium",access:"workspace",name:"Daily",remaining:"80%"}};
-    const panel = liveProgress({objective:"Test goal", step:0, autonomous:{approved:true,
+    const panel = liveProgress({objective:"Test goal", step:0, specification:{inspection:{tokens:12}}, autonomous:{approved:true,
       plan:{steps:["First","Second","Third"]}, evidence:["Passed"]}},messages);
     try {
       assert.match(screen, /Right now/);
@@ -75,6 +75,8 @@ test("goal display adapts to resizing, supports history and details, and restore
       for(const width of [40,56,96]){
         out.columns = width; out.emit("resize");
         assert.equal(screen.includes("Right now"), width===96);
+        assert.match(screen, /Inspector 12/);
+        assert.match(screen, /42 tokens/);
         assert.match(screen, /Ctrl\\+C Pause/);
         assert.match(screen, /Message › Draft/);
         const lines=screen.split("\\r\\n");

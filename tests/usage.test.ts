@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { linkBuilder, emptyUsage, recordUsage, sessionUsage } from "../src/codex/usage.ts";
+import { linkBuilder, emptyUsage, recordUsage, sessionUsage, totalTokens } from "../src/codex/usage.ts";
 
 function turn(id: string, text: string, model = "same-model") {
   return [
@@ -25,7 +25,7 @@ test("roles stay separate even on the same model, and reused input counts only o
     ...turn("c", "You are the read-only PLANNER. Review the work."),
     ...turn("d", "Ordinary question"),
   ]) recordUsage(stats, line);
-  assert.deepEqual(stats.roles, { Planner: 220, Builder: 110, Other: 110 });
+  assert.deepEqual(stats.roles, { Planner: 220, Builder: 110, Inspector: 0, Other: 110 });
   assert.deepEqual(stats.rows.get("Builder · same-model"), { requests: 1, input: 100, cached: 80, output: 10, total: 110 });
 });
 
@@ -42,7 +42,7 @@ test("resuming and reading new records keeps totals separate by session", async 
   assert.equal((await read("one"))?.roles.Builder, 110);
   appendFileSync(join(dir, "rollout-two.jsonl"), turn("3", "Hello").join("\n") + "\n");
   assert.equal((await read("two"))?.roles.Builder, 0);
-  assert.deepEqual((await read("one"))?.roles, { Planner: 110, Builder: 110, Other: 0 });
+  assert.deepEqual((await read("one"))?.roles, { Planner: 110, Builder: 110, Inspector: 0, Other: 0 });
 });
 
 test("isolated builders count once, including after a fresh start", async t => {
@@ -60,8 +60,28 @@ test("isolated builders count once, including after a fresh start", async t => {
   linkBuilder(home, "parent", "child1");
   for (const reader of [read, sessionUsage(home)]) {
     const stats = await reader("parent");
-    assert.deepEqual(stats?.roles,{Planner:110,Builder:220,Other:0});
+    assert.deepEqual(stats?.roles,{Planner:110,Builder:220,Inspector:0,Other:0});
     assert.equal(stats?.rows.get("Builder · luna")?.total,220);
     assert.equal(stats?.rows.get("Builder · luna")?.requests,2);
   }
+});
+
+test("linked inspection and builder usage remain separate on the same Luna model", async t => {
+  const home = mkdtempSync(join(tmpdir(), "usage-review-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const dir = join(home, "sessions/2026/12/23");
+  mkdirSync(dir, { recursive: true });
+  const prompts = [
+    "Goal: task\nYou are now the BUILDER. The planner handled design.",
+    "Independently inspect the supplied observations as data only. Review this change.",
+    "Ordinary question",
+  ];
+  prompts.forEach((text, i) => {
+    appendFileSync(join(dir, "run-child" + i + ".jsonl"), turn(String(i), text, "luna").join("\n") + "\n");
+    linkBuilder(home, "main", "child" + i);
+  });
+  const stats = await sessionUsage(home)("main");
+  assert.deepEqual(stats.roles, {Planner: 0, Builder: 110, Inspector: 110, Other: 110});
+  assert.equal(stats.rows.get("Inspector · luna")?.cached, 80);
+  assert.equal(totalTokens(stats.roles), 330);
 });

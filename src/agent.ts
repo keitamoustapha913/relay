@@ -1,6 +1,15 @@
 import { briefReview } from "./goals/brief-review.ts";
 import { clearWorkerDrafts } from "./adaptive/files.ts";
-import {ensureChecks,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
+import { understandingSchema } from "./goals/guidance.ts";
+import { planIssue } from "./goals/adjudication.ts";
+import {policy,planLines} from "./goals/contracts.ts";
+import {linkTools} from "./goals/adequacy.ts";
+import {authorityConflicts} from "./goals/source-authority.ts";
+import {savedLogicIssues} from "./goals/governing.ts";
+import {authorize} from "./goals/witness.ts";
+import {completion,guardResume,inspectSaved} from "./goals/completion.ts";
+import {inspect,capture,regressionGuide} from "./goals/regression.ts";
+import {ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
@@ -10,10 +19,13 @@ import {observationGuide,withObservations,observe,checkCompletion} from "./goals
 import {seedRegistry} from "./goals/registry.ts";
 import {needsRecheck,reviewBlocked} from "./goals/readiness.ts";
 import { independentReading, type Reader } from "./goals/independent.ts";
-import {finalReview, readingPrompt, reviewGuide} from "./goals/coverage.ts";
+import {finalReview, readingPrompt, understandingPrompt, reviewGuide} from "./goals/coverage.ts";
 import {numbered, candidates} from "./goals/reconciliation.ts";
 import {draftSchema, reviewSchema, retryReview} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
+import { independentInspection, lunaReader } from "./goals/inspection.ts";
+import { openInspector } from "./goals/inspector.ts";
+import type { Evidence } from "./goals/evidence.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import {codexGuardTools,protection} from "./runtime/guard.ts";
@@ -40,7 +52,7 @@ import { approve, approvedDocument, checkPlan, documentText, instructions, makeP
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
 import { goalTurn as nativeTurn, type Messages } from "./goals/goal-turn.ts";
 import { liveProgress, addChat } from "./terminal/progress.ts";
-import { linkBuilder, sessionUsage, printUsage, splitLabel, type Usage } from "./codex/usage.ts";
+import { linkBuilder, sessionUsage, totalTokens, printUsage, splitLabel, type Usage } from "./codex/usage.ts";
 import { accent } from "./terminal/ui.ts";
 import { createTerminal, menu } from "./terminal/terminal.ts";
 import {preferences,apiModels} from "./execution/models.ts";
@@ -260,8 +272,7 @@ relay --version        Show the installed version`);
   function sessionTotal() {
     if(backend==="agents")return apiTokens;
     if (!usage) return context?.total;
-    const { Planner, Builder, Other } = usage.roles;
-    return Planner + Builder + Other;
+    return totalTokens(usage.roles);
   }
 
   // The SDK assigns the thread ID on the first turn.
@@ -422,12 +433,20 @@ relay --version        Show the installed version`);
     return true;
   }
 
+  function strategyCritic(id:string){
+    if(backend==="agents")return api.inspect;
+    return lunaReader(openInspector,home,id,()=>{
+      const name=listModels().find(m=>m.slug.includes("luna"))?.slug;
+      if(!name)throw Error("Luna is unavailable for independent plan review.");
+      return name;
+    });
+  }
   function switchedRoles(goal:Goal){
     const roles=goal.adaptive??goal.pair;
     return !!roles?.backend && roles.backend!==backend;
   }
   function readerFor(goal:Goal, start:()=>void):Reader {
-    return {open:opts=>openThread(opts), options:{...options,...(switchedRoles(goal)?{}:(goal.adaptive??goal.pair)?.planner)},home,start};
+    return {critic:strategyCritic, open:opts=>openThread(opts), options:{...options,...(switchedRoles(goal)?{}:(goal.adaptive??goal.pair)?.planner)},home,start};
   }
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
@@ -447,6 +466,16 @@ relay --version        Show the installed version`);
   async function reviewGoal(goal:Goal,revision=""){
     ensureLocal(goal.objective);
     const state=goal.autonomous!;
+    if(state.plan && goal.specification?.requirements){
+      const issues=[...savedLogicIssues(goal.specification.requirements),...authorityConflicts(goal.specification.requirements).values()];
+      if(issues.length){
+        terminalOutput.log("The saved interpretation needs another review before work can continue.", ...issues);
+        if(state.approved){
+          approvedDocument(goal);
+          resumeReview(goal);
+        }else delete state.plan;
+      }
+    }
     while(true){
       if(state.approved && (state.execution?.change || state.plannedAccess && state.plannedAccess!==goalAccess(goal))){
         approvedDocument(goal);
@@ -581,6 +610,7 @@ relay --version        Show the installed version`);
     ensureLocal(goal.objective);
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
+    guardResume(goal);
     ensureChecks(goal.specification);
     if (!goal.reportRun) startGoal(goal);
     conversation.goal = goal;
@@ -674,13 +704,19 @@ relay --version        Show the installed version`);
           {type:"text",text},...referenceInputs(goal)
         ],controller.signal,{chat:[],draft:"",notice:"",pending:[]},()=>{},()=>{},schema);
         return JSON.parse(checked.response);
-      },controller.signal);
+      },controller.signal,thread.id?strategyCritic(thread.id):undefined);
       if(change){
         addChat(messages,"Agent",changeSummary(change));
         terminalOutput.log(changeSummary(change));
       }
     }
     async function beforeWork(){
+      if(goal.specification?.protocol){
+        checkOriginal(goal);
+        const issue=planIssue(goal.specification);
+        if(issue)throw Error(issue);
+      }
+      inspect(goal);
       const state=goal.autonomous;
       if(!state)return true;
       while(state.execution?.finding||messages.pending.length){
@@ -697,7 +733,7 @@ relay --version        Show the installed version`);
             {type:"text",text},...referenceInputs(goal)
           ],controller.signal,{...messages,pending:[],send:undefined,updateTokens(total){
             reviewTokens=Math.max(0,total-baseline);
-            messages.tokens=total;
+            messages.tokens=total+(usage?.roles.Inspector??0);
           }},id=>{
             if(!thread.id){thread=openThread(options,id,folder);remember();}
           },panel.update,schema).finally(panel.stop);
@@ -711,8 +747,11 @@ relay --version        Show the installed version`);
         };
         const decision=await read(decisionPrompt(goal,approved,queued),decisionSchema);
         if(controller.signal.aborted)return false;
-        const change=decision.revise && decision.outcome==="apply" && queued.length && goal.specification?.requirements?.length
-          ? await reviseApproved(goal,queued,decision,read,controller.signal)
+        // A clarification of an unresolved rule must update the saved interpretation
+        // before it can release work, even if the answer only clarifies existing scope.
+        const heldRevision=state.execution?.hold && state.execution.history.findLast(h=>h.decision.outcome==="ask")?.decision.revise;
+        const change=(decision.revise || heldRevision) && decision.outcome==="apply" && queued.length && goal.specification?.requirements?.length
+          ? await reviseApproved(goal,queued,decision,read,controller.signal,thread.id?strategyCritic(thread.id):undefined)
           : decide(goal,approved,queued,decision);
         if(change){
           const report=changeSummary(change);
@@ -803,20 +842,21 @@ relay --version        Show the installed version`);
             terminalOutput.log("Reviewed the request in one pass.");
           } else {
             const prompt = readingPrompt(goal);
-            const draft = await read(prompt,draftSchema);
+            const draft = await read(understandingPrompt(goal),understandingSchema(draftSchema));
             const reading = await independentReading(goal,draft.requirements,thread.id,
               readerFor(goal,()=>terminalOutput.log("Reading the original again in a separate session…")),controller.signal);
             terminalOutput.log("Checking for missing or changed requirements…");
-            const check=prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading);
+            const check=(retry:boolean)=>prompt+"\n"+reviewGuide(goal,draft.requirements,false,reading,draft.guidance,retry);
             await finalReview(goal,draft.requirements,reading,extra=>{
-              if (!extra) return read(check,reviewSchema);
+              if (!extra) return read(check(false),reviewSchema);
               const inputs=reading ?? {first:candidates(draft.requirements),second:[]};
-              return retryReview(numbered(inputs).map(r=>r.id),check+extra,read);
+              return retryReview(numbered(inputs).map(r=>r.id),check(true)+extra,read);
             },
-              ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal);
+              ()=>terminalOutput.log("Rechecking the original wording before starting…"),controller.signal,thread.id?strategyCritic(thread.id):undefined);
           }
         }
         terminalOutput.log(requirementList(goal));
+        terminalOutput.log(planLines(spec).join('\n'));
         if(needsRecheck(spec.review)){
           goal.status="paused";
           if(thread.id)saveGoal(thread.id,goal);
@@ -841,15 +881,37 @@ relay --version        Show the installed version`);
         saveRun(thread.id!);
         if (goal.status==="blocked") return showGoal(goal);
       }
+      const inspection=independentInspection();
+      inspection.start(goal);
+      if(thread.id && goal.specification?.inspection)saveRun(thread.id);
+      let luna:string|undefined;
+      const inspectChanges=async(observations:Evidence[],final:boolean)=>{
+        if(!thread.id||!goal.specification?.inspection)return;
+        const read=backend==="agents"?api.inspect:lunaReader(openInspector,home,thread.id,()=>{
+          messages.notice="Luna is checking what changed against your requirements.";
+          messages.refresh?.();
+          luna??=listModels().find(m=>m.slug.includes("luna"))?.slug;
+          if(!luna)throw Error("Luna unavailable");
+          return luna;
+        });
+        const state=goal.specification.inspection, before=state.calls, tokens=state.tokens;
+        await inspection.review(goal,observations,final,read,controller.signal);
+        if(state.calls!==before){
+          if(messages.roles)messages.roles.Inspector+=state.tokens-tokens;
+          messages.tokens=(messages.tokens??0)+state.tokens-tokens;
+          messages.notice=state.pending??"Inspection complete. See /goal review for details.";
+          messages.refresh?.();
+        }
+      };
       if (goal.adaptive) {
         const stats=goal.adaptive;
         const choice=goal.autonomous!.plan!.schedule!.strategy==="solo" ? stats.planner : stats.builder;
         messages.status=status(switchedRoles(goal)?options.model??labels[backend]:describe(choice));
-        messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:0};
-        messages.tokens=stats.plannerTokens+stats.builderTokens;
+        messages.roles={Planner:stats.plannerTokens,Builder:stats.builderTokens,Other:0,Inspector:goal.specification?.inspection?.tokens??0};
+        messages.tokens=totalTokens(messages.roles);
         const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
-          await execute(goal,{usageDelta:backend==="agents",turn:goalTurn,beforeWork,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
+          await execute(goal,{usageDelta:backend==="agents",turn:goalTurn,beforeWork,inspectChanges,cli,home,thread:thread.id,options,folder,signal:controller.signal,messages,
             started(id) {
               thread=openThread(options,id,folder);
               remember();
@@ -888,21 +950,26 @@ relay --version        Show the installed version`);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
-        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning)].filter(Boolean).join("\n");
+        const guide=[observationGuide(goal,planning),verificationGuide(goal,planning),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
         messages.tokens = sessionTotal() ?? messages.tokens;
         if (pair) {
-          const base = { ...((backend==="agents"?messages.roles:usage?.roles) ?? { Planner: 0, Builder: 0, Other: 0 }) };
-          const before = isolated ? 0 : context?.total ?? 0;
+          const base = { ...((backend==="agents"?messages.roles:usage?.roles) ?? { Planner: 0, Builder: 0, Inspector: 0, Other: 0 }) };
+          const before = isolated || backend==="agents" ? 0 : context?.total ?? 0;
           const key = planning ? "Planner" : "Builder";
           messages.roles = { ...base };
           messages.updateTokens = total => {
             const added = Math.max(0, total - before);
             messages.roles![key] = base[key] + added;
-            messages.tokens = base.Planner + base.Builder + base.Other + added;
+            messages.tokens = totalTokens(base) + added;
+          };
+        } else {
+          // The SDK reports this thread only. Luna runs in a separate thread.
+          messages.updateTokens = total => {
+            messages.tokens = backend==="agents" ? (messages.tokens??0)+total : total + (usage?.roles.Inspector ?? 0);
           };
         }
         messages.status = status(role && !switched ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,
@@ -923,7 +990,8 @@ relay --version        Show the installed version`);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
+            }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema), isolated ? "isolated" : pair ? "shared" : undefined,
+            undefined, () => verificationGuide(goal, planning, undefined, true)).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
           const problem=goal.autonomous&&JSON.parse(turn.response).conflict?.trim();
           if(problem){
@@ -976,8 +1044,13 @@ relay --version        Show the installed version`);
             delete goal.reconciled;
             const report=JSON.parse(turn.response);
             linkFiles(goal,report.artifacts);
+            inspect(goal);
+            linkTools(report.verification,turn.receipts);
+            linkTools(report.observations,turn.receipts);
             observe(goal,report.observations);
             recordVerification(goal,report.verification);
+            recordDiscoveries(goal,report.discoveries,undefined,turn.observations);
+            capture(goal,report.trackedFiles);
             if(!goal.autonomous&&goal.specification&&report.revise){
               const sent=messages.pending.slice(0,turn.included).filter(m=>!turn.unsent.includes(m));
               if(sent.length){
@@ -989,6 +1062,7 @@ relay --version        Show the installed version`);
               if (goal.status === "blocked" && !pair.unavailable) terminalOutput.log("Stopped after two attempts without new results.");
             }
           }
+          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done");
           checkCompletion(goal);
           checkReceipts(goal);
           conversation.goal = goal;
@@ -1098,6 +1172,8 @@ relay --version        Show the installed version`);
     // Planning can pause before Codex assigns a thread.
     const pending = !thread.id && (conversation.goal?.specification || conversation.goal?.adaptive) ? conversation.goal : undefined;
     const saved = loadGoal(chatId()) ?? pending;
+    if(saved?.specification?.integrityIssue && command!=="clear")return terminalOutput.error(saved.specification.integrityIssue);
+    if(saved&&(command==="status"||/^resume(?:\s|$)/.test(command)))inspectSaved(saved);
     const report = reviewRequest(saved, command);
     if (report !== undefined) {
       terminalOutput.log(report);
@@ -1135,6 +1211,15 @@ relay --version        Show the installed version`);
     if (/^resume(?:\s|$)/.test(command)) {
       if (!saved || saved.status === "done") return terminalOutput.log("No unfinished goal to resume.");
       const guidance = command.slice(6).trim();
+      if(saved.specification?.protocol && /^expert [a-f0-9]{64} /.test(guidance)){
+        if(!authorize(saved.specification,[{who:"You",text:guidance}]))return terminalOutput.log("The expert signature did not match a current review.");
+        inspect(saved);
+        capture(saved);
+        if(completion(saved).state==="clear")saved.status="done";
+        if(thread.id)saveGoal(thread.id,saved);
+        track(saved,saved.status==="done"?"done":"blocked");
+        return showGoal(saved);
+      }
       return saved.autonomous ? reviewGoal(saved, guidance) : runGoal(saved, guidance);
     }
     if (saved && saved.status !== "done") {
@@ -1171,6 +1256,7 @@ relay --version        Show the installed version`);
     if (!objective) return;
     const goal: Goal = { ...goalInput(objective), step: 0, status: "paused" };
     preserve(goal);
+    goal.specification!.protocol=policy(goal.objective);
     startGoal(goal);
     for(const file of goal.specification!.files) if(!file.copy) terminalOutput.log("Saved path only (private, unsupported, linked or too large):",file.original);
     if (goal.references.length) terminalOutput.log("Attached:", goal.references.join(", "));
@@ -1210,7 +1296,7 @@ relay --version        Show the installed version`);
     const savedGoal = loadGoal(chatId());
     if (savedGoal && savedGoal.status !== "done") {
       showGoal(savedGoal);
-      terminalOutput.log("Use /goal resume to continue.");
+      if(!savedGoal.specification?.integrityIssue)terminalOutput.log("Use /goal resume to continue.");
     }
   }
 

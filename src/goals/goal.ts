@@ -1,8 +1,13 @@
-import {assessment,counts,saveStates} from "./verification.ts";
+import {inspectionLines} from "./inspection.ts";
+import {decodeRecord,encodeRecord,damaged} from "./record.ts";
+import {approvedDocument} from "./autonomous.ts";
+import {inspectSaved,completionLine} from "./completion.ts";
+import {regressionLines} from "./regression.ts";
+import {assessment,counts,saveStates,ensureChecks} from "./verification.ts";
 import {changeGuide} from "./changes.ts";
-import {collect,explain} from "./governing.ts";
+import {collect,explain,discoveryContext} from "./governing.ts";
 import {checks} from "./observations.ts";
-import { requirementList, sourcePath, sourceGuide, type Specification } from "./specification.ts";
+import { checkOriginal,indexes,requirementList, sourcePath, sourceGuide, type Specification } from "./specification.ts";
 import { metrics } from "../adaptive/schedule.ts";
 import { output as terminalOutput } from "../terminal/output.ts";
 import { rmSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -10,7 +15,8 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import type { UserInput } from "@openai/codex-sdk";
 
-const fields = ["current", "verified", "decisions", "remaining", "next"] as const;
+import {fields,checkpointSchema} from "./checkpoint-schema.ts";
+export {checkpointSchema};
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
@@ -35,10 +41,46 @@ export type Goal = {
 
 export const directory = resolve(process.env.CODEX_HOME || resolve(homedir(), ".codex"), "terminal-goals");
 
+// Never expose a damaged payload to the planner, terminal or save path.
+function unavailable(issue:string):Goal{
+  return {objective:"Saved goal unavailable",references:[],status:"blocked",step:0,
+    specification:{id:"",files:[],integrityIssue:issue}};
+}
+export function restoreGoal(goal:Goal,legacy:boolean){
+  if(typeof goal?.objective!=="string"||!Array.isArray(goal.references)||!Number.isInteger(goal.step)||
+    !["continue","blocked","done","paused"].includes(goal.status))throw Error(damaged);
+  const spec=goal.specification;
+  if(spec){
+    if(!Array.isArray(spec.files))throw Error(damaged);
+    checkOriginal(goal);
+    if(spec.indexDigest)indexes(goal);
+    if(legacy){
+      // Earlier formats had no whole-record checksum. Retain the reports
+      // for context, but no legacy pass, waiver or cached verdict is proof.
+      for(const check of spec.verification?.checks??[]){
+        for(const report of check.reports)delete report.audit;
+      }
+      for(const sample of [...(spec.observations??[]),...(spec.earlierChecks??[])])delete sample.audit;
+      for(const d of spec.discoveries??[])delete d.audit;
+      if(spec.reviews)spec.reviews.cache=[];
+    }
+    if(!spec.verification&&spec.requirements?.some(r=>r.revision))ensureChecks(spec);
+    const issue=inspectSaved(goal);
+    if(issue)return goal;
+    if(spec.verification)saveStates(spec);
+  }
+  if(goal.autonomous?.approved)approvedDocument(goal);
+  return goal;
+}
+
 export function loadGoal(id: string | null): Goal | undefined {
   if (!id) return;
   const path = resolve(directory, id + ".json");
-  if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8"));
+  if(!existsSync(path))return;
+  try{
+    const {data,legacy}=decodeRecord<Goal>("goal:"+id,readFileSync(path,"utf8"));
+    return restoreGoal(data,legacy);
+  }catch{return unavailable(damaged);}
 }
 
 export function clearGoal(id: string) {
@@ -46,11 +88,12 @@ export function clearGoal(id: string) {
 }
 
 export function saveGoal(id: string, goal: Goal) {
+  if(goal.specification?.integrityIssue)throw Error(goal.specification.integrityIssue);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = resolve(directory, id + ".json");
   saveStates(goal.specification);
   const temp = path + "." + process.pid + ".tmp";
-  writeFileSync(temp, JSON.stringify(goal), { mode: 0o600 });
+  writeFileSync(temp, encodeRecord("goal:"+id,goal), { mode: 0o600, flush:true });
   renameSync(temp, path);
 }
 
@@ -60,6 +103,7 @@ export function goalTitle(goal: Goal) {
 }
 
 export function showGoal(goal: Goal, deferAnswer=false) {
+  if(goal.specification?.integrityIssue)return terminalOutput.error(goal.specification.integrityIssue);
   const report=goal.specification?checks(goal.specification):[];
   const status = { continue: "Step finished", blocked: "Needs attention", done: report.length?"Work finished":"Goal reached", paused: "Paused" };
   if (goal.finalAnswer && goal.status === "done") {
@@ -70,6 +114,9 @@ export function showGoal(goal: Goal, deferAnswer=false) {
   }
   terminalOutput.log(`Your goal: ${goalTitle(goal)}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
   if(goal.specification?.verification)terminalOutput.log(counts(assessment(goal.specification)));
+  if(goal.specification?.verification && goal.status!=="continue")terminalOutput.log(completionLine(goal));
+  if(goal.status!=="continue")for(const line of inspectionLines(goal.specification))terminalOutput.log(line);
+  if(goal.specification?.regression)for(const line of regressionLines(goal.specification).slice(0,2))terminalOutput.log(line);
   for(const line of report)terminalOutput.log(line);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
   if (goal.specification) terminalOutput.log(goal.autonomous?.approved?"Approved requirements ·":"Draft requirements ·", goal.specification.requirements?.length ?? "pending", "· /goal review");
@@ -84,7 +131,7 @@ export function showGoal(goal: Goal, deferAnswer=false) {
     const partial=goal.autonomous.partial;
     if(partial)terminalOutput.log("Limited approval · Original steps "+partial.numbers.join(", ")+" only. "+(partial.original.steps.length-partial.numbers.length)+" on hold. Use /goal review for details.");
   }
-  if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule));
+  if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule,goal.specification?.inspection?.tokens));
   const note=goal.reconciled??goal.note;
   if (!note) return;
   const labels = { current: "Progress", verified: "What worked", decisions: "What we learned", remaining: "Still left", next: "Next" };
@@ -96,15 +143,6 @@ export function referencePath(input: string) {
   if (!statSync(path).isFile()) throw new Error("Expected a file: " + path);
   return path;
 }
-
-export const checkpointSchema = {
-  type: "object", additionalProperties: false,
-  required: ["status", ...fields],
-  properties: {
-    status: { type: "string", enum: ["continue", "blocked", "done"] },
-    ...Object.fromEntries(fields.map(key => [key, { type: "string" }])),
-  },
-};
 
 export const defaultGoalSchema={
   ...checkpointSchema,
@@ -120,7 +158,7 @@ export function handoff(goal: Goal, guidance = ""): UserInput[] {
     ? readFileSync(sourcePath(spec,spec.files[0]),"utf8").trim().split(/\s+/) : [];
   const roots = !goal.autonomous && spec?.graph
     ? spec.requirements?.filter(r => r.meaning?.scope?.feature).map(r => r.id) : undefined;
-  const summary = roots?.length ? explain(collect(spec!,roots),false).join("\n") : "";
+  const summary = [roots?.length ? explain(collect(spec!,roots),false).join("\n") : "", !goal.autonomous && discoveryContext(spec)].filter(Boolean).join("\n");
   const input: UserInput[] = [{
     type: "text",
     text: `Goal: ${spec?.clarifications?.length && !goal.autonomous ? "Use the current reviewed requirements below. Later corrections supersede earlier values throughout the work and reply. Do not repeat replaced values." : goal.objective}

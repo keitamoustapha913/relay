@@ -1,0 +1,414 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { traceMethod } from "../src/goals/transparency.ts";
+import { toolEvidence, snapshot, type Evidence } from "../src/goals/evidence.ts";
+import type { Goal } from "../src/goals/goal.ts";
+import type { Verdict } from "../src/goals/adequacy.ts";
+import type { Inspector } from "../src/goals/inspection.ts";
+const home = mkdtempSync(join(tmpdir(), "relay-source-"));
+process.env.CODEX_HOME = join(home, ".codex");
+test.after(() => rmSync(home, { force: true, recursive: true }));
+const { preserve, reviewRequest } = await import("../src/goals/specification.ts");
+const { applyReview } = await import("../src/goals/coverage.ts");
+const { linkTools } = await import("../src/goals/adequacy.ts");
+const { recordVerification, assessment, verificationGuide, withVerification } = await import(
+  "../src/goals/verification.ts"
+);
+const { checkpointSchema, saveGoal, loadGoal } = await import("../src/goals/goal.ts");
+const { completion } = await import("../src/goals/completion.ts");
+const { reviewMethods } = await import("../src/goals/methods.ts");
+const { independentInspection } = await import("../src/goals/inspection.ts");
+const { capture, inspect } = await import("../src/goals/regression.ts");
+const { supported } = await import("./reviewed.ts");
+const signal = new AbortController().signal;
+function project(files: Record<string, string>) {
+  const root = mkdtempSync(join(home, "project-"));
+  for (const [path, value] of Object.entries(files)) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), value);
+  }
+  return root;
+}
+function make(text = "All deleted records must be removed.") {
+  const g: Goal = { objective: text, step: 0, references: [], status: "paused" };
+  preserve(g);
+  applyReview(
+    g,
+    [
+      {
+        text,
+        quote: text,
+        state: "specified",
+        kind: "required",
+        source: "P",
+        condition: "",
+        exception: "",
+        groups: [],
+        links: [],
+      },
+    ],
+    { questions: [], findings: [], limitations: [], allowed: "Use it", forbidden: "Break it" },
+  );
+  return g;
+}
+const command = (command: string, aggregatedOutput = "Records left: zero", exitCode = 0) =>
+  toolEvidence({ type: "commandExecution", command, aggregatedOutput, exitCode })!;
+function submit(goal: Goal, tools: Evidence[], alternativeReceipt = "", artifact = "Exported data") {
+  const report = {
+    id: "VER-0001",
+    version: 1,
+    method: "Inspect every record and check the result",
+    artifact,
+    observed: tools[0].text,
+    result: "passed",
+    implementation: "implemented",
+    limitation: "",
+    receipt: tools[0].text,
+    alternativeReceipt,
+  };
+  linkTools([report], tools);
+  recordVerification(goal, [report]);
+}
+const respond = (v: Partial<Verdict> = {}) => ({
+  response: JSON.stringify({
+    reviews: [{ id: 0, ...supported, ...(v.basis === "alternative" ? { facts: [11] } : {}), ...v }],
+  }),
+  tokens: 10,
+});
+const read: Inspector = async () => respond();
+const audit = (g: Goal) => assessment(g.specification!).items[0].report?.audit!;
+test("a real query filter hidden behind a helper reaches the same review and changing it invalidates a saved decision", async () => {
+  const root = project({
+    "verify.mjs": "import {count} from './db.mjs';console.log('Records left:', count());",
+    "db.mjs": "export const count=()=>[].length;",
+  });
+  const g = make(),
+    s = g.specification!,
+    session = independentInspection(root);
+  session.start(g);
+  const run = () =>
+    command("node verify.mjs", execFileSync(process.execPath, ["verify.mjs"], { cwd: root, encoding: "utf8" }));
+  submit(g, [run()]);
+  let prompt = "";
+  await session.review(
+    g,
+    [],
+    false,
+    async (p) => {
+      prompt = p;
+      return respond();
+    },
+    signal,
+  );
+  assert.match(prompt, /export const count/);
+  assert.equal(completion(g).state, "clear");
+  assert.equal(s.reviews!.calls, 1);
+  assert.ok(s.regression!.watches.some((w) => w.file === "db.mjs"));
+  assert.doesNotMatch(JSON.stringify(s), /export const count/);
+  saveGoal("script", g);
+  const next = loadGoal("script")!,
+    spec = next.specification!;
+  submit(next, [run()]);
+  await reviewMethods(spec, read, signal, snapshot(root));
+  assert.equal(spec.reviews!.calls, 1);
+  writeFileSync(join(root, "db.mjs"), "export const count=()=>[{active:false}].filter(r=>r.active).length;");
+  inspect(next, root);
+  assert.notEqual(completion(next).state, "clear");
+  submit(next, [run()]);
+  await reviewMethods(
+    spec,
+    async (p) => {
+      prompt = p;
+      return respond({
+        basis: "neither",
+        outcome: "unverified",
+        concern: "evidence",
+        rule: "R001",
+        assumptions: "The query silently skips inactive rows.",
+        conclusion: "unsupported",
+        recommendation: "Count all records directly.",
+      });
+    },
+    signal,
+    snapshot(root),
+  );
+  assert.match(prompt, /filter\(r=>r.active\)/);
+  assert.match(verificationGuide(next), /skips inactive rows/);
+  assert.equal(spec.reviews!.calls, 2);
+  assert.equal(completion(next).state, "checks");
+});
+test("local imports, nested package commands, conditions, SQL and settings stay bounded and cycles terminate", () => {
+  const root = project({
+    "package.json": JSON.stringify({ scripts: { test: "node src/check.js", unrelated: "omit-this" } }),
+    "src/check.js": "import './helper.js';",
+    "src/helper.js": "require('./check.js'); read('sql/customers.sql');read('base.json');",
+    "sql/customers.sql": "SELECT * FROM customers WHERE active = true",
+    "base.json": '{"extends":"settings.json"}',
+    "settings.json": '{"days":20}',
+    "unrelated.txt": "do not send",
+  });
+  const r = traceMethod(snapshot(root), { method: "/bin/bash -lc 'npm test'", output: "All records removed" });
+  assert.deepEqual(r.gaps, []);
+  assert.equal(r.files.length, 6);
+  assert.match(JSON.stringify(r.files), /WHERE active = true/);
+  assert.match(JSON.stringify(r.files), /days/);
+  assert.doesNotMatch(JSON.stringify(r.files), /omit-this|do not send/);
+});
+test("spreadsheet source ranges and decimal values are recomputed without running formulas", () => {
+  const root = project({
+    "fees.csv": "Item,Price\nA,0.10\nB,0.20\nC,55\nTotal,=SUM(B2:B3)",
+    "check.py": "from amounts import calculate\ncalculate()",
+    "amounts.py": "open('fees.csv').read()",
+  });
+  const r = traceMethod(snapshot(root), { method: "python check.py", output: "Sum is 0.30" });
+  assert.match(r.independent.join(" "), /B5 =SUM\(B2:B3\) recalculated 0.30/);
+  assert.match(JSON.stringify(r.files), /C,55/);
+});
+test("a shell error and an effective override are both visible", () => {
+  const root = project({
+    "check.sh": "source defaults.sh\n. overrides.sh\nvalidate || true",
+    "defaults.sh": "MODE=production",
+    "overrides.sh": "MODE=testing",
+  });
+  const r = traceMethod(snapshot(root), { method: "bash check.sh", output: "Settings verified." });
+  assert.equal(r.files.length, 3);
+  assert.match(JSON.stringify(r.files), /validate \|\| true/);
+});
+test("independent read and word count catch conflicts before spending tokens", async () => {
+  const root = project({ "guide.md": "Line one\nLine two\n" });
+  for (const [cmd, text] of [
+    ["cat guide.md", "Line one is the entire guide."],
+    ["wc -l guide.md", "0 guide.md"],
+  ]) {
+    const g = make();
+    submit(g, [command(cmd, text)]);
+    await reviewMethods(g.specification!, read, signal, snapshot(root));
+    assert.equal(audit(g).confidence, "conflicting");
+    assert.equal(g.specification!.reviews!.calls, 0);
+    assert.equal(completion(g).state, "checks");
+  }
+});
+test("a missing method needs a distinct successful alternative; a repeated script, an echo or another worker cannot rescue it", async () => {
+  const root = project({ "guide.md": "Owner: Pat\nBackup: Lin" });
+  const primary = command("node unavailable.js", "Owner and backup verified");
+  for (const tools of [
+    [primary],
+    [primary, command("echo fixed", "Owner: Pat")],
+    [primary, command("cat guide.md", "Owner: Pat", 1)],
+    [primary, command("node unavailable.js", "Owner: Pat")],
+  ]) {
+    const g = make();
+    submit(g, tools, "Owner: Pat");
+    await reviewMethods(g.specification!, read, signal, snapshot(root));
+    assert.equal(g.specification!.reviews!.calls, 0);
+    assert.notEqual(completion(g).state, "clear");
+  }
+  const g = make("Name the owner and backup in the guide.");
+  assert.match(JSON.stringify(withVerification(g, checkpointSchema)), /alternativeReceipt/);
+  submit(g, [primary, command("cat guide.md", "Owner: Pat\nBackup: Lin")], "Owner: Pat");
+  let seen = "";
+  await reviewMethods(
+    g.specification!,
+    async (p) => {
+      seen = p;
+      return respond({ basis: "alternative", reason: "The original guide lists both contacts." });
+    },
+    signal,
+    snapshot(root),
+  );
+  assert.match(seen, /Backup: Lin/);
+  assert.match(seen, /unavailable or private/);
+  assert.equal(g.specification!.reviews!.calls, 1);
+  assert.equal(completion(g).state, "clear");
+  assert.match(reviewRequest(g, "review R001")!, /Confidence high.*guide.md/);
+});
+test("two checks using the same helper are not independent", async () => {
+  const root = project({
+    "a.js": "require('./lib.js')",
+    "b.js": "require('./lib.js')",
+    "lib.js": "countOnlyActive()",
+  });
+  const g = make();
+  submit(g, [command("node a.js"), command("node b.js", "Nothing remains.")], "Nothing remains.");
+  await reviewMethods(g.specification!, read, signal, snapshot(root));
+  assert.equal(g.specification!.reviews!.calls, 0);
+  assert.match(verificationGuide(g), /same implementation/);
+});
+test("assumptions and unsupported confidence cannot be overruled by a positive conclusion", async () => {
+  const root = project({ "check.js": "verify()" });
+  for (const v of [
+    { basis: "both" as const },
+    { basis: "neither" as const },
+    { assumptions: "Unknown input range" },
+  ]) {
+    const g = make();
+    submit(g, [command("node check.js")]);
+    await reviewMethods(g.specification!, async () => respond(v), signal, snapshot(root));
+    assert.equal(completion(g).state, "checks");
+    assert.equal(audit(g).confidence, "limited");
+  }
+});
+test("safe browser actions, query filters and research passages are available without headers or secret fields", async () => {
+  const g = make(),
+    root = project({ "notes.md": "[Study](study.txt)", "study.txt": "Responses: 90 of 100." });
+  const item = toolEvidence({
+    type: "mcpToolCall",
+    server: "browser",
+    tool: "inspect",
+    arguments: {
+      action: "click",
+      selector: "#reveal",
+      query: "SELECT COUNT(*) FROM respondents",
+      passage: "Observed result",
+      file: "notes.md",
+      headers: "private-marker",
+      filter: "token=private-marker",
+    },
+    result: { content: [{ text: "Responses: 90 of 100." }] },
+  })!;
+  submit(g, [item]);
+  let seen = "";
+  await reviewMethods(
+    g.specification!,
+    async (p) => {
+      seen = p;
+      return respond();
+    },
+    signal,
+    snapshot(root),
+  );
+  assert.match(seen, /#reveal/);
+  assert.match(seen, /SELECT COUNT/);
+  assert.match(seen, /study.txt/);
+  assert.doesNotMatch(seen, /private-marker/);
+  assert.doesNotMatch(JSON.stringify(g), /#reveal|private-marker/);
+});
+test("outside, ignored, sensitive, hidden and linked scripts stay unavailable and cannot grant a pass", async () => {
+  const root = project({
+    "private.js": 'const apiKey="private-marker"',
+    ".hidden.js": "private-marker",
+    "ignored.js": "private-marker",
+    ".gitignore": "ignored.js",
+  });
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  writeFileSync(join(home, "outside.js"), "private-marker");
+  symlinkSync(join(home, "outside.js"), join(root, "link.js"));
+  for (const path of ["../outside.js", "private.js", ".hidden.js", "ignored.js", "link.js"]) {
+    const g = make();
+    submit(g, [command("node " + path)]);
+    await reviewMethods(g.specification!, read, signal, snapshot(root));
+    assert.equal(g.specification!.reviews!.calls, 0, path);
+    assert.equal(completion(g).state, "checks");
+    assert.doesNotMatch(JSON.stringify(g), /private-marker/);
+  }
+});
+test("a method edited while Luna is reading it cannot certify the new version", async () => {
+  const root = project({ "check.js": "verifyEverything()" }),
+    g = make();
+  submit(g, [command("node check.js")]);
+  await reviewMethods(
+    g.specification!,
+    async () => {
+      writeFileSync(join(root, "check.js"), "verifyOnlyActive()");
+      return respond();
+    },
+    signal,
+    snapshot(root),
+  );
+  assert.equal(audit(g).confidence, "conflicting");
+  assert.equal(completion(g).state, "checks");
+});
+test("a long or incomplete method has a bounded excerpt and cannot silently pass", async () => {
+  const root = project({
+    "check.py": "# comment\n".repeat(600) + "rows = query('SELECT * FROM customers WHERE active=true')",
+  });
+  const r = traceMethod(snapshot(root), { method: "python3 check.py", output: "Reported zero rows" });
+  assert.ok(r.files[0].excerpt.length <= 2200);
+  assert.match(r.files[0].excerpt, /WHERE active/);
+  assert.ok(r.gaps.length);
+  const g = make();
+  submit(g, [command("python3 check.py")]);
+  await reviewMethods(g.specification!, read, signal, snapshot(root));
+  assert.equal(completion(g).state, "checks");
+});
+test("an independent full read can address a stated weakness in a script only when the alternative is itself sufficient", async () => {
+  const root = project({ "guide.md": "Owner: Pat\nBackup: Lin\n", "check.mjs": "verify();" });
+  const receipt = "Owner: Pat\nBackup: Lin";
+  for (const basis of ["primary", "alternative"] as const) {
+    const g = make("Name both contacts in the guide.");
+    const report = {
+      id: "VER-0001",
+      version: 1,
+      method: "Ran the check and separately read the whole guide.",
+      artifact: "guide.md",
+      observed: "Both named contacts are listed.",
+      result: "passed",
+      implementation: "implemented",
+      limitation: "The script cannot detect duplicate roles.",
+      receipt,
+      alternativeReceipt: "Backup: Lin\nverify();",
+    };
+    linkTools(
+      [report],
+      [command("node check.mjs", receipt), command("cat guide.md; cat check.mjs", receipt + "\nverify();")],
+    );
+    recordVerification(g, [report]);
+    await reviewMethods(g.specification!, async () => respond({ basis }), signal, snapshot(root));
+    assert.equal(completion(g).state === "clear", basis === "alternative");
+  }
+});
+test("shared helper excerpts are sent once inside a batch, and neither sources nor tool parameters become cached text", async () => {
+  const root = project({ "check.js": "// " + "x".repeat(90) + "\ninspectAllRows()" });
+  const g = make();
+  const { evaluateMethods, attach } = await import("../src/goals/adequacy.ts");
+  const targets = [{}, {}];
+  const item = command("node check.js");
+  let seen = "";
+  const requests = targets.map((target, id) => {
+    attach(target, {}, item.text, [item]);
+    return { target, binding: "v" + id, scope: "target " + id, claim: "No missing rows", revision: 1 };
+  });
+  await evaluateMethods(
+    g.specification!,
+    requests,
+    async (p) => {
+      seen = p;
+      return { response: JSON.stringify({ reviews: targets.map((_, id) => ({ ...supported, id })) }), tokens: 29 };
+    },
+    signal,
+    snapshot(root),
+  );
+  assert.equal(seen.split("inspectAllRows").length - 1, 1);
+  assert.match(seen, /identicalSourceInCase/);
+  assert.equal(g.specification!.reviews!.calls, 1);
+  assert.doesNotMatch(JSON.stringify(g), /inspectAllRows/);
+});
+
+test("an incidental source excerpt cannot independently justify dropping a governing rule", async () => {
+  const { evaluateMethods, attach, accepted } = await import("../src/goals/adequacy.ts");
+  const root = project({ "component.ts": "export const title = 'public';" });
+  const target: { audit?: import("../src/goals/adequacy.ts").Audit } = {};
+  const tool = command("inspect-label", "Label says public.");
+  attach(target, { artifact: "component.ts" }, tool.text, [tool]);
+  await evaluateMethods(
+    make().specification!,
+    [
+      {
+        target,
+        scope: { exclude: ["restricted"], rules: [{ id: "R001" }] },
+        binding: "1",
+        revision: 1,
+        claim: "public",
+      },
+    ],
+    async () => respond({ basis: "alternative" }),
+    signal,
+    snapshot(root),
+  );
+  assert.equal(accepted(target.audit), false);
+  assert.equal(target.audit?.confidence, "limited");
+});

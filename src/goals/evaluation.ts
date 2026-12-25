@@ -1,3 +1,4 @@
+import { coverage } from "./applicability.ts";
 import { current, waived } from "./conflicts.ts";
 import { executable } from "./formalization.ts";
 import { combine, evaluate, type Truth } from "./logic.ts";
@@ -27,11 +28,10 @@ export function results(spec: Specification) {
         const facts = parseFacts(o.facts);
         const evaluateCase = (expr: typeof expression, data: unknown, sample: string) => {
           const tree = evaluate(expr, data);
-          const trigger: Truth =
-            row.meaning?.scope && expr[0] === "implies" ? (tree.children[0]?.value ?? "unknown") : true;
+          const trigger: Truth = expr[0] === "implies" ? (tree.children[0]?.value ?? "unknown") : true;
           const exemption = waived(spec, row.id, data);
           const applies = combine("all_of", [trigger, exemption === "unknown" ? exemption : !exemption]);
-          return { ...o, sample, tree, applies, exemption };
+          return { ...o, sample, tree, applies, exemption, expr };
         };
         if (
           expression[0] === "forall" &&
@@ -55,7 +55,24 @@ export function results(spec: Specification) {
       c.applies === false ? [] : [c.applies === "unknown" ? ("unknown" as const) : c.tree.value],
     );
     const gap = spec.observationGaps?.includes(row.id + "@" + row.revision);
-    const value: Truth = values.length ? combine("all_of", gap ? [...values, "unknown"] : values) : "unknown";
-    return { row, cases, value, gap };
+    const applicable: Truth = values.length ? combine("all_of", gap ? [...values, "unknown"] : values) : "unknown";
+    const eligible = cases.filter((c) => c.exemption === false);
+    const logical = eligible.length
+      ? combine(
+          "all_of",
+          eligible.map((c) => c.tree.value),
+        )
+      : "unknown";
+    // Universal rules with per-member exceptions were expanded above. Use
+    // the actual member expression and ignore only established waivers.
+    const evidence = coverage(
+      eligible[0]?.expr ?? row.meaning!.logic!,
+      eligible.map((c) => c.tree),
+    );
+    if (cases.some((c) => c.applies === "unknown" && c.exemption === "unknown"))
+      evidence.missing.unshift("Confirm which cases qualify for the exception and whether the list is complete.");
+    if (gap) evidence.missing.unshift("Replace the incomplete observation with a valid measurement.");
+    const value: Truth = applicable === true && evidence.missing.length ? "unknown" : applicable;
+    return { row, cases, value, gap, logical, coverage: evidence };
   });
 }

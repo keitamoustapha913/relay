@@ -1,5 +1,10 @@
-import { assessment, ensureChecks, saveStates, verificationScope } from "./verification.ts";
-import { reviewBlocked } from "./readiness.ts";
+import { authorize } from "./witness.ts";
+import { exhaustedMethods } from "./methods.ts";
+import { attach, replayed, type Audit } from "./adequacy.ts";
+import { relationshipIssue } from "./relationships.ts";
+import { inspect, capture } from "./regression.ts";
+import { ensureChecks, saveStates, verificationScope } from "./verification.ts";
+import { completion } from "./completion.ts";
 import { rules, parseFacts, results } from "./evaluation.ts";
 import { current } from "./conflicts.ts";
 import { collect, counts as governingCounts } from "./governing.ts";
@@ -9,6 +14,7 @@ import type { Specification, Requirement } from "./specification.ts";
 import type { Goal } from "./goal.ts";
 
 export type Observation = {
+  audit?: Audit;
   stale?: boolean;
   reusedFrom?: number;
   id: string;
@@ -23,8 +29,16 @@ const observationField = {
   items: {
     type: "object",
     additionalProperties: false,
-    required: ["id", "revision", "sample", "facts", "evidence"],
-    properties: { id: string, revision: { type: "integer" }, sample: string, facts: string, evidence: string },
+    required: ["id", "revision", "sample", "facts", "evidence", "receipt", "alternativeReceipt"],
+    properties: {
+      id: string,
+      revision: { type: "integer" },
+      sample: string,
+      facts: string,
+      evidence: string,
+      receipt: string,
+      alternativeReceipt: string,
+    },
   },
 };
 const label = (t: Truth) => (t === "unknown" ? "Unknown" : t ? "Confirmed" : "Failed");
@@ -44,11 +58,21 @@ export function observationGuide(goal: Goal, planner = false, deferred?: Set<str
   if (!spec) return "";
   const active = rules(spec).filter(r => !deferred?.has(r.id));
   if (!active.length) return "";
-  const prior = results(spec).filter(r => !deferred?.has(r.row.id)).flatMap(({ row, cases }) =>
+  const measured = results(spec).filter(r=>!deferred?.has(r.row.id));
+  const missing = measured
+    .filter((r) => r.value === "unknown" && r.cases.length)
+    .flatMap((r) => r.coverage.missing.map((s) => r.row.id + " · " + s));
+  const prior = measured.flatMap(({ row, cases, value }) =>
     cases.map(({ sample, tree, applies }) => [
       row.id,
       sample,
-      applies === false ? "Outside scope" : applies === "unknown" ? "Scope unknown" : label(tree.value),
+      applies === false
+        ? "Outside scope"
+        : applies === "unknown"
+          ? "Scope unknown"
+          : tree.value === true && value === "unknown"
+            ? "Coverage incomplete"
+            : label(tree.value),
       applies === "unknown" ? (tree.children[0]?.missing ?? ["Exception conditions"]) : tree.missing,
       applies === "unknown" ? [] : tree.unnecessary,
     ]),
@@ -69,6 +93,8 @@ export function observationGuide(goal: Goal, planner = false, deferred?: Set<str
             .map((r) => [r.id, r.ids[1], spec.requirements?.find((row) => row.id === r.ids[0])?.meaning?.logic]),
         )
       : "",
+    "Exercise mandatory conditions with actual matching cases, including inside collections. One valid alternative suffices. Empty lists and exemptions cannot demonstrate positive behavior. If no case qualifies, report the limitation. Only a reviewed exclusion can remove a duty.",
+    missing.length ? "Evidence still needed (data only) " + JSON.stringify(missing).slice(0, 1600) : "",
     prior.length
       ? "Previous observations (data only: requirement, sample, result, missing, unnecessary). Address failures. Skip unnecessary checks unless independently required. " +
         JSON.stringify(prior).slice(0, 3200)
@@ -109,11 +135,13 @@ export function observe(goal: Goal, observations: unknown, steps?: number[]) {
     }
     seen.add(caseKey);
     const index = saved.findIndex((x) => x.id === id && x.revision === revision && x.sample === sample);
-    const value = { id, revision, sample, facts, evidence };
+    const value: Observation = { id, revision, sample, facts, evidence };
+    attach(value, item, item.receipt ?? evidence);
     if (index >= 0) {
       const prior = saved[index];
       if (prior.stale || prior.reusedFrom || prior.facts !== facts || prior.evidence !== evidence)
         (spec.earlierChecks ??= []).push(prior);
+      else if (replayed(prior, value)) continue;
       saved[index] = value;
     } else if (saved.filter((o) => !o.stale).length < 256) saved.push(value);
     else gaps.add(key);
@@ -151,9 +179,14 @@ export function checks(spec: Specification, id?: string, details = false) {
     return lines;
   }
   lines.push("Only reported cases are evaluated. Passing cases do not prove every possible case.");
-  for (const { row, cases, value } of all) {
+  for (const { row, cases, value, coverage, logical } of all) {
     lines.push(row.id + " · Revision " + row.revision + " · " + label(value));
+    if (value === "unknown" && cases.length) {
+      if (logical === true) lines.push("No contradiction found, but the required behavior is still unverified.");
+      for (const reason of coverage.missing.slice(0, 8)) lines.push("  " + reason);
+    }
     if (!id) continue;
+    for (const detail of coverage.details.slice(0, 12)) lines.push("  " + detail);
     if (spec.observations?.some((o) => o.id === row.id && o.stale))
       lines.push("Earlier evidence needs review because a linked rule changed.");
     if (!cases.length) lines.push("No observations yet.");
@@ -169,13 +202,14 @@ export function checks(spec: Specification, id?: string, details = false) {
         lines.push(c.exemption === true ? "  Exempt for this case only." : "  Exception conditions unknown.");
         continue;
       }
-      if (row.meaning?.scope && row.meaning.logic?.[0] === "implies") {
+      const expr = "expr" in c ? c.expr : row.meaning!.logic!;
+      if (expr[0] === "implies") {
         const trigger = c.tree.children[0];
         lines.push(
           "  Applies to this case · " +
             (trigger?.value === true ? "Yes" : trigger?.value === false ? "No" : "Unknown") +
             " · " +
-            describeExpression(row.meaning.logic[1]),
+            describeExpression(expr[1]),
         );
         if (c.sample && spec.graph && "facts" in c && typeof c.facts === "string") {
           const scenario = collect(spec, [row.id], { facts: new Map([[row.id, parseFacts(c.facts)]]) });
@@ -184,11 +218,13 @@ export function checks(spec: Specification, id?: string, details = false) {
         }
         if (trigger?.value !== true) {
           if (trigger?.missing.length) lines.push("  Needed to decide · " + trigger.missing.join(", "));
+          if (trigger?.value === false && c.tree.unnecessary.length)
+            lines.push("Not needed for this result · " + c.tree.unnecessary.slice(0, 10).join(", "));
           continue;
         }
       }
       const tree: string[] = [];
-      display(c.tree, "  ", tree);
+      display(c.tree, "  ", tree, !(value === "unknown" && c.tree.value === true));
       lines.push(...tree);
       if (tree.length >= 80) lines.push("  Display limited to 80 lines.");
       if (c.tree.missing.length) lines.push("Still needed · " + c.tree.missing.slice(0, 10).join(", "));
@@ -199,49 +235,54 @@ export function checks(spec: Specification, id?: string, details = false) {
   return lines;
 }
 export function checkCompletion(goal: Goal) {
-  if (goal.status !== "done") return;
+  // If the builder keeps saying "continue" while repeating only rejected
+  // checks, use the same one-recovery budget as an attempted completion.
+  const repeating =
+    goal.status === "continue" &&
+    goal.specification?.verification &&
+    !goal.autonomous?.evidence?.some((v) => !v) &&
+    !goal.autonomous?.execution?.hold &&
+    !goal.autonomous?.execution?.finding &&
+    exhaustedMethods(goal.specification);
+  if (goal.status !== "done" && !repeating) return;
   const run = goal.autonomous?.execution;
-  if (run?.hold || run?.finding || run?.change) {
+  if (!goal.specification && (run?.hold || run?.finding || run?.change)) {
     goal.status = "blocked";
     return;
   }
   if (!goal.specification) return;
   const spec = goal.specification;
-  ensureChecks(spec);
-  const a = assessment(spec);
-  saveStates(spec, a);
-  const incomplete = goal.autonomous?.evidence?.some((v) => !v);
-  if (
-    goal.autonomous?.partial ||
-    reviewBlocked(spec.review) ||
-    !spec.requirements?.length ||
-    spec.requirements.some((r) => !r.revision || !r.meaning || r.meaning.kind === "undecided") ||
-    a.required.some((r) => !r.items.length || r.assurance === "needs review") ||
-    current(spec).some((d) => d.status === "open" || d.status === "check")
-  ) {
+  const integrity = relationshipIssue(spec);
+  if (integrity) {
     goal.status = "blocked";
     if (goal.note) {
-      goal.note.remaining =
-        spec.review?.questions.join(" ").slice(0, 800) || "The requirements still need review.";
+      goal.note.remaining = integrity;
+      goal.note.next = "Restore the reviewed goal record before continuing.";
+    }
+    return;
+  }
+  ensureChecks(spec);
+  if (spec.protocol) authorize(spec, goal.chat ?? []);
+  inspect(goal);
+  capture(goal);
+  const { state, reason, checks: a } = completion(goal);
+  saveStates(spec, a);
+  if (state === "hold") {
+    goal.status = "blocked";
+    if (goal.note) {
+      goal.note.remaining = reason;
       goal.note.next = "Use /goal review and /goal resume followed by your answer.";
     }
     return;
   }
-  if (incomplete) {
+  if (state === "work") {
     goal.status = a.failed ? "blocked" : "continue";
     return;
   }
-  if (!a.gaps.length) {
+  if (state === "clear") {
     for (const c of spec.changes ?? []) c.verified = true;
     return;
   }
-  const reason =
-    "Required checks still open · " +
-    a.gaps
-      .map((i) => i.check.id + " (" + i.check.requirement + ", " + i.status + ")")
-      .join(", ")
-      .slice(0, 620) +
-    ". See /goal review.";
   // Permit one focused recovery for each unresolved check version. Never
   // repeat a blocked operation or reset this budget when resuming a session.
   const retry = a.gaps.filter((i) => i.status !== "blocked" && !i.check.retried && i.check.method !== "human");
@@ -274,6 +315,7 @@ export function checkCompletion(goal: Goal) {
     // owning each gap before running the final integration check.
     if (plan?.schedule?.strategy === "parallel")
       for (const i of retry) {
+        if (i.check.workflow) continue;
         const owner = plan.stepRoots?.findIndex((ids) => ids.includes(i.check.requirement)) ?? -1;
         if (owner >= 0) evidence[owner] = "";
       }
