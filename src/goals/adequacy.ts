@@ -1,3 +1,5 @@
+import { enabled } from "./optimizations.ts";
+import { factBook, factGuide, confirmedFields, expandVerdict } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
 import { core } from "./contracts.ts";
 import { ruleFor, localProbe } from "./local-rules.ts";
@@ -324,7 +326,7 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean, factIds: number[]) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, factIds: number[], concise = false) {
   const { id, ...rest } = fields;
   const properties = {
     id,
@@ -336,6 +338,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, factIds: 
     rule: options("", ...ids),
     ...(edge ? { edge: options(...edgeResults) } : {}),
   };
+  const full = {type:"object", additionalProperties:false, required:Object.keys(properties),properties};
   return {
     type: "object",
     additionalProperties: false,
@@ -343,12 +346,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, factIds: 
     properties: {
       reviews: {
         type: "array",
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: Object.keys(properties),
-          properties,
-        },
+        items: concise ? {anyOf:[confirmedFields(properties), full]} : full,
       },
     },
   };
@@ -358,12 +356,12 @@ Only direct consistent proof is met/supported. Observed breach even if denied = 
 Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
 Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
-function parse(response: string, count: number) {
+function parse(response: string, count: number, compact?: {data:string}[]) {
   const rows = JSON.parse(response).reviews;
   if (!Array.isArray(rows) || rows.length !== count) throw Error("Incomplete reviews");
   const result = new Map<number, Verdict>();
   for (const row of rows) {
-    const { id, edge, ...v } = row;
+    const { id, edge, ...v } = compact ? expandVerdict(row,compact[row.id]?.data) : row;
     if (edgeResults.includes(edge)) v.edge = edge;
     if (!Number.isInteger(id) || id < 0 || id >= count || result.has(id)) throw Error("Bad review id");
     for (const [name, field] of Object.entries(fields)) {
@@ -533,6 +531,7 @@ function inspectArtifact(
   source: Source | undefined,
   project?: Snapshot,
   shared?: Source,
+  reads?: Map<string, Source>,
 ): Source | undefined {
   const v = r.contract;
   if (
@@ -563,6 +562,8 @@ function inspectArtifact(
     (source.problem && !source.problem.startsWith("Use a different successful method"))
   )
     return;
+  const previous = reads?.get(artifact);
+  if (previous?.output === value) return previous;
   if (shared?.artifact === artifact) return shared;
   const direct: Source = {
     method: "Relay complete file read " + artifact,
@@ -572,6 +573,7 @@ function inspectArtifact(
     execution: "succeeded",
   };
   witness(direct, "Relay file snapshot", direct.method, value, direct.at!);
+  reads?.set(artifact,direct);
   return direct;
 }
 export async function evaluateMethods(
@@ -613,11 +615,13 @@ export async function evaluateMethods(
   const jobs = new Map<string, Job>();
   const literal = literalFile(spec, project);
   const sealed = spec.protocol?.seal && spec.protocol.seal === core(spec);
+  const factsFor = enabled("evidence") ? factBook() : undefined;
+  const reads = new Map<string,Source>();
   let shared: Source | undefined;
   for (const r of requests) {
     const original = sources.get(r.target);
     signal.throwIfAborted();
-    const directRead = inspectArtifact(r, original, project, shared);
+    const directRead = inspectArtifact(r, original, project, shared, factsFor ? reads : undefined);
     if (directRead && literal && directRead.artifact === literal.file) shared ??= directRead;
     const source = directRead ?? original;
     if (!source && r.target.audit?.binding === r.binding) continue;
@@ -646,6 +650,7 @@ export async function evaluateMethods(
         project,
         original,
         spec.inspection?.originals?.find(([id]) => id === v.oracle.source[0].id)?.[1],
+        factsFor,
       );
       const claim = r.claim as { observed?: string; limitation?: string; method?: string; artifact?: string };
       const checkId = v.claim.replace("CLM", "VER");
@@ -852,7 +857,9 @@ export async function evaluateMethods(
             return text !== undefined && text.length <= 1600 && text !== text.trim() ? [{ file, text }] : [];
           })
         : [];
+    const measured = directRead && factsFor?.(directRead.output);
     const data = JSON.stringify({
+      ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
       ...(literalFiles.length ? { exactFileContents: literalFiles } : {}),
       ...(directRead
         ? {
@@ -969,7 +976,13 @@ export async function evaluateMethods(
   while (queue.length) {
     const batch = [queue.shift()!];
     let payload = pack(batch);
-    while (queue.length && batch.length < 12) {
+    const simple = (job: Job) => {
+      const item = JSON.parse(job.data);
+      return item.target?.test?.depth <= 2 && !item.alternative && !item.gaps && !item.target.priorFailure;
+    };
+    const compact = !!factsFor && !!spec.protocol && simple(batch[0]);
+    while (queue.length && batch.length < (compact ? 18 : 12)) {
+      if (compact && !simple(queue[0])) break;
       const proposed = [...batch, queue[0]];
       const next = spec.protocol ? packet(proposed, pack(proposed)) : pack(proposed);
       if (next.length > 16000) break;
@@ -993,14 +1006,14 @@ export async function evaluateMethods(
       });
       const edge = batch.some((job) => job.edge);
       const result = await read(
-        prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + payload,
+        prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + (compact ? factGuide : "") + payload,
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-        reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...facts]),
+        reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...facts], compact),
       );
       state.tokens += result.tokens;
       if (s) charge(s, "evidence", result);
       signal.throwIfAborted();
-      const verdicts = parse(result.response, batch.length);
+      const verdicts = parse(result.response, batch.length, compact ? batch : undefined);
       batch.forEach(({ targets, key, family }, i) => {
         const verdict = checkedVerdict(verdicts.get(i)!, batch[i], rules[i]);
         for (const t of targets) apply(t, verdict);

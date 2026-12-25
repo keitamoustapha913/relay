@@ -77,7 +77,7 @@ const requirementField = {
 };
 
 const list = <T extends object>(items: T) => ({ type: "array", items });
-const object = (properties: Record<string, unknown>) => ({
+const object = <T extends Record<string, unknown>>(properties: T) => ({
   type: "object",
   additionalProperties: false,
   required: Object.keys(properties),

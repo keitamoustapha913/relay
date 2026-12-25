@@ -168,7 +168,7 @@ export function policy(request: string): Policy {
     authority: expertKey(),
   };
 }
-function floor(text: string, kind: Kind) {
+export function floor(text: string, kind: Kind) {
   if (
     /\b(?:unauthori[sz]ed|authori[sz]ation|authentication|mfa|passwords?|confidential|sensitive data|access control|patient safety|private keys?|credentials?|personal data)\b/i.test(
       text,

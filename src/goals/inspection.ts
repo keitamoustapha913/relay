@@ -1,3 +1,4 @@
+import { enabled } from "./optimizations.ts";
 import { metadataOnly } from "./routine.ts";
 import { completeChanges, inventory } from "./local-coverage.ts";
 import { compileRule } from "./local-rules.ts";
@@ -61,6 +62,17 @@ export const inspectionSchema = {
     },
   },
 };
+// Keep the same independently validated single-line evidence format when
+// multiple output lines could be mistaken for one citation.
+export function discoverySchema(excerpts: {text:string}[]) {
+  if (!enabled("evidence") || !excerpts.some(e => /[\r\n]/.test(e.text.trim()))) return inspectionSchema;
+  const schema = structuredClone(inspectionSchema);
+  Object.assign(schema.properties.findings.items.properties.quote, {
+    pattern: "^[^\\r\\n]{4,500}$", description: "Exact substring of ONE observed line, without line endings.",
+  });
+  return schema;
+}
+
 export function lunaReader(
   open: (options: ThreadOptions) => Thread,
   home: string,
@@ -455,6 +467,7 @@ export function independentInspection(root = process.cwd()) {
       const result = await read(
         instruction + "\n" + context + "\nObservations: " + JSON.stringify(observations) + extra,
         AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+        discoverySchema(excerpts),
       );
       charge(s, extra ? "disagreement" : "discovery", result);
       signal.throwIfAborted();
