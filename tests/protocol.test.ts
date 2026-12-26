@@ -1065,3 +1065,38 @@ test("plan corrections can show starting examples without waiving independent ob
   await reviewStrategies(start().s, async () => assert.fail("unexpected call"), signal,
     () => assert.fail("no source read for an unnecessary review"));
 });
+
+test("shared proof policies retain every outcome, fault and observation in order", async () => {
+  const { reviewChecks } = await import("../src/goals/strategy-review.ts");
+  const x = start();
+  const v = contract(x.s,x.c);
+  const plans = Array.from({length: 24}, (_,i) => ({
+    ...v, expected: "Outcome " + i,
+    faults: i % 2 ? ["different fault"] : v.faults,
+  }));
+  const packet = reviewChecks(plans);
+  assert.ok("policies" in packet);
+  assert.equal(packet.policies.length,2);
+  assert.deepEqual(packet.checks.map(c=>[c.expected,c.method,packet.policies[c.proofIndex]]),
+    plans.map(p=>[p.expected,p.method,{depth:p.depth,required:p.obligations,faults:p.faults}]));
+});
+
+test("separating test procedures preserves objections and isolates cached decisions", async () => {
+  const previous = process.env.RELAY_REVIEW_METHODS;
+  try {
+    const x = start("Include a guide and a glossary.", ["Guide","Glossary"]);
+    process.env.RELAY_REVIEW_METHODS="0";
+    await reviewStrategies(x.s,async()=>({response:JSON.stringify({reviews:[{id:"R001",verdict:"accepted",problem:""}]}),tokens:1}),signal);
+    process.env.RELAY_REVIEW_METHODS="1";
+    await reviewStrategies(x.s,async input=>{
+      assert.match(input,/Proof requirements govern the verifier/);
+      const packet=JSON.parse(input.split("\n").at(-1)!);
+      assert.equal(packet.batch[0].checks.length,2);
+      return {response:JSON.stringify({reviews:[{id:"R001",verdict:"needs_revision",problem:"Only the first entry is checked."}]}),tokens:1};
+    },signal);
+    assert.equal(x.s.review!.readiness!.state,"retry");
+  } finally {
+    if(previous===undefined)delete process.env.RELAY_REVIEW_METHODS;
+    else process.env.RELAY_REVIEW_METHODS=previous;
+  }
+});
