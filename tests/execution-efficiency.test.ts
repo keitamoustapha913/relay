@@ -236,7 +236,10 @@ test("shared observations preserve the action and each edge explanation without 
     source: "@E1",
     attempt: "Read output",
     observed: "One record",
-    verified: ["A", { id: "B", reason }],
+    verified: [
+      { id: "A", reason: "Count matches" },
+      { id: "B", reason },
+    ],
   };
   const result = expand([group], []);
   assert.ok(Array.isArray(result));
@@ -245,7 +248,7 @@ test("shared observations preserve the action and each edge explanation without 
     [1, 3],
   );
   assert.ok(result.every((r) => r.result === "unknown"));
-  assert.equal(result[0].observed, "Read output — One record");
+  assert.equal(result[0].observed, "Read output — One record — Count matches");
   assert.deepEqual(result[1].probe, {
     attempt: "Read output",
     reason,
@@ -253,13 +256,17 @@ test("shared observations preserve the action and each edge explanation without 
     finding: "rule held",
   });
   for (const patch of [
-    { verified: ["A", "B"] },
+    { verified: ["A", { id: "B", reason }] },
+    { verified: [group.verified[0], group.verified[0]] },
+    { verified: [{ id: "A", reason: "" }, group.verified[1]] },
     { verified: ["A", "A"] },
     { attempt: " " },
     { observed: "" },
     { result: "failed" },
-    { verified: ["A", { id: "B", reason, finding: "violation" }] },
-    { verified: ["A", { id: "B", reason: "" }] },
+    {
+      verified: [group.verified[0], { id: "B", reason, finding: "violation" }],
+    },
+    { verified: [group.verified[0], { id: "B", reason: "" }] },
   ])
     assert.throws(() => expand([{ ...group, ...patch }], []));
   for (const patch of [

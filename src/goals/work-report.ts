@@ -23,7 +23,7 @@ export function groupedObservation() {
 }
 
 export const observationReportGuide =
-  "When one actual action and observation proves several successes, prefer {artifact,source,attempt,observed,verified:[id,{id,reason},...]}. Give the precise complete observation once. List each ordinary pass as its ID string and each qualitative edge as {id,reason} explaining why this same attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows, measured checks, F3, gaps, limitations, second methods and contrary results.";
+  "When one actual action and observation proves several successes, prefer {artifact,source,attempt,observed,verified:[{id,reason},...]}. Give the precise complete observation once. Give every ID its own distinct concise finding in reason. For each qualitative edge explain how this attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows, measured checks, F3, gaps, limitations, second methods and contrary results.";
 
 export function sharedSchema(
   fields: Record<string, unknown>,
@@ -57,7 +57,7 @@ export function sharedSchema(
               verified: {
                 type: "array",
                 minItems: 2,
-                items: { anyOf: [id, record({ id, reason: observed })] },
+                items: record({ id, reason: observed }),
               },
             }),
           ]
@@ -166,16 +166,23 @@ export function workReport(
         )
           throw Error("Invalid shared observation.");
         const confirmed = verified.map((entry: unknown) => {
-          if (typeof entry === "string")
-            return { id: entry, observed: attempt + " — " + observed };
           if (
             !entry ||
             typeof entry !== "object" ||
             !("id" in entry) ||
             !("reason" in entry) ||
+            typeof entry.reason !== "string" ||
+            !entry.reason.trim() ||
             Object.keys(entry).length !== 2
           )
-            throw Error("Invalid shared edge.");
+            throw Error("Invalid shared finding.");
+          if (
+            !checks.some((c) => c.id === entry.id && c.challenge && !c.retired)
+          )
+            return {
+              id: entry.id,
+              observed: attempt + " — " + observed + " — " + entry.reason,
+            };
           return { id: entry.id, observed, attempt, reason: entry.reason };
         });
         group = { artifact, source, confirmed };
