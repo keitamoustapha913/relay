@@ -390,3 +390,21 @@ case must fail. Both reviews use the same command, outputs and claims.
 One paired review isolates the wording. It cannot establish consistent
 performance gains or determine whether the full goal finishes. It does
 not address separate questions about temporary workspace edits.
+
+### Temporary workspace activity
+
+With `RELAY_RECEIPT_CONTEXT=1`, new autonomous inspections of small flat
+workspaces on Linux can supplement the independent inventory with kernel
+directory notifications. Relay waits for the optional isolated system
+Python 3 helper before execution. It samples before evidence review,
+withholds transient names and discards the extra evidence on overflow,
+root replacement, timeout, excessive activity or unsupported systems.
+No additional model request is needed. A resumed goal cannot recreate
+missing history. The data cannot establish the actor, nested writes,
+memory-mapped changes or absolute absence of temporary edits.
+
+A local Codex workspace sandbox probe ran three commands in order. A no-op
+recorded four directory names matching setup and cleanup with zero file
+events. Editing the existing target recorded its name. Creating and
+removing a second file increased the withheld file-name count to one.
+The matching directory pattern remained visible in all three samples.

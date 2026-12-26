@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Goal } from "../src/goals/goal.ts";
@@ -403,4 +403,46 @@ test("sandbox-like metadata events remain counted and cannot hide other temporar
  assert.equal(more.otherNames,4);
  assert.equal(more.metadataPattern,undefined);
  assert.doesNotMatch(JSON.stringify(more),/\.aws|private/);
+});
+
+test("kernel observations distinguish directory cycles, restored edits and withheld temporary files", {skip: process.platform!=="linux" || !existsSync("/usr/bin/python3")}, async t=>{
+  const {snapshot}=await import("../src/goals/evidence.ts");
+  const {compareWorkspace,workspaceComparison}=await import("../src/goals/workspace-comparison.ts");
+  const {mkdirSync,rmdirSync,renameSync}=await import("node:fs");
+  const dir=mkdtempSync(join(tmpdir(),"relay-kernel-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,"input.txt");
+  writeFileSync(file,"before");
+  const compare=compareWorkspace(snapshot(dir),true,true)!;
+  t.after(compare.close);
+  await compare.ready;
+  async function sample(){
+    const now=snapshot(dir);
+    await compare.sample(now);
+    return workspaceComparison(now)!;
+  }
+  for(const name of [".agents",".aws",".codex",".git"]){
+    mkdirSync(join(dir,name));
+    rmdirSync(join(dir,name));
+  }
+  const clean=(await sample()).kernelEvents!;
+  assert.equal(clean.matchingCyclesPerMetadataDirectory,1);
+  assert.equal(clean.directoryNames,4);
+  assert.deepEqual(clean.fileNames,[]);
+  assert.equal(clean.otherFileNames,0);
+  writeFileSync(file,"after");
+  writeFileSync(file,"before");
+  for(const name of [".aws","private-name"]){
+    writeFileSync(join(dir,name),"secret contents");
+    rmSync(join(dir,name));
+  }
+  const restored=await sample();
+  assert.deepEqual(restored.changed,[]);
+  assert.deepEqual(restored.kernelEvents?.fileNames,["input.txt"]);
+  assert.equal(restored.kernelEvents?.otherFileNames,2);
+  assert.equal(restored.kernelEvents?.matchingCyclesPerMetadataDirectory,undefined);
+  assert.doesNotMatch(JSON.stringify(restored),/private-name|secret contents|\.aws/);
+  renameSync(dir,dir+"-moved");
+  renameSync(dir+"-moved",dir);
+  assert.equal((await sample()).kernelEvents,undefined);
 });

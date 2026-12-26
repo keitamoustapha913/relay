@@ -1,3 +1,4 @@
+import {workspaceEvents,type EventSummary} from "./workspace-events.ts";
 import { watch, type FSWatcher } from "node:fs";
 import { inventory } from "./local-coverage.ts";
 import { digest, safeText, type Snapshot } from "./evidence.ts";
@@ -6,6 +7,7 @@ import { digest, safeText, type Snapshot } from "./evidence.ts";
 // This context supports inspection only. It cannot certify intermediate actions.
 type Summary = {
   basis: string;
+  kernelEvents?: EventSummary;
   activity?: { basis: string; observed: string[]; otherNames: number; metadataPattern?: string };
   changed: string[];
   before: number;
@@ -26,7 +28,7 @@ function entries(snapshot: Snapshot) {
   }
   return result;
 }
-export function compareWorkspace(start: Snapshot, observe = false) {
+export function compareWorkspace(start: Snapshot, observe = false, detailed = false) {
   const before = entries(start);
   const root = start.root;
   if (!before || !root) return;
@@ -38,7 +40,9 @@ export function compareWorkspace(start: Snapshot, observe = false) {
   // touched a path or subtract it from the count of unaccounted names.
   const markers = new Map([".agents", ".aws", ".codex", ".git"].map(key => [key, 0]));
   let watcher: FSWatcher | undefined;
+  const monitor = detailed && observe && ![...before.keys()].some(path => path.includes("/")) ? workspaceEvents(root) : undefined;
   function close() {
+    monitor?.close();
     watcher?.close();
     watcher = undefined;
     events.clear();
@@ -87,5 +91,14 @@ export function compareWorkspace(start: Snapshot, observe = false) {
       after: after.size,
     });
   };
-  return Object.assign(compare, { close });
+  async function sample(now: Snapshot) {
+    compare(now);
+    const summary = summaries.get(now);
+    if (!monitor || !summary) return;
+    const names = [...new Set([...before!.keys(),...now.files.keys()])].sort();
+    if (names.some(name=>name.includes("/")) || JSON.stringify(names).length>2048) return;
+    const events=await monitor.sample(names);
+    if(events) summary.kernelEvents=events;
+  }
+  return Object.assign(compare, { close, sample, ready:monitor?.ready });
 }

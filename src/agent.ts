@@ -988,6 +988,7 @@ relay --version        Show the installed version`);
       const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive);
       closeInspection = inspection.close;
       inspection.start(goal);
+      await inspection.ready();
       if(thread.id && goal.specification?.inspection)saveRun(thread.id);
       let luna:string|undefined;
       const inspectChanges=async(observations:Evidence[],final:boolean)=>{

@@ -1,4 +1,4 @@
-import {compareWorkspace} from "./workspace-comparison.ts";
+import {compareWorkspace,workspaceComparison} from "./workspace-comparison.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { currentInputs } from "./transparency.ts";
@@ -274,7 +274,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     const snap = snapshot(root);
     prior = snap;
     if (spec.inspection) return;
-    if(process.env.RELAY_RECEIPT_CONTEXT==="1" && goal.autonomous)compare=compareWorkspace(snap, true);
+    if(process.env.RELAY_RECEIPT_CONTEXT==="1" && goal.autonomous)compare=compareWorkspace(snap, true, true);
     const originals: [string, string][] = [];
     for (const row of spec.requirements) {
       const rule = compileRule(row.quote);
@@ -322,7 +322,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     // Includes worker-local results even on small incremental turns that
     // do not need a separate inspection of changed files yet.
     const now = snapshot(root, prior);
-    compare?.(now);
+    if(compare) await compare.sample(now);
     s.countIssue = spec.brief && !spec.clarifications?.length && goal.objective===spec.protocol?.request
       ? countMismatch(goal.objective,now) : undefined;
     const ledgerRead = ledgerFacts(spec, now);
@@ -475,6 +475,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     const receipts = ledger && now.files.get(ledger);
     const context = JSON.stringify({
       final, ledgerRead,
+      workspaceComparison: !history?.some(h=>h.worker) ? workspaceComparison(now) : undefined,
       projectDelta: history?.some(h=>h.worker) ? projectDelta(s.parallelBaseline, now, goal.objective, history) : undefined,
       ...(history?.length && {lineCounts:sources.flatMap(e=>{
         const text=now.files.get(e.artifact);
@@ -729,5 +730,5 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
         : "Independent inspection could not verify the changed evidence. Resume to retry.";
     }
   }
-  return { start, review, close };
+  return { start, review, close, ready: () => compare?.ready };
 }
