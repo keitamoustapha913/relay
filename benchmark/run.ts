@@ -13,7 +13,7 @@ const model = "gpt-6.3-astra",
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 function sourceHash() {
   const sum = createHash("sha256");
-  for (const name of ["package-lock.json", ...globSync("src/**/*.ts", { cwd: root }).sort()]) {
+  for (const name of ["package-lock.json", ...globSync("src/**/*.{ts,md,py}", { cwd: root }).sort()]) {
     sum.update(name + "\0" + hash(readFileSync(join(root, name), "utf8")));
   }
   return sum.digest("hex");
