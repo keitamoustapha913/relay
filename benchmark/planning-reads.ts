@@ -8,6 +8,17 @@ const single = new RegExp(
     String.raw`)\1\s*\}\)\)?(?:\.output)?\);?$`,
 );
 
+export function scopedWorker(meta: {
+  thread_source?: string;
+  dynamic_tools?: { name: string }[];
+}) {
+  return (
+    meta.thread_source === "terminal_builder" &&
+    meta.dynamic_tools?.length === 1 &&
+    meta.dynamic_tools[0].name === "relay_edit_file"
+  );
+}
+
 export function planningReads(sessions: string[]) {
   let requests = 0,
     tokens = 0,
@@ -20,12 +31,16 @@ export function planningReads(sessions: string[]) {
   const files = new Set<string>();
   for (const session of sessions) {
     let active = false;
+    let scoped = false;
     let tools: string[] = [];
     for (const line of session.trimEnd().split("\n")) {
       const { type, payload: p } = JSON.parse(line);
+      if (type === "session_meta") scoped = scopedWorker(p);
       if (type === "turn_context") {
         active =
-          p.sandbox_policy?.type === "read-only" && p.model !== "gpt-6-luna";
+          !scoped &&
+          p.sandbox_policy?.type === "read-only" &&
+          p.model !== "gpt-6-luna";
         tools = [];
       }
       if (!active) continue;

@@ -23,6 +23,7 @@ export type Goal = {
   reviewDiagnostics?: string[];
   continuous?: import("./continuous.ts").Timeline;
   guardKey?:string;
+  scopedFile?:string;
   specification?: Specification;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;

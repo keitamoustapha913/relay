@@ -43,6 +43,7 @@ import { countGuide, countHint, countMismatch, fileCounts, pairEvidence, snapsho
 import { journalRuns, verificationOnly } from "./goals/ledger-facts.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
+import {scopedEditor} from "./runtime/file-editor.ts";
 import {codexGuardTools,protection} from "./runtime/guard.ts";
 import { interruptedTestGap, journal,readProgress,describeProgress,reviewHistory } from "./runtime/journal.ts";
 import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
@@ -985,7 +986,9 @@ relay --version        Show the installed version`);
         saveRun(thread.id!);
         if (goal.status==="blocked") return showGoal(goal);
       }
-      const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive);
+      const editor=scopedEditor(goal,process.cwd(),backend,options.sandboxMode,folder);
+      if(editor)terminalOutput.log(editor.guide());
+      const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive,editor?.summary);
       closeInspection = inspection.close;
       inspection.start(goal);
       await inspection.ready();
@@ -1128,7 +1131,7 @@ relay --version        Show the installed version`);
         const priorRecovery = before && recoveryKey(goal,before);
         const planInput = !pair && goal.autonomous ? instructions(goal, covered, continuous) : "";
         const handoffSize = planInput.length + input.reduce((n,i)=>n+(i.type==="text"?i.text.length:0),0);
-        const focused = selective && contextMode("focus") && (!optimize || !!child ||
+        const focused = !!editor || selective && contextMode("focus") && (!optimize || !!child ||
           !!failures || contextChoice(context,handoffSize));
         const privateTurn = isolated || (!!recall && !optimize) || focused;
         const worker = focused ? child ?? null : privateTurn ? null : thread.id;
@@ -1228,6 +1231,16 @@ relay --version        Show the installed version`);
           ].filter(Boolean).join("\n");
           const endWork=timer("worker");
           messages.observeWork=monitor?.observe;
+          if(editor){
+            if(settings.sandboxMode!=="workspace-write" || goal.scopedFile!==editor.summary().file ||
+               goal.autonomous?.execution?.hold || goal.autonomous?.execution?.change || goal.autonomous?.execution?.finding)
+              throw Error("Scoped edit access has changed. Review the goal before writing.");
+            settings.sandboxMode="read-only";
+            settings.approvalPolicy="never";
+            messages.guard=editor;
+            messages.protected=true;
+            prepared.packet.push({type:"text",text:editor.guide()});
+          }
           turn = await goalTurn(cli, worker, settings, planning ? undefined : folder, prepared.packet, controller.signal,
             messages, id => {
               actual=id;
@@ -1238,7 +1251,7 @@ relay --version        Show the installed version`);
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand,compactReports), privateTurn ? "isolated" : pair ? "shared" : undefined,
-            undefined, detail).finally(()=>{delete messages.observeWork;endWork();progress.stop();});
+            undefined, detail).finally(()=>{if(editor){delete messages.guard;delete messages.protected;}delete messages.observeWork;endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
           if(monitor)turn.response=monitor.finish(turn.response,turn.receipts);
           const report = JSON.parse(turn.response);

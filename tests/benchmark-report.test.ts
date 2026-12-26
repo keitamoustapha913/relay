@@ -151,3 +151,12 @@ test("snapshot diagnostics separate mixed calls, new turns and independent reade
  const result=planningReads([[turn,read,usage,mixed,usage,read,tool("pwd"),usage,read,turn,usage].join("\n"),[turn,read,usage].join("\n"),session("b"),session("c","gpt-6-luna","read-only","low")]);
  assert.deepEqual(result,{requests:5,tokens:60,mentions:4,only:2,repeated:1,onlyTokens:24,onlyFresh:10,onlyOutput:4});
 });
+
+test("read-only workers with a scoped writer still count toward execution cost", async () => {
+  const {planningReads}=await import("../benchmark/planning-reads.ts");
+  const meta=JSON.stringify({type:"session_meta",payload:{thread_source:"terminal_builder",dynamic_tools:[{name:"relay_edit_file"}]}});
+  const data=meta+"\n"+session("a","primary","read-only");
+  assert.equal(usage(info,[data]).byRole.worker.requests,1);
+  assert.equal(planningReads([data]).requests,0);
+  assert.throws(()=>usage(info,[meta+"\n"+session("b")]));
+});

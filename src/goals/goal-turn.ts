@@ -87,6 +87,8 @@ export async function goalTurn(
       if(method==="item/tool/call"){
         let success=false,text="";
         try{
+          if(boundEditor && (!activeTurn || params.turnId!==activeTurn || messages.pending.length>included))
+            throw Error("File update outside the active turn or while a correction is pending.");
           if(!messages.guard || params.threadId!==threadId)throw Error("Guard unavailable during read-only review.");
           text=await messages.guard.call(params.tool,params.arguments,signal);
           success=true;

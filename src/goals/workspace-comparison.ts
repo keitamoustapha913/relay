@@ -8,6 +8,7 @@ import { digest, safeText, type Snapshot } from "./evidence.ts";
 type Summary = {
   basis: string;
   kernelEvents?: EventSummary;
+  editor?: {scope:string; file:string; attempts:number; writes:number; matches:boolean};
   activity?: { basis: string; observed: string[]; otherNames: number; metadataPattern?: string };
   changed: string[];
   before: number;
@@ -101,4 +102,15 @@ export function compareWorkspace(start: Snapshot, observe = false, detailed = fa
     if(events) summary.kernelEvents=events;
   }
   return Object.assign(compare, { close, sample, ready:monitor?.ready });
+}
+
+export function recordEditor(now:Snapshot, editor:{file:string; attempts:number; writes:number;expected:string}){
+  const summary=summaries.get(now);
+  if(!summary)return;
+  const {file,attempts,writes,expected}=editor;
+  const data=now.files.get(file);
+  summary.editor={
+    scope:"Relay restricted the worker's native commands to read-only from execution start. Its dedicated writer accepts text only for this file, checks identity and contents, and reads back each confirmed write. Counts are attempts and confirmed writes. Compare the current snapshot and events too. No attribution of outside processes or third-party integrations.",
+    file,attempts,writes,matches:data!==undefined && digest(data)===expected
+  };
 }

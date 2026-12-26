@@ -57,7 +57,9 @@ export function fileEditor(
       return;
     const text = readFileSync(path, "utf8");
     if (!safeText(text) || digest(text) !== original) return;
-    let expected = original,
+
+    let attempts = 0,
+      expected = original,
       busy = false,
       writes = 0;
     const name = "relay_edit_file";
@@ -85,7 +87,7 @@ export function fileEditor(
         "Only " +
         file +
         " can be updated. Call relay_edit_file with its complete replacement text. Commands are read-only. Check the saved result directly.",
-      summary: () => ({ file, writes, expected }),
+      summary: () => ({ file, writes, attempts, expected }),
       async call(tool: string, args: unknown, signal: AbortSignal) {
         signal.throwIfAborted();
         if (
@@ -104,6 +106,7 @@ export function fileEditor(
         const next = digest(args.text);
         if (next === expected)
           throw Error("No change requested. Inspect the saved file.");
+        attempts++;
         busy = true;
         try {
           const result = await shell(
@@ -137,4 +140,67 @@ export function fileEditor(
   } catch {
     return;
   }
+}
+
+// An explicit, standalone restriction can narrow existing permission. It
+// never grants write access. Saved runs cannot silently widen on restart.
+export function scopedEditor(
+  goal: import("../goals/goal.ts").Goal,
+  root: string,
+  backend: string,
+  sandbox?: string,
+  folder?: string,
+) {
+  const prior = goal.scopedFile;
+  if (!prior && process.env.RELAY_SCOPED_EDIT !== "1") return;
+  const spec = goal.specification;
+  const plan = goal.autonomous;
+  const clauses = [
+    ...goal.objective.matchAll(
+      /(?:^|[.!?]\s+|\n)\s*(?:edit|modify|update) only [`"']?([a-z0-9_][a-z0-9_.-]*[a-z0-9_-]|[a-z0-9_])[`"']?(?=\.(?:\s|$)|$)/gi,
+    ),
+  ];
+  const file = clauses.length === 1 ? clauses[0][1] : undefined;
+  const source = spec?.files.find((s) => s.original === join(root, file ?? ""));
+  if (
+    !file ||
+    !source?.copy ||
+    !source.digest ||
+    !plan?.approved ||
+    !spec?.verification ||
+    backend !== "codex" ||
+    folder ||
+    sandbox !== "workspace-write" ||
+    goal.guardKey ||
+    goal.pair ||
+    goal.adaptive ||
+    plan.partial ||
+    plan.execution?.hold ||
+    plan.execution?.change ||
+    plan.execution?.finding ||
+    (!prior &&
+      (goal.step ||
+        spec.inspection ||
+        plan.revisions.length ||
+        spec.changes?.length ||
+        spec.clarifications?.length))
+  ) {
+    if (prior)
+      throw Error(
+        "The scoped edit needs its approved workspace, target and permissions. Review the saved goal.",
+      );
+    return;
+  }
+  if (prior && prior !== file) throw Error("The scoped edit target changed.");
+  const expected =
+    prior && spec.inspection
+      ? spec.inspection.files.find(([path]) => path === file)?.[1]
+      : source.digest;
+  const editor = expected && fileEditor(root, file, expected, sandbox);
+  if (!editor)
+    throw Error(
+      "The scoped file cannot be safely opened. Check the original file and permissions.",
+    );
+  goal.scopedFile = file;
+  return editor;
 }

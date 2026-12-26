@@ -477,3 +477,23 @@ external check confirmed both files and the final newline. The saved
 session showed four requests, 54,563 tokens and read-only access. Worker
 time was 13.764 seconds excluding the preliminary denial probe. This
 exercises tool delivery only, outside the full autonomous workflow.
+
+### Opt-in scoped autonomous work
+
+Set `RELAY_SCOPED_EDIT=1` for eligible new Codex autonomous goals with
+workspace-write permission on Linux. An explicit standalone instruction
+such as “Edit only example.cjs.” must name a preserved, small, nonprivate
+regular file at the workspace root. Unsupported task shapes retain the
+ordinary workflow. This experiment is not a general permission setting.
+Once selected, scoped work keeps a read-only native worker and a separate
+writer limited to the approved target. A changed target or missing saved
+digest can block a restart. No earlier monitoring history is inferred
+after restart. The inspector receives attempt and confirmed write counts
+and whether the observed contents match, alongside the bounded inventory
+when available. This does not certify external tools or unrelated processes.
+
+The benchmark counts native sessions with the dedicated edit tool as
+workers and requires their recorded native sandbox to be read-only.
+The CLI retains workspace-write directly. Both have the same outer
+permission limit, with different internal enforcement. Treat these runs
+as development experiments when assessing like-for-like permissions.

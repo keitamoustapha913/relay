@@ -84,3 +84,58 @@ test(
     assert.equal(editor.summary().writes, 1);
   },
 );
+
+test(
+  "autonomous scope requires an approved explicit target and stays narrow after restart",
+  { skip },
+  async (t) => {
+    const { scopedEditor } = await import("../src/runtime/file-editor.ts");
+    const root = mkdtempSync(join(tmpdir(), "relay-scope-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const prior = process.env.RELAY_SCOPED_EDIT;
+    t.after(() => {
+      if (prior === undefined) delete process.env.RELAY_SCOPED_EDIT;
+      else process.env.RELAY_SCOPED_EDIT = prior;
+    });
+    const original = join(root, "example.cjs");
+    writeFileSync(original, "before");
+    const goal = {
+      objective: "Fix the calculation. Edit only example.cjs. Keep the export.",
+      step: 0,
+      specification: {
+        verification: {},
+        files: [{ original, copy: "F1.cjs", digest: digest("before") }],
+      },
+      autonomous: { approved: "plan", revisions: [] },
+    } as unknown as import("../src/goals/goal.ts").Goal;
+    const start = (g = goal, mode = "workspace-write") =>
+      scopedEditor(g, root, "codex", mode);
+    process.env.RELAY_SCOPED_EDIT = "0";
+    assert.equal(start(), undefined);
+    process.env.RELAY_SCOPED_EDIT = "1";
+    assert.equal(start(goal, "read-only"), undefined);
+    assert.equal(start({ ...goal, autonomous: undefined }), undefined);
+    assert.equal(
+      start({ ...goal, objective: "Edit only example.cjs and other.cjs." }),
+      undefined,
+    );
+    assert.equal(
+      start({
+        ...goal,
+        objective: "Edit only example.cjs. Edit only other.cjs.",
+      }),
+      undefined,
+    );
+    assert.equal(start()?.summary().file, "example.cjs");
+    assert.equal(goal.scopedFile, "example.cjs");
+    process.env.RELAY_SCOPED_EDIT = "0";
+    assert.ok(start());
+    assert.throws(() => start(goal, "read-only"));
+    writeFileSync(original, "new work");
+    assert.throws(() => start());
+    goal.specification!.inspection = {
+      files: [["example.cjs", digest("new work")]],
+    } as import("../src/goals/inspection.ts").Inspection;
+    assert.ok(start());
+  },
+);

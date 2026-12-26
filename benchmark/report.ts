@@ -1,4 +1,4 @@
-import {planningReads} from "./planning-reads.ts";
+import {planningReads,scopedWorker} from "./planning-reads.ts";
 import { boundaries } from "./boundaries.ts";
 import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
@@ -30,17 +30,19 @@ export function usage(
   const byPosition: typeof byRole = {};
   const seen = new Set<string>();
   for (const session of sessions) {
-    let sessionRequests = 0, turnRequests = 0;
+    let sessionRequests = 0, turnRequests = 0, scoped=false;
     let model = "",
       role = "";
     for (const line of session.trimEnd().split("\n")) {
       const { type, payload: p } = JSON.parse(line);
+      if(type==="session_meta") scoped=scopedWorker(p);
       if (type === "turn_context") {
         turnRequests = 0;
         const scope = p.sandbox_policy?.type;
         const main = p.model === info.model && p.effort === info.effort;
         const inspector = p.model === "gpt-6-luna" && p.effort === "low" && scope === "read-only";
         if (
+          (scoped && (info.mode!=="relay" || scope!=="read-only" || !main)) ||
           p.approval_policy !== "never" ||
           !(
             (main && scope === info.permissions) ||
@@ -50,7 +52,7 @@ export function usage(
           throw Error("Unexpected model, effort or permissions for " + info.run);
         model = p.model;
         role =
-          info.mode === "codex" ? "cli" : inspector ? "inspector" : scope === "read-only" ? "planner" : "worker";
+          info.mode === "codex" ? "cli" : inspector ? "inspector" : !scoped && scope === "read-only" ? "planner" : "worker";
       }
       if (type !== "token_usage_record") continue;
       if (!model || p.model !== model || !p.response_id || seen.has(p.response_id))
