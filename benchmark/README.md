@@ -127,3 +127,19 @@ The [corrected six paired trials](shared-results.json) used runtime `699599b` wi
 Worker output fell from 12,133 tokens in the version-locked retest to 10,189 (16.0%). Workers used 440,899 total tokens, planning 278,881 and inspection 99,916. Total Relay tokens fell 8.4% and summed time fell 8.2%. The retest used an earlier runtime and generated different plans, so these changes cannot be attributed to the reporting option alone. Keep it experimental pending broader testing. No milestone passed.
 
 After the comparison, Relay gained the ability to attach an authenticated original input to the direct read of a changed reference. That evidence is supporting context only. It does not represent a second verification method or prove a successful action. The live comparison above predates this change.
+
+## Data processing and debugging
+
+[Six live paired trials](sort-median.json) ran on runtime `9545f56` with only `RELAY_SHARED_OBSERVATION=1`. The external evaluator at `c9fa6ec` additionally checks median results on six boundary inputs. This extension was made during the campaign, before scoring, and applied equally to both systems. Original example failures and supplemental failures are separately recorded. No task prompt, fixture or runtime changed.
+
+| Task | Correct Relay outputs | Finished correctly | CLI correct and finished | Tokens | Time | Requests |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| sort | 3/3 | 3/3 | 3/3 | 3.23× | 8.33× | 2.73× |
+| median | 1/3 | 0/3 | 3/3 | 9.44× | 20.45× | 7.56× |
+| Combined | 4/6 | 3/6 | 6/6 | 6.05× | 15.14× | 4.90× |
+
+Every sorting run included the verified request-time input in a direct inspection request. This demonstrates delivery of that context, not a causal effect. Two debugging attempts stopped in planning. The remaining one passed the three original examples and all six boundary probes but exceeded the 550-second limit. Its first verification pass cleared one of 31 checks. Relay treated semicolons in a quoted inline verifier as shell separators. Across all six attempts, planning accounted for 66.6% of elapsed time. The 98 Relay requests used 1,767,491 tokens versus 291,917 in 20 CLI requests.
+
+The report now separates each role's first request per native session, first request of later turns and follow-ups inside the same turn. Cached input is measured independently. Reprocessing does not by itself establish unnecessary work. In a retrospective reading of the earlier shared-observation trials, within-turn worker follow-ups used 318,973 tokens including 305,310 cached inputs.
+
+An offline replay of the first debugging trial's 12 strategy review packets reconstructed all 112 checks, reducing their serialized data from 136,540 to 66,887 characters including the decoding guide. This excludes the separate owner list, fixed instructions and model session overhead. `RELAY_STRATEGY_PACKET=1` enables that format and a bounded list of other review owners. `RELAY_PLAN_RETAIN=1` allows explicit retention of unchanged rows during repair while preserving the complete review. Both options default to off.
