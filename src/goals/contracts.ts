@@ -87,7 +87,7 @@ const interactiveSurfaces = Object.entries(profiles)
 
 export const capabilityGuide = "Distinguish a fixed result (kind structural) from a transition (state). For scenario tests of state, negative, functionality, temporal or performance requirements, including generated edge and joint scenarios, plan a genuine interaction on an applicable surface (" + interactiveSurfaces.join(", ") + "). File inspection alone cannot exercise behavior. Never add unsupported surfaces or weaken a behavioral check.";
 
-export const relevanceGuide = `${capabilityGuide} Use the least costly evidence that detects each real defect. Group compatible observations, keep distinct claims and independent controls. A test tool is not a deliverable. Set views=[] unless the requested outcome involves an interface. Do not require a separate viewer, environment, tool or workflow without a source or risk basis. Keep written quantities in words in groups, numeric comparisons require literal source digits.`;
+export const relevanceGuide = `${capabilityGuide} Use the least costly evidence that detects each real defect. Group compatible observations, keep distinct claims and independent controls. A test tool is not a deliverable. Set views=[] unless the requested outcome involves a user interface. Choose surfaces for the behavior under test (api for a callable function, cli for a command, terminal for terminal interaction). Launching a test from a shell does not itself require a terminal interface. Do not require a separate viewer, environment, tool or workflow without a source or risk basis. Keep written quantities in words in groups, numeric comparisons require literal source digits.`;
 
 // Resolve contradictory method metadata only on new, direct, static proposals.
 // Never edit an approved contract or remove any source clause, check or risk floor.
@@ -144,6 +144,7 @@ export function strategy(raw?: Strategy) {
 export const fingerprint = (v: unknown) => digest(JSON.stringify(v));
 export const environment = () => [process.platform, process.arch, process.version, process.cwd()];
 export type Policy = {
+  terminalBehavior?: true;
   literalLabels?: true;
   seal?: string;
   request?: string;
@@ -172,6 +173,7 @@ export function policy(request: string): Policy {
     version: 1,
     request: request.length <= 1200 ? request : undefined,
     source: digest(request),
+    terminalBehavior: true,
     literalLabels: true,
     criteria: [],
     authority: expertKey(),
@@ -293,8 +295,14 @@ export function contract(spec: Specification, c: Check) {
     criteria.push("What in the actual work demonstrates “" + c.quote + "”? What detracts from it?");
   const representations = unique(plans.flatMap((p) => p.views));
   if (c.method === "visual" && !representations.includes("rendered")) representations.push("rendered");
+  // A terminal can host a test without being the product under test.
+  // Keep the behavioral obligation, including any requested UI interaction.
+  // Older sealed plans retain their original wording and identity.
+  const terminalScenario = spec.protocol?.terminalBehavior && c.method === "scenario" &&
+    surfaces.includes("terminal") && !representations.length &&
+    !surfaces.some(s => ["desktop", "mobile", "browser"].includes(s));
   if (
-    surfaces.some((s) => ["terminal", "desktop", "mobile", "browser"].includes(s)) &&
+    !terminalScenario && surfaces.some((s) => ["terminal", "desktop", "mobile", "browser"].includes(s)) &&
     c.method === "scenario" &&
     !representations.includes("behavioral")
   )
@@ -340,6 +348,7 @@ export function contract(spec: Specification, c: Check) {
     ...capabilities.map((x) => "Capability: " + x),
     ...evidence.map((x) => "Observe: " + x),
     ...plans.flatMap((p) => p.environments).map((x) => "Environment: " + x),
+    ...(terminalScenario ? ["Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."] : []),
     ...representations.map((x) => "UI: " + x),
     ...criteria.map((x) => "Review: " + x),
     ...(depth >= 3

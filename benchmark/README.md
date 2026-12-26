@@ -367,3 +367,26 @@ references. The initial label adds 107 characters per attempt.
 
 The three follow-ups shrink by 30.6% together. This isolates text size.
 It does not measure total native input, cache hits, correctness or time.
+
+### Terminal-hosted behavior
+
+In one archived median run, all seven strategies specified empty UI views.
+Several listed the terminal and API as test surfaces. Relay added a UI
+behavior obligation and the inspector asked for a UI interaction. New
+plans with a terminal scenario and no declared UI views, browser, mobile
+or desktop surface now require observable execution and direct testing
+of any requested UI. Existing saved plans retain the old wording.
+
+Run `node benchmark/terminal-behavior.ts` offline to exercise the fixture.
+Add `--live` for two independent Luna sessions. A real Node module returns
+3, 6 and 7 for three inputs. Worker claims say 3, 5 and 7, so the second
+case must fail. Both reviews use the same command, outputs and claims.
+
+| [Live comparison](terminal-behavior.json) | Correct accepted | Defects rejected | Tokens | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Previous wording | 0/2 | 1/1 | 5,611 | 15.96 |
+| Revised wording | 2/2 | 1/1 | 5,485 | 13.36 |
+
+One paired review isolates the wording. It cannot establish consistent
+performance gains or determine whether the full goal finishes. It does
+not address separate questions about temporary workspace edits.

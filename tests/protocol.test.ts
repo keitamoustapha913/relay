@@ -1194,3 +1194,28 @@ test("literal report labels preserve the original source without treating them a
     text.replace("report","script"),
   ]) assert.ok(check(source)>=3,source);
 });
+
+test("terminal-hosted scenarios require real behavior without inventing a user interface", () => {
+  const x = start();
+  const part = x.s.requirements![0].meaning!.formalization!.parts[0];
+  x.c.method = part.method = "scenario";
+  const plan: Strategy = { ...strategy, kind: "functionality", surfaces: ["terminal", "api"], depth: 2 };
+  part.strategy = plan;
+  const current = contract(x.s, x.c);
+  assert.ok(current.capabilities.includes("interact"));
+  assert.ok(current.obligations.some(line => line.startsWith("Behavior:") && line.includes("user interface directly")));
+  assert.ok(!current.obligations.includes("UI: behavioral"));
+  delete x.s.protocol!.terminalBehavior;
+  const legacy = contract(x.s, x.c);
+  assert.ok(legacy.obligations.includes("UI: behavioral"));
+  assert.notEqual(current.identity, legacy.identity);
+  x.s.protocol!.terminalBehavior = true;
+  for (const surface of ["desktop", "browser", "mobile"] as const) {
+    part.strategy = { ...plan, surfaces: ["terminal", surface] };
+    assert.ok(contract(x.s, x.c).obligations.includes("UI: behavioral"));
+  }
+  part.strategy = { ...plan, views: ["semantic"] };
+  const ui = contract(x.s, x.c);
+  assert.ok(ui.obligations.includes("UI: semantic"));
+  assert.ok(ui.obligations.includes("UI: behavioral"));
+});

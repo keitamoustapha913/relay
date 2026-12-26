@@ -1,0 +1,56 @@
+[
+  {
+    "legacy": true,
+    "output": "[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+    "required": [
+      "Case: Call the module directly with the specified input.",
+      "Surface: terminal",
+      "Surface: api",
+      "Capability: observe",
+      "Capability: interact",
+      "Observe: Actual numeric return from the function",
+      "UI: behavioral"
+    ],
+    "calls": 1,
+    "model": "gpt-6-luna",
+    "tokens": 5611,
+    "ms": 15958,
+    "states": [
+      "unknown",
+      "failed",
+      "unknown"
+    ],
+    "reasons": [
+      "The specified return is correct, but API, interaction and UI behavioral coverage are absent.",
+      "The direct execution contradicts the required return and the worker's claim.",
+      "The singleton return is correct, but the specified test coverage is incomplete."
+    ]
+  },
+  {
+    "legacy": false,
+    "output": "[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+    "required": [
+      "Case: Call the module directly with the specified input.",
+      "Surface: terminal",
+      "Surface: api",
+      "Capability: observe",
+      "Capability: interact",
+      "Observe: Actual numeric return from the function",
+      "Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."
+    ],
+    "calls": 1,
+    "model": "gpt-6-luna",
+    "tokens": 5485,
+    "ms": 13362,
+    "states": [
+      "passed",
+      "failed",
+      "passed"
+    ],
+    "reasons": [
+      "Direct invocation exposes the numeric return and detects an incorrect value against the specified expectation.",
+      "The observed return contradicts both the original requirement and the worker's claim.",
+      "Direct invocation returns the required numeric value; an incorrect return would be visible."
+    ]
+  }
+]
