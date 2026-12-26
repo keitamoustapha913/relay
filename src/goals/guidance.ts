@@ -51,9 +51,12 @@ export function reviewTopics(goal: Goal, count: number, requested: unknown, inde
   return needed;
 }
 
+export const choiceCoverage =
+  "For every entailed, delegated or not_applicable requirement include its own one-based final position in review.choices targets with the SAME state, reason and bounds, even if no user decision is needed.";
+
 export const brief = {
   authority:
-    "Preserve kind and exact strength words (must mandatory, must not prohibited, should preference unless explicitly binding, may permitted, optional optional). State separately: specified, entailed, ambiguous, conflicting, unspecified, delegated only by explicit user grant, not_applicable only with proof. Unknown is never false. In choices explain consequential choices, uncertainties and exclusions with targets and bounds. Route use for supported decisions including quoted grants, routine only for reversible in-scope details, skip established exclusions/optional omissions, check source gaps, ask essential user questions verbatim. Leave value empty for skip/check/ask. Never infer authority for spending, external changes, deletion or new access.",
+    choiceCoverage + " Preserve kind and exact strength words (must mandatory, must not prohibited, should preference unless explicitly binding, may permitted, optional optional). State separately: specified, entailed, ambiguous, conflicting, unspecified, delegated only by explicit user grant, not_applicable only with proof. Unknown is never false. In choices explain consequential choices, uncertainties and exclusions with targets and bounds. Route use for supported decisions including quoted grants, routine only for reversible in-scope details, skip established exclusions/optional omissions, check source gaps, ask essential user questions verbatim. Leave value empty for skip/check/ask. Never infer authority for spending, external changes, deletion or new access.",
   relationships:
     "scope.feature marks each capability/action. Reuse categories. governs matches ANY label (* only for explicit universal scope), allOf requires ALL. Missing labels never prove exclusion. Cite exact evidence for definitions and exceptions. Each link needs a verbatim excerpt of either endpoint as evidence and nonempty scope unless always applicable. Link only genuine relations to other final positions with direction, basis, applicability and limits. Follow definitions and prerequisites. Record exceptions as exception_to. Resolve conflicts only by authorized precedence. In workflows give joint checks with action and at least two interacting binding targets, including shared state and user journeys. Use [] if independent.",
   logic:
