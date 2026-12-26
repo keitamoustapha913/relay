@@ -1,3 +1,4 @@
+import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
 import { completionCounts, profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
@@ -157,6 +158,7 @@ function report(dir: string) {
         revision: manifest?.revision ?? "untracked pilot",
         options: manifest?.options,
         summary: milestones(records),
+        targets: targets(records),
         byTask: Object.fromEntries(
           [...new Set(records.map((r) => r.task))].map((id) => {
             const subset = records.filter((r) => r.task === id);
