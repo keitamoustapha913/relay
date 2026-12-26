@@ -104,6 +104,26 @@ function totals(text: string, path: string) {
   return result;
 }
 
+// Codex can split a single shell argument at !, e.g. "prefix"'!flag'"suffix".
+// Decode only adjacent literal segments, for tracing only. Never change the
+// authenticated command or use reconstructed text as an execution receipt.
+function traceArgument(raw: string) {
+  const decoded = commandText(raw);
+  if (decoded !== raw) return decoded;
+  const prefix = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c /.exec(raw);
+  if (!prefix || raw.length > 1600) return raw;
+  const part = /"((?:[^"\\$`]|\\["\\$`])*)"|'([^']*)'/y;
+  let index = prefix[0].length, value = "";
+  while (index < raw.length) {
+    part.lastIndex = index;
+    const match = part.exec(raw);
+    if (!match) return raw;
+    value += match[2] ?? match[1].replace(/\\(["\\$`])/g, "$1");
+    index = part.lastIndex;
+  }
+  return value;
+}
+
 export function traceMethod(project: Snapshot, reading: Reading, artifact = "", focus = ""): Trace {
   const trace: Trace = { files: [], inputs: [], gaps: [], independent: [] };
   const command = shell(reading.method);
@@ -146,10 +166,10 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
     // Keep the entire method for semantic review. Decline shell interpreters,
     // substitution, appended commands and ambiguous quoting.
     // Codex may render a single literal argument in double quotes, with
-    // escaped inner quotes. Only decode wrappers accepted by the receipt
+    // escaped inner quotes. Only decode literal segments accepted by the tracing
     // parser. Do not treat arbitrary double-quoted shell input as literal.
     const decoded = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c "/.test(reading.method)
-      ? commandText(reading.method) : reading.method;
+      ? traceArgument(reading.method) : reading.method;
     const literalShell = decoded !== reading.method || reading.method === command ||
       /^(?:\S*\/)?(?:bash|sh|zsh)\s+-[lc]+\s+'(?:[^']|'\\'')*'$/.test(reading.method);
     const program = decoded !== reading.method ? decoded : line;

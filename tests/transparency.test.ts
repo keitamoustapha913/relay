@@ -442,3 +442,14 @@ test("Codex double-quoted shell rendering preserves inline code and file depende
   for(const raw of [wrapped(body+"$var"),wrapped(body+"`date`"),wrapped(body)+" && echo ok",wrapped(body).slice(0,-2)])
     assert.ok(trace(raw).gaps.some(g=>g.includes("Long command")));
 });
+
+test("adjacent shell literals around negation retain the entire witnessed program",()=>{
+  const project={files:new Map([["main.cjs","module.exports = 2"]]),stamps:new Map(),limited:false};
+  const body='const n=require("./main.cjs");'+'console.assert(n===2);'.repeat(38)+'if(!n)throw Error()';
+  const raw="/bin/bash -lc "+JSON.stringify("node -e '"+body+"'").replace("!n",`"'!n'"`);
+  const trace=(method:string)=>traceMethod(project,{method,output:"ok"});
+  assert.deepEqual(trace(raw).gaps,[]);
+  assert.equal(trace(raw).inputs[0][0],"main.cjs");
+  for(const unsafe of [raw.slice(0,800),raw+';echo x',raw.replace("'!n'",'$X'),raw.replace("'!n'",'$(date)'),raw.replace('main.cjs','missing.cjs')])
+    assert.ok(trace(unsafe).gaps.length);
+});
