@@ -220,3 +220,20 @@ These are separate text measurements. Runtime resets may reduce reuse. The repla
 Two Relay attempts timed out at 550 seconds and one paused for missing evidence. The measured time ratio was 29.98× with unfinished attempts. Total tokens declined 28.1% across campaigns but fresh input increased 5.2%. Worker use fell from 2,281,096 to 1,437,642 tokens. Inspection rose from 144,504 to 268,359 tokens and used 33 of the 86 requests. No reliable speed or completion gain is established.
 
 The first run included unsupported claims of two independent methods. In the second, a repeated directory listing matched two tool results and affected eight checks. A separate local Codex sandbox run of /bin/true reproduced three temporary metadata names plus Git metadata in an otherwise empty directory. This does not identify the actor for any benchmark event. Subsequent changes narrow available inspector choices, describe matching metadata patterns without excluding any findings, and explain ambiguous quotes. These follow-ups were tested locally after the campaign, outside the measurements above.
+
+## Inspector verdict reliability and shared evidence
+
+Run `node benchmark/inspector-batch.ts` for offline request sizing or append `--live` for paid Luna reviews. A simulated inventory tool returns 12 quantities with deliberate errors at B, G and L. The worker claims all 12 are correct. Separate model sessions evaluate the same fixture in both modes. Sizing excludes response-dependent repairs.
+
+[Live results](inspector-batch.json) from one run per setting with gpt-6-luna at low effort. Times cover independent verification only.
+
+| Verdict format | Batch setting | Requests | Tokens | Seconds | Correct accepted | Defects rejected explicitly | Wrong accepted |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Previous short option | Standard | 3 | 21,621 | 43.30 | 9/9 | 2/3 | 1 |
+| Previous short option | Expanded | 2 | 16,712 | 31.86 | 9/9 | 2/3 | 1 |
+| Explicit | Standard | 2 | 13,836 | 34.37 | 9/9 | 3/3 | 0 |
+| Explicit | Expanded | 1 | 9,089 | 26.92 | 9/9 | 3/3 | 0 |
+
+Both previous runs described the 221 versus 220 discrepancy but selected a confirmation-only response. Relay now requires an explicit verdict per case, rejects the legacy confirmation shortcut and changes the review cache version. The old history shortcut is also retired. Previously saved final decisions were not retroactively regraded.
+
+The optional setting `RELAY_SHARED_BATCH=1` raises the payload limit from 16,000 to 24,000 characters for at most 12 cases sharing identical evidence, without expanding repairs, parallel assessments, alternative methods or high-depth checks. An offline reconstruction of seven inspection stages in median-shared.json reproduced the original 23 evidence batches. Regrouping preserved all 122 cases in 17 batches. This excludes planning and discovery. Neither experiment establishes general performance or end-to-end completion.

@@ -1,11 +1,12 @@
+import { jointEligible } from "./joint-inspection.ts";
 import {workspaceComparison} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { sourceExcerpt } from "./review-error.ts";
-import {performanceMode,groupReviews} from "./performance.ts";
+import {fitsReview,performanceMode,groupReviews} from "./performance.ts";
 import { enabled } from "./optimizations.ts";
-import { factBook, factGuide, historyEligible, historyGuide, confirmedFields, expandVerdict } from "./observed-facts.ts";
+import { factBook } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
 import { core } from "./contracts.ts";
 import { ruleFor, localProbe } from "./local-rules.ts";
@@ -350,7 +351,7 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, concise=false, history=false, primaryOnly=false) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false) {
   const { id, ...rest } = fields;
   const citations={
     ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
@@ -375,7 +376,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: num
     properties: {
       reviews: {
         type: "array",
-        items: concise || history ? {anyOf:[confirmedFields(properties,history), full]} : full,
+        minItems: counts.length, maxItems: counts.length, items: full,
       },
     },
   };
@@ -385,8 +386,10 @@ Only direct consistent proof is met/supported. Observed breach even if denied = 
 Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
 Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Implementation details and outputs of one method belong to primary. Use both only for two independently sufficient methods. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
-function parseRow(row: Record<string, unknown>, data?: string): Verdict {
-  const { edge, ...v } = data ? expandVerdict(row, data) : row;
+function parseRow(row: Record<string, unknown>): Verdict {
+  // A positive-only response shape can coerce a contradiction into "met".
+  if (Object.hasOwn(row,"confirmed")) throw Error("Explicit independent verdict required");
+  const { edge, ...v } = row;
   if (edgeResults.some((value) => value === edge)) v.edge = edge;
   delete v.id;
   for (const [name, field] of Object.entries(fields)) {
@@ -404,14 +407,14 @@ function parseRow(row: Record<string, unknown>, data?: string): Verdict {
   if (!v.reason) throw Error("Missing explanation");
   return v as Verdict;
 }
-function parse(response: string, count: number, compact?: { data: string }[]) {
+function parse(response: string, count: number) {
   const rows = JSON.parse(response).reviews;
   if (!Array.isArray(rows) || rows.length !== count) throw Error("Incomplete reviews");
   const result = new Map<number, Verdict>();
   for (const row of rows) {
     const id = row.id;
     if (!Number.isInteger(id) || id < 0 || id >= count || result.has(id)) throw Error("Bad review id");
-    result.set(id, parseRow(row, compact?.[id]?.data));
+    result.set(id, parseRow(row));
   }
   return result;
 }
@@ -1086,7 +1089,7 @@ export async function evaluateMethods(
         continue;
       }
     }
-    const version = spec.protocol ? hash(["5.1", r.contract?.identity, audit.run?.qualification]) : "4AU";
+    const version = spec.protocol ? hash(["5.2", r.contract?.identity, audit.run?.qualification]) : "4AU-explicit";
     const key = hash([version, r.revision, changed, inputs, data]);
     const pattern = hash([
       version,
@@ -1146,14 +1149,11 @@ export async function evaluateMethods(
       if (parallelReview && citationCount(queue[0]) !== citationCount(batch[0])) break;
       const proposed = [...batch, queue[0]];
       const next = spec.protocol ? packet(proposed, pack(proposed)) : pack(proposed);
-      if (next.length > 16000) break;
+      const expand = process.env.RELAY_SHARED_BATCH === "1" && !!spec.protocol && !repair && !parallelReview;
+      if (!fitsReview(proposed, next.length, expand)) break;
       payload = next;
       batch.push(queue.shift()!);
     }
-    // Change the reply format only. Keep the original grouping, history,
-    // independent discovery and retry policy for these cases.
-    const shortHistory = process.env.RELAY_HISTORY_REVIEW==="1" && !repair && !!factsFor &&
-      !!spec.protocol && !parallelReview && batch.every(job=>!job.journal && historyEligible(job.data));
     let received = false;
     try {
       signal.throwIfAborted();
@@ -1179,19 +1179,20 @@ export async function evaluateMethods(
         signal.throwIfAborted();
         state.calls++;
         if (s) s.calls++;
+        const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly);
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
-          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + (compact ? factGuide : shortHistory ? historyGuide : "") + keyGuide + hint + payload,
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + hint + payload,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-          reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,compact,shortHistory,primaryOnly),
+          compact ? jointEligible(schema) : schema,
         );
         received = true;
         state.tokens += result.tokens;
         if (s) charge(s, "evidence", result);
         signal.throwIfAborted();
         const partial = reliability("ba") && spec.protocol
-          ? reviewBatch(result.response,batch.length,(row,i)=>parseRow(row,compact || shortHistory ? batch[i].data : undefined)) : undefined;
-        const verdicts = partial?.valid ?? parse(result.response, batch.length, compact || shortHistory ? batch : undefined);
+          ? reviewBatch(result.response,batch.length,parseRow) : undefined;
+        const verdicts = partial?.valid ?? parse(result.response, batch.length);
         return {partial,verdicts};
       };
       const {partial,verdicts}=await ask("");

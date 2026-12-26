@@ -997,10 +997,10 @@ test("repair only malformed inspector rows, retain accepted peers and never retr
           {
             id: 1,
             confirmed: "met_relevant_adequate_complete",
-            basis: "neither",
+            basis: "primary",
             facts: [1],
-            observed: "Incomplete",
-            reason: "Unknown",
+            observed: "The result is 221, not 220.",
+            reason: "The report contradicts the claim and required count.",
             citations: count(1),
           },
           {

@@ -1,6 +1,13 @@
-import { historyGuide } from "./observed-facts.ts";
 import type { Inspector } from "./inspection.ts";
 import { metric } from "./performance.ts";
+
+// Only Relay's low-depth single-method path can opt in. Schema shape is
+// independent of eligibility, and the marker never enters model context.
+const eligible = new WeakSet<object>();
+export function jointEligible<T extends object>(schema: T) {
+  eligible.add(schema);
+  return schema;
+}
 
 // One fresh reviewer, two disjoint result sets. Never supply worker feature
 // reports to discovery, or reuse a result across snapshots or disagreements.
@@ -8,10 +15,7 @@ export function jointInspection(read: Inspector, discovery: string, schema: obje
   let findings: string | undefined,
     attempted = false;
   const evidence: Inspector = async (prompt, signal, reviewSchema) => {
-    // Only the low-depth, single-method protocol offers compact confirmations.
-    const options = (reviewSchema as { properties?: { reviews?: { items?: { anyOf?: unknown[] } } } })?.properties
-      ?.reviews?.items?.anyOf;
-    if (attempted || prompt.includes(historyGuide) || !options?.length || prompt.length + discovery.length > 18000)
+    if (attempted || !reviewSchema || !eligible.has(reviewSchema) || prompt.length + discovery.length > 18000)
       return read(prompt, signal, reviewSchema);
     attempted = true;
     const result = await read(

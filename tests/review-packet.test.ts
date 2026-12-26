@@ -6,7 +6,10 @@ test("pooled packets retain each case including its own outputs and ordered obli
     data: JSON.stringify({
       method: "read whole file",
       output: { 1: id === 4 ? "contrary evidence" : "saved result" },
-      alternative: { method: "second direct read", output: { 11: "alternative" } },
+      alternative: {
+        method: "second direct read",
+        output: { 11: "alternative" },
+      },
       implementation: [{ path: "a.txt", excerpt: "content ".repeat(120) }],
       target: {
         original: "Original request",
@@ -32,7 +35,10 @@ test("pooled packets retain each case including its own outputs and ordered obli
     }
     assert.equal(target.test.citationCount, 3);
     delete target.test.citationCount;
-    assert.deepEqual({ ...shared.evidence[evidence], target, claim }, JSON.parse(batch[id].data));
+    assert.deepEqual(
+      { ...shared.evidence[evidence], target, claim },
+      JSON.parse(batch[id].data),
+    );
   }
   assert.equal(packet(batch, "short"), "short");
 });
@@ -43,7 +49,8 @@ test("pool repeated worker methods without merging distinct evidence or changing
       target: { property: "property " + id },
       output: { 1: id === 4 ? "failed" : "ok" },
       claim: {
-        method: id === 8 ? undefined : "check ".repeat(80) + (id === 4 ? "B" : "A"),
+        method:
+          id === 8 ? undefined : "check ".repeat(80) + (id === 4 ? "B" : "A"),
         observed: id === 4 ? "contradiction" : "observed " + id,
         probe: { reason: "shared.methods[0]", attempt: id },
       },
@@ -56,7 +63,50 @@ test("pool repeated worker methods without merging distinct evidence or changing
   assert.ok(payload.length < plain.length * 0.6);
   for (const { id, evidence, target, claim } of cases) {
     if (claim.method !== undefined) claim.method = shared.methods[claim.method];
-    assert.deepEqual({ ...shared.evidence[evidence], target, claim }, JSON.parse(batch[id].data));
+    assert.deepEqual(
+      { ...shared.evidence[evidence], target, claim },
+      JSON.parse(batch[id].data),
+    );
   }
   assert.equal(packet(batch, "tiny"), "tiny");
+});
+
+test("larger reviews require identical complete evidence and bounded independent cases", async () => {
+  const { fitsReview } = await import("../src/goals/performance.ts");
+  const source = {
+    method: "observe",
+    output: { 1: "ok" },
+    recentTools: [{ exit: 0 }],
+  };
+  const job = (id: number, patch: object = {}) => ({
+    data: JSON.stringify({
+      ...source,
+      target: { test: { depth: 2 }, property: "claim " + id },
+      claim: { observed: "result " + id },
+      ...patch,
+    }),
+  });
+  const batch = Array.from({ length: 12 }, (_, i) => job(i));
+  assert.ok(fitsReview(batch, 24000, true));
+  assert.ok(!fitsReview(batch, 24001, true));
+  assert.ok(!fitsReview([...batch, job(12)], 17000, true));
+  assert.ok(!fitsReview(batch, 16001, false));
+  for (const patch of [
+    { method: "other" },
+    { output: { 1: "contradiction" } },
+    { recentTools: [] },
+    { target: { test: { depth: 3 } } },
+    { target: { test: { depth: 1 }, priorFailure: true } },
+    { alternative: source },
+    { gaps: ["missing"] },
+    { method: "" },
+  ]) {
+    const changed = [job(1), job(2, patch)];
+    assert.ok(!fitsReview(changed, 16001, true));
+    assert.ok(
+      !fitsReview([job(1, patch), job(2, patch)], 16001, true) ||
+        ["method", "output", "recentTools"].includes(Object.keys(patch)[0]),
+    );
+    assert.ok(fitsReview(changed, 16000, true));
+  }
 });

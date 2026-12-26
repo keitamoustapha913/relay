@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { performanceMode, groupReviews } from "../src/goals/performance.ts";
 import { connectedPlanner } from "../src/codex/planner.ts";
 import { combinePlan, unpackPlan } from "../src/goals/combined-plan.ts";
-import { jointInspection } from "../src/goals/joint-inspection.ts";
+import { jointInspection, jointEligible } from "../src/goals/joint-inspection.ts";
 import { planningMemory } from "../src/goals/focus.ts";
 import { workReport } from "../src/goals/work-report.ts";
 import type { Goal } from "../src/goals/goal.ts";
@@ -110,7 +110,7 @@ test("direct ID shorthand requires eligible IDs and a real receipt", () => {
 });
 test("joint review charges once and keeps contrary findings separate", async () => {
   const signal = new AbortController().signal;
-  const schema = { properties: { reviews: { items: { anyOf: [{}] } } } };
+  const schema = jointEligible({ properties: { reviews: { items: { type:"object" } } } });
   let calls = 0;
   const joint = jointInspection(
     async (prompt) => {

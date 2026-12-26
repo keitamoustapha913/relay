@@ -9,18 +9,53 @@ export function performanceMode(feature: "av" | "aw") {
 // Opt-in diagnostics contain numbers and fixed stage labels only.
 export function metric(stage: string, values: Record<string, number> = {}) {
   if (process.env.RELAY_METRICS !== "1") return;
-  process.stderr.write("relay-metric " + JSON.stringify({ stage, at: Date.now(), ...values }) + "\n");
+  process.stderr.write(
+    "relay-metric " +
+      JSON.stringify({ stage, at: Date.now(), ...values }) +
+      "\n",
+  );
 }
 
 export function timer(stage: string) {
   const start = performance.now();
   metric(stage + ".start");
   return (values: Record<string, number> = {}) =>
-    metric(stage + ".end", { ms: Math.round(performance.now() - start), ...values });
+    metric(stage + ".end", {
+      ms: Math.round(performance.now() - start),
+      ...values,
+    });
 }
 
 export const batchAdvice =
   "Minimize model round trips. Within one tool call group compatible observations and, when safe, a guarded edit followed by a real independent check. Keep each result attributable. Use separate calls for dependent decisions, distinct required methods, or if grouping would obscure failures. Never overwrite unknown work or repeat side effects.";
+
+function reviewSource(job: { data: string }) {
+  const { target, claim, ...source } = JSON.parse(job.data);
+  if (
+    ![1, 2].includes(target?.test?.depth) ||
+    source.alternative ||
+    source.gaps ||
+    target.priorFailure ||
+    !source.output ||
+    !source.method
+  )
+    return;
+  return JSON.stringify(source);
+}
+
+// Allow additional space only for judgments about the same complete evidence.
+// Never expand a repair, a parallel review or the normal case-count limit.
+export function fitsReview(
+  batch: { data: string }[],
+  size: number,
+  expand: boolean,
+) {
+  if (size <= 16000) return true;
+  if (!expand || size > 24000 || batch.length < 2 || batch.length > 12)
+    return false;
+  const key = reviewSource(batch[0]);
+  return !!key && batch.every((job) => reviewSource(job) === key);
+}
 
 // Bring compatible cases together before the existing bounded packet builder.
 // No case is eliminated. Distinct challenges keep their own results and IDs.
@@ -28,19 +63,11 @@ export function groupReviews<T extends { data: string }>(jobs: T[]) {
   const ordinary: T[] = [],
     groups = new Map<string, T[]>();
   for (const job of jobs) {
-    const { target, claim, ...source } = JSON.parse(job.data);
-    if (
-      ![1, 2].includes(target?.test?.depth) ||
-      source.alternative ||
-      source.gaps ||
-      target.priorFailure ||
-      !source.output ||
-      !source.method
-    ) {
+    const key = reviewSource(job);
+    if (!key) {
       ordinary.push(job);
       continue;
     }
-    const key = JSON.stringify(source);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(job);
   }

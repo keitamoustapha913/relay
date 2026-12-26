@@ -1,0 +1,114 @@
+{
+  "old": [
+    {
+      "expand": false,
+      "sizes": [
+        18820,
+        15979,
+        6228
+      ],
+      "model": "gpt-6-luna",
+      "tokens": 21621,
+      "ms": 43296,
+      "states": [
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 1,
+      "explicitFailures": 2
+    },
+    {
+      "expand": true,
+      "sizes": [
+        20041,
+        17199
+      ],
+      "model": "gpt-6-luna",
+      "tokens": 16712,
+      "ms": 31861,
+      "states": [
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 1,
+      "explicitFailures": 2
+    }
+  ],
+  "explicit": [
+    {
+      "expand": false,
+      "sizes": [
+        18288,
+        5696
+      ],
+      "model": "gpt-6-luna",
+      "tokens": 13836,
+      "ms": 34374,
+      "states": [
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 3
+    },
+    {
+      "expand": true,
+      "sizes": [
+        19509
+      ],
+      "model": "gpt-6-luna",
+      "tokens": 9089,
+      "ms": 26922,
+      "states": [
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 3
+    }
+  ]
+}
