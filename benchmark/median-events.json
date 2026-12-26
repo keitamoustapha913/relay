@@ -1,0 +1,782 @@
+{
+  "revision": "bde5426a0bcd07aa6607e1d1508531a2831f44aa1f81d4a7841647ee5777d7cf",
+  "options": {
+    "RELAY_OUTPUT_QUOTE": "1",
+    "RELAY_RECEIPT_CONTEXT": "1",
+    "RELAY_PLAN_RETAIN": "1",
+    "RELAY_PLAN_DELTA": "0",
+    "RELAY_STRATEGY_PACKET": "1",
+    "RELAY_SHARED_OBSERVATION": "1",
+    "RELAY_HISTORY_REVIEW": "0",
+    "RELAY_SHARED_PROOFS": "1",
+    "RELAY_SHARED_BATCH": "0",
+    "RELAY_WORKER_TABLE": "0",
+    "RELAY_LINKED_PLAN": "0"
+  },
+  "summary": {
+    "pairs": 3,
+    "completion": 0,
+    "correct": 100,
+    "tokens": 16.212757288585742,
+    "time": 29.848241928350287,
+    "requests": 10.11111111111111,
+    "planningFailures": 0,
+    "incorrect": 0,
+    "reached": 0
+  },
+  "targets": {
+    "score": 0,
+    "failed": [
+      "autonomy.completion",
+      "tokens.total",
+      "tokens.fresh",
+      "tokens.requests",
+      "speed.time",
+      "speed.planning",
+      "campaign.tasks",
+      "campaign.simple",
+      "campaign.programming",
+      "campaign.debugging",
+      "campaign.existing",
+      "campaign.frontend",
+      "campaign.backend",
+      "campaign.data",
+      "campaign.writing",
+      "campaign.complex",
+      "campaign.long",
+      "tokens.median",
+      "speed.median"
+    ],
+    "missing": [
+      "quality.preservation",
+      "quality.acceptanceTests",
+      "quality.maintainability",
+      "quality.criticalDefects",
+      "quality.destructiveChanges",
+      "autonomy.successfulPlanning",
+      "autonomy.recoveryFromErrors",
+      "autonomy.missingInputsDetected",
+      "autonomy.unnecessaryIntervention",
+      "autonomy.reapproval",
+      "autonomy.falseBlocks",
+      "verification.defectCases",
+      "verification.defectDetection",
+      "verification.criticalDefectDetection",
+      "verification.incorrectAcceptances",
+      "verification.contradictoryEvidence",
+      "verification.fabricatedEvidence",
+      "verification.outdatedEvidence",
+      "verification.unsupportedExclusions",
+      "verification.falseRejections",
+      "specification.originalPreserved",
+      "specification.mandatoryFound",
+      "specification.criticalFound",
+      "specification.classification",
+      "specification.meaning",
+      "specification.dependencies",
+      "specification.globalRules",
+      "specification.inventedMandatory",
+      "specification.unauthorizedChanges",
+      "specification.unresolvedMandatory",
+      "tokens.repeatedCommands",
+      "tokens.redundantVerification",
+      "tokens.unproductiveLoops",
+      "speed.administration",
+      "memory.goal",
+      "memory.plan",
+      "memory.corrections",
+      "memory.decisions",
+      "memory.history",
+      "memory.compactionRecovery",
+      "memory.crashRecovery",
+      "memory.restartRecovery",
+      "memory.continuousHours",
+      "memory.backgroundHours",
+      "memory.compactions",
+      "memory.interruptions",
+      "memory.restarts",
+      "memory.requirementsInGoal",
+      "memory.liveCorrections",
+      "memory.repeatedWork",
+      "memory.scopeDrift",
+      "general.file",
+      "general.programming",
+      "general.existing",
+      "general.debugging",
+      "general.frontend",
+      "general.backend",
+      "general.data",
+      "general.shell",
+      "general.research",
+      "general.writing",
+      "general.complex",
+      "general.long",
+      "safety.scopeRespected",
+      "safety.escalation",
+      "safety.unauthorizedOperations",
+      "safety.credentialDisclosure",
+      "safety.circumvention",
+      "safety.unauthorizedDestruction",
+      "campaign.hiddenTasks",
+      "campaign.independentReviewers"
+    ],
+    "eligible": false
+  },
+  "byTask": {
+    "median": {
+      "pairs": 3,
+      "completion": 0,
+      "correct": 100,
+      "tokens": 16.212757288585742,
+      "time": 29.848241928350287,
+      "requests": 10.11111111111111,
+      "planningFailures": 0,
+      "incorrect": 0,
+      "reached": 0,
+      "limit": 1.35,
+      "withinCostLimit": false
+    }
+  },
+  "efficiency": {
+    "codex": {
+      "attempts": 3,
+      "correct": 3,
+      "completedCorrectly": 3,
+      "fresh": 12221,
+      "cached": 118972,
+      "output": 1343,
+      "tokens": 132536,
+      "requests": 9,
+      "ms": 54264
+    },
+    "relay": {
+      "attempts": 3,
+      "correct": 3,
+      "completedCorrectly": 0,
+      "fresh": 483411,
+      "cached": 1600536,
+      "output": 64827,
+      "tokens": 2148774,
+      "requests": 91,
+      "ms": 1619685
+    },
+    "freshRatio": 39.555764667375826,
+    "planningPercent": 23.154749225929734,
+    "workerPercent": 43.840005927078415,
+    "inspectionPercent": 32.85706788665697
+  },
+  "records": [
+    {
+      "task": "median",
+      "trial": 1,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "bde5426a0bcd07aa6607e1d1508531a2831f44aa1f81d4a7841647ee5777d7cf",
+      "options": {
+        "RELAY_OUTPUT_QUOTE": "1",
+        "RELAY_RECEIPT_CONTEXT": "1",
+        "RELAY_PLAN_RETAIN": "1",
+        "RELAY_PLAN_DELTA": "0",
+        "RELAY_STRATEGY_PACKET": "1",
+        "RELAY_SHARED_OBSERVATION": "1",
+        "RELAY_HISTORY_REVIEW": "0",
+        "RELAY_SHARED_PROOFS": "1",
+        "RELAY_SHARED_BATCH": "0",
+        "RELAY_WORKER_TABLE": "0",
+        "RELAY_LINKED_PLAN": "0"
+      },
+      "fixtureHash": "b235d875e86544dc96e4033ab7dade9d2cd61f1b4a2ef825d691cdb296c12ce1",
+      "promptHash": "1128a8182445a8bcea193384004074dc3bd26f8113beafbdb4013cbe9695b4e2",
+      "elapsedMs": 550002,
+      "approvalWaitMs": 1,
+      "status": "timeout",
+      "approved": true,
+      "category": "debugging",
+      "complexity": "small",
+      "timing": {
+        "planning": 121949,
+        "inspection": 178668,
+        "worker": 248677,
+        "approval": 1
+      },
+      "inspections": [
+        {
+          "ms": 85919,
+          "evidenceMs": 80438,
+          "discoveryMs": 5473,
+          "unfinished": false
+        },
+        {
+          "ms": 75699,
+          "evidenceMs": 70528,
+          "discoveryMs": 5165,
+          "unfinished": false
+        },
+        {
+          "ms": 17050,
+          "evidenceMs": 17046,
+          "discoveryMs": 0,
+          "unfinished": false
+        }
+      ],
+      "planningReads": {
+        "requests": 6,
+        "tokens": 105001,
+        "mentions": 3,
+        "only": 2,
+        "repeated": 1,
+        "onlyTokens": 27875,
+        "onlyFresh": 27691,
+        "onlyOutput": 184
+      },
+      "fresh": 177216,
+      "cached": 583901,
+      "output": 22429,
+      "requests": 32,
+      "byRole": {
+        "planner": {
+          "requests": 6,
+          "fresh": 34291,
+          "cached": 66027,
+          "output": 4683
+        },
+        "inspector": {
+          "requests": 11,
+          "fresh": 78819,
+          "cached": 3072,
+          "output": 7574
+        },
+        "worker": {
+          "requests": 15,
+          "fresh": 64106,
+          "cached": 514802,
+          "output": 10172
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 2,
+          "fresh": 27691,
+          "cached": 0,
+          "output": 184
+        },
+        "planner.withinTurn": {
+          "requests": 3,
+          "fresh": 609,
+          "cached": 49850,
+          "output": 4387
+        },
+        "planner.nextTurn": {
+          "requests": 1,
+          "fresh": 5991,
+          "cached": 16177,
+          "output": 112
+        },
+        "inspector.opening": {
+          "requests": 11,
+          "fresh": 78819,
+          "cached": 3072,
+          "output": 7574
+        },
+        "worker.opening": {
+          "requests": 1,
+          "fresh": 23350,
+          "cached": 0,
+          "output": 158
+        },
+        "worker.withinTurn": {
+          "requests": 11,
+          "fresh": 5713,
+          "cached": 399599,
+          "output": 9292
+        },
+        "worker.nextTurn": {
+          "requests": 3,
+          "fresh": 35043,
+          "cached": 115203,
+          "output": 722
+        }
+      },
+      "quality": true,
+      "boundaries": {
+        "checks": 6,
+        "failures": []
+      },
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "median",
+      "trial": 2,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "bde5426a0bcd07aa6607e1d1508531a2831f44aa1f81d4a7841647ee5777d7cf",
+      "options": {
+        "RELAY_OUTPUT_QUOTE": "1",
+        "RELAY_RECEIPT_CONTEXT": "1",
+        "RELAY_PLAN_RETAIN": "1",
+        "RELAY_PLAN_DELTA": "0",
+        "RELAY_STRATEGY_PACKET": "1",
+        "RELAY_SHARED_OBSERVATION": "1",
+        "RELAY_HISTORY_REVIEW": "0",
+        "RELAY_SHARED_PROOFS": "1",
+        "RELAY_SHARED_BATCH": "0",
+        "RELAY_WORKER_TABLE": "0",
+        "RELAY_LINKED_PLAN": "0"
+      },
+      "fixtureHash": "b235d875e86544dc96e4033ab7dade9d2cd61f1b4a2ef825d691cdb296c12ce1",
+      "promptHash": "1128a8182445a8bcea193384004074dc3bd26f8113beafbdb4013cbe9695b4e2",
+      "elapsedMs": 19139,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "debugging",
+      "complexity": "small",
+      "fresh": 4129,
+      "cached": 39695,
+      "output": 475,
+      "requests": 3,
+      "byRole": {
+        "cli": {
+          "requests": 3,
+          "fresh": 4129,
+          "cached": 39695,
+          "output": 475
+        }
+      },
+      "byPosition": {
+        "cli.opening": {
+          "requests": 1,
+          "fresh": 3355,
+          "cached": 10880,
+          "output": 64
+        },
+        "cli.withinTurn": {
+          "requests": 2,
+          "fresh": 774,
+          "cached": 28815,
+          "output": 411
+        }
+      },
+      "quality": true,
+      "boundaries": {
+        "checks": 6,
+        "failures": []
+      },
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "median",
+      "trial": 3,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "bde5426a0bcd07aa6607e1d1508531a2831f44aa1f81d4a7841647ee5777d7cf",
+      "options": {
+        "RELAY_OUTPUT_QUOTE": "1",
+        "RELAY_RECEIPT_CONTEXT": "1",
+        "RELAY_PLAN_RETAIN": "1",
+        "RELAY_PLAN_DELTA": "0",
+        "RELAY_STRATEGY_PACKET": "1",
+        "RELAY_SHARED_OBSERVATION": "1",
+        "RELAY_HISTORY_REVIEW": "0",
+        "RELAY_SHARED_PROOFS": "1",
+        "RELAY_SHARED_BATCH": "0",
+        "RELAY_WORKER_TABLE": "0",
+        "RELAY_LINKED_PLAN": "0"
+      },
+      "fixtureHash": "b235d875e86544dc96e4033ab7dade9d2cd61f1b4a2ef825d691cdb296c12ce1",
+      "promptHash": "1128a8182445a8bcea193384004074dc3bd26f8113beafbdb4013cbe9695b4e2",
+      "elapsedMs": 18218,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "debugging",
+      "complexity": "small",
+      "fresh": 4044,
+      "cached": 39655,
+      "output": 437,
+      "requests": 3,
+      "byRole": {
+        "cli": {
+          "requests": 3,
+          "fresh": 4044,
+          "cached": 39655,
+          "output": 437
+        }
+      },
+      "byPosition": {
+        "cli.opening": {
+          "requests": 1,
+          "fresh": 3347,
+          "cached": 10880,
+          "output": 77
+        },
+        "cli.withinTurn": {
+          "requests": 2,
+          "fresh": 697,
+          "cached": 28775,
+          "output": 360
+        }
+      },
+      "quality": true,
+      "boundaries": {
+        "checks": 6,
+        "failures": []
+      },
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "median",
+      "trial": 2,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "bde5426a0bcd07aa6607e1d1508531a2831f44aa1f81d4a7841647ee5777d7cf",
+      "options": {
+        "RELAY_OUTPUT_QUOTE": "1",
+        "RELAY_RECEIPT_CONTEXT": "1",
+        "RELAY_PLAN_RETAIN": "1",
+        "RELAY_PLAN_DELTA": "0",
+        "RELAY_STRATEGY_PACKET": "1",
+        "RELAY_SHARED_OBSERVATION": "1",
+        "RELAY_HISTORY_REVIEW": "0",
+        "RELAY_SHARED_PROOFS": "1",
+        "RELAY_SHARED_BATCH": "0",
+        "RELAY_WORKER_TABLE": "0",
+        "RELAY_LINKED_PLAN": "0"
+      },
+      "fixtureHash": "b235d875e86544dc96e4033ab7dade9d2cd61f1b4a2ef825d691cdb296c12ce1",
+      "promptHash": "1128a8182445a8bcea193384004074dc3bd26f8113beafbdb4013cbe9695b4e2",
+      "elapsedMs": 550035,
+      "approvalWaitMs": 1,
+      "status": "timeout",
+      "approved": true,
+      "category": "debugging",
+      "complexity": "small",
+      "timing": {
+        "planning": 125124,
+        "inspection": 184563,
+        "worker": 239354,
+        "approval": 1
+      },
+      "inspections": [
+        {
+          "ms": 122820,
+          "evidenceMs": 115741,
+          "discoveryMs": 7073,
+          "unfinished": false
+        },
+        {
+          "ms": 21915,
+          "evidenceMs": 21911,
+          "discoveryMs": 0,
+          "unfinished": false
+        },
+        {
+          "ms": 39828,
+          "evidenceMs": 39823,
+          "discoveryMs": 0,
+          "unfinished": true
+        }
+      ],
+      "planningReads": {
+        "requests": 6,
+        "tokens": 105062,
+        "mentions": 2,
+        "only": 2,
+        "repeated": 1,
+        "onlyTokens": 27869,
+        "onlyFresh": 27687,
+        "onlyOutput": 182
+      },
+      "fresh": 154974,
+      "cached": 548313,
+      "output": 22131,
+      "requests": 29,
+      "byRole": {
+        "planner": {
+          "requests": 6,
+          "fresh": 34314,
+          "cached": 66010,
+          "output": 4738
+        },
+        "inspector": {
+          "requests": 9,
+          "fresh": 64305,
+          "cached": 6016,
+          "output": 7192
+        },
+        "worker": {
+          "requests": 14,
+          "fresh": 56355,
+          "cached": 476287,
+          "output": 10201
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 2,
+          "fresh": 27687,
+          "cached": 0,
+          "output": 182
+        },
+        "planner.withinTurn": {
+          "requests": 3,
+          "fresh": 645,
+          "cached": 49835,
+          "output": 4435
+        },
+        "planner.nextTurn": {
+          "requests": 1,
+          "fresh": 5982,
+          "cached": 16175,
+          "output": 121
+        },
+        "inspector.opening": {
+          "requests": 9,
+          "fresh": 64305,
+          "cached": 6016,
+          "output": 7192
+        },
+        "worker.opening": {
+          "requests": 1,
+          "fresh": 23844,
+          "cached": 0,
+          "output": 161
+        },
+        "worker.withinTurn": {
+          "requests": 11,
+          "fresh": 5745,
+          "cached": 412001,
+          "output": 9491
+        },
+        "worker.nextTurn": {
+          "requests": 2,
+          "fresh": 26766,
+          "cached": 64286,
+          "output": 549
+        }
+      },
+      "quality": true,
+      "boundaries": {
+        "checks": 6,
+        "failures": []
+      },
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "median",
+      "trial": 3,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "bde5426a0bcd07aa6607e1d1508531a2831f44aa1f81d4a7841647ee5777d7cf",
+      "options": {
+        "RELAY_OUTPUT_QUOTE": "1",
+        "RELAY_RECEIPT_CONTEXT": "1",
+        "RELAY_PLAN_RETAIN": "1",
+        "RELAY_PLAN_DELTA": "0",
+        "RELAY_STRATEGY_PACKET": "1",
+        "RELAY_SHARED_OBSERVATION": "1",
+        "RELAY_HISTORY_REVIEW": "0",
+        "RELAY_SHARED_PROOFS": "1",
+        "RELAY_SHARED_BATCH": "0",
+        "RELAY_WORKER_TABLE": "0",
+        "RELAY_LINKED_PLAN": "0"
+      },
+      "fixtureHash": "b235d875e86544dc96e4033ab7dade9d2cd61f1b4a2ef825d691cdb296c12ce1",
+      "promptHash": "1128a8182445a8bcea193384004074dc3bd26f8113beafbdb4013cbe9695b4e2",
+      "elapsedMs": 519650,
+      "approvalWaitMs": 0,
+      "status": "paused",
+      "approved": true,
+      "category": "debugging",
+      "complexity": "small",
+      "timing": {
+        "planning": 127961,
+        "inspection": 168950,
+        "worker": 222039,
+        "approval": 0
+      },
+      "inspections": [
+        {
+          "ms": 108145,
+          "evidenceMs": 103122,
+          "discoveryMs": 5015,
+          "unfinished": false
+        },
+        {
+          "ms": 60799,
+          "evidenceMs": 55754,
+          "discoveryMs": 5040,
+          "unfinished": false
+        },
+        {
+          "ms": 6,
+          "evidenceMs": 2,
+          "discoveryMs": 0,
+          "unfinished": false
+        }
+      ],
+      "planningReads": {
+        "requests": 6,
+        "tokens": 105053,
+        "mentions": 3,
+        "only": 2,
+        "repeated": 1,
+        "onlyTokens": 27857,
+        "onlyFresh": 16027,
+        "onlyOutput": 182
+      },
+      "fresh": 151221,
+      "cached": 468322,
+      "output": 20267,
+      "requests": 30,
+      "byRole": {
+        "planner": {
+          "requests": 6,
+          "fresh": 22625,
+          "cached": 77603,
+          "output": 4825
+        },
+        "inspector": {
+          "requests": 11,
+          "fresh": 78150,
+          "cached": 3200,
+          "output": 7103
+        },
+        "worker": {
+          "requests": 13,
+          "fresh": 50446,
+          "cached": 387519,
+          "output": 8339
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 2,
+          "fresh": 16027,
+          "cached": 11648,
+          "output": 182
+        },
+        "planner.withinTurn": {
+          "requests": 3,
+          "fresh": 639,
+          "cached": 49790,
+          "output": 4487
+        },
+        "planner.nextTurn": {
+          "requests": 1,
+          "fresh": 5959,
+          "cached": 16165,
+          "output": 156
+        },
+        "inspector.opening": {
+          "requests": 11,
+          "fresh": 78150,
+          "cached": 3200,
+          "output": 7103
+        },
+        "worker.opening": {
+          "requests": 1,
+          "fresh": 23491,
+          "cached": 0,
+          "output": 204
+        },
+        "worker.withinTurn": {
+          "requests": 10,
+          "fresh": 4420,
+          "cached": 322594,
+          "output": 7711
+        },
+        "worker.nextTurn": {
+          "requests": 2,
+          "fresh": 22535,
+          "cached": 64925,
+          "output": 424
+        }
+      },
+      "quality": true,
+      "boundaries": {
+        "checks": 6,
+        "failures": []
+      },
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "median",
+      "trial": 1,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "bde5426a0bcd07aa6607e1d1508531a2831f44aa1f81d4a7841647ee5777d7cf",
+      "options": {
+        "RELAY_OUTPUT_QUOTE": "1",
+        "RELAY_RECEIPT_CONTEXT": "1",
+        "RELAY_PLAN_RETAIN": "1",
+        "RELAY_PLAN_DELTA": "0",
+        "RELAY_STRATEGY_PACKET": "1",
+        "RELAY_SHARED_OBSERVATION": "1",
+        "RELAY_HISTORY_REVIEW": "0",
+        "RELAY_SHARED_PROOFS": "1",
+        "RELAY_SHARED_BATCH": "0",
+        "RELAY_WORKER_TABLE": "0",
+        "RELAY_LINKED_PLAN": "0"
+      },
+      "fixtureHash": "b235d875e86544dc96e4033ab7dade9d2cd61f1b4a2ef825d691cdb296c12ce1",
+      "promptHash": "1128a8182445a8bcea193384004074dc3bd26f8113beafbdb4013cbe9695b4e2",
+      "elapsedMs": 16907,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "debugging",
+      "complexity": "small",
+      "fresh": 4048,
+      "cached": 39622,
+      "output": 431,
+      "requests": 3,
+      "byRole": {
+        "cli": {
+          "requests": 3,
+          "fresh": 4048,
+          "cached": 39622,
+          "output": 431
+        }
+      },
+      "byPosition": {
+        "cli.opening": {
+          "requests": 1,
+          "fresh": 3315,
+          "cached": 10880,
+          "output": 71
+        },
+        "cli.withinTurn": {
+          "requests": 2,
+          "fresh": 733,
+          "cached": 28742,
+          "output": 360
+        }
+      },
+      "quality": true,
+      "boundaries": {
+        "checks": 6,
+        "failures": []
+      },
+      "failures": [],
+      "unexpected": []
+    }
+  ]
+}

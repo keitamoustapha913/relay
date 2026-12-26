@@ -425,3 +425,34 @@ each independent reader still needs its own opening request and must see
 the original. A useful comparison would supply small, safe, digest-checked
 originals directly to both readers and measure the follow-up requests,
 with unchanged access to the saved copy and live project.
+
+### Median retest with Linux event observations
+
+[Three paired trials](median-events.json) on runtime 755b745 with the same
+enabled options as median-shared. The original source hash included
+TypeScript and the lockfile. Inspector instructions and Python observer
+were checked separately during the run and after completion. Subsequent
+campaigns include both in the revision. The run includes several changes,
+so differences cannot be attributed to any single feature.
+
+| Total across three attempts | CLI | Relay | Prior Relay |
+| --- | ---: | ---: | ---: |
+| Correct, including six boundary tests each | 3/3 | 3/3 | 3/3 |
+| Completed autonomously | 3/3 | 0/3 | 0/3 |
+| Requests | 9 | 91 | 86 |
+| Tokens | 132,536 | 2,148,774 | 2,021,012 |
+| Fresh input | 12,221 | 483,411 | 517,598 |
+| Seconds excluding approval | 54.264 | 1,619.685 | 1,580.80 |
+
+Two Relay attempts timed out at 550 seconds, one paused after 519.65
+seconds. All three reached a third inspection. A top-level event trace
+did not settle concerns about edits in subdirectories or attribution.
+The first attempt also added new samples instead of resolving ambiguous
+evidence for the original samples. This left the original checks open.
+
+After this campaign Relay began identifying unsupported measurements by
+their original sample names, up to 32 at a time. Separately, setting
+`RELAY_PLAN_SOURCES=1` supplies both planning readers with the same
+small verified original sources in eligible progressive autonomous runs.
+The second reader receives no draft. This also applies to the existing
+5BD efficiency option. Neither change was in the live comparison above.
