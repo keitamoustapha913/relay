@@ -266,3 +266,44 @@ test("direct evidence includes only the intact original of the same changed work
   writeFileSync(sourcePath(spec,spec.files[0]),"[1,1,9]");
   assert.throws(()=>originalContext(spec)(project,"numbers.json"),/saved copy/);
 });
+
+test("receipt notice distinguishes unavailable evidence without disclosing its contents",async()=>{
+ const {receiptNotice}=await import("../src/goals/receipts.ts");
+ const item={type:"commandExecution",status:"completed",exitCode:0,cwd:root,command:"cat test.txt",aggregatedOutput:"some output"};
+ const observed=toolEvidence(item,"workspace-write")!;
+ nameResult(observed,1);
+ assert.equal(receiptNotice(1,item,[observed]),undefined);
+ if(!evidenceMode("ax"))return;
+ const hidden={...item,command:"cat .codex/private-file",aggregatedOutput:"private content"};
+ assert.equal(toolEvidence(hidden),undefined);
+ const message=receiptNotice(2,hidden,[observed])!;
+ assert.match(message,/@E2 is unavailable/);
+ assert.doesNotMatch(message,/private-file|private content|\.codex/);
+ assert.equal(receiptNotice(2,{...item,exitCode:1},[]),undefined);
+});
+
+test("workspace comparison requires complete independent inventories and tracks net changes",async t=>{
+ const {snapshot}=await import("../src/goals/evidence.ts");
+ const {compareWorkspace,workspaceComparison}=await import("../src/goals/workspace-comparison.ts");
+ const dir=mkdtempSync(join(tmpdir(),"relay-scope-"));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const file=join(dir,"input.txt");
+ writeFileSync(file,"before");
+ const compare=compareWorkspace(snapshot(dir))!;
+ writeFileSync(file,"after");
+ writeFileSync(join(dir,"extra.txt"),"extra");
+ const next=snapshot(dir);
+ compare(next);
+ assert.deepEqual(workspaceComparison(next)?.changed,["extra.txt","input.txt"]);
+ assert.equal(workspaceComparison(structuredClone(next)),undefined);
+ assert.equal(compareWorkspace({...next,limited:true}),undefined);
+ rmSync(file);
+ const removed=snapshot(dir);
+ compare(removed);
+ assert.deepEqual(workspaceComparison(removed)?.changed,["extra.txt","input.txt"]);
+ writeFileSync(join(dir,".env"),"sensitive");
+ const hidden=snapshot(dir);
+ compare(hidden);
+ assert.equal(workspaceComparison(hidden),undefined);
+ assert.equal(compareWorkspace(hidden),undefined);
+});

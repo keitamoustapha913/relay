@@ -20,6 +20,7 @@ function sourceHash() {
 }
 const revision = sourceHash();
 const options = {
+  RELAY_RECEIPT_CONTEXT: process.env.RELAY_RECEIPT_CONTEXT === "1" ? "1" : "0",
   RELAY_PLAN_RETAIN: process.env.RELAY_PLAN_RETAIN === "1" ? "1" : "0",
   RELAY_STRATEGY_PACKET: process.env.RELAY_STRATEGY_PACKET === "1" ? "1" : "0",
   RELAY_SHARED_OBSERVATION: process.env.RELAY_SHARED_OBSERVATION === "1" ? "1" : "0",

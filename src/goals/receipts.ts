@@ -161,3 +161,11 @@ export function planningSources(goal: Goal) {
         JSON.stringify(data)
     : "";
 }
+
+// Never copy commands, arguments or output into a steering message. Only
+// identify the unavailable ordinal. A result can still be invalidated later.
+export function receiptNotice(n:number, item:{type:string;status?:string;exitCode?:number}, tools:Evidence[]){
+  if(item.type!=="commandExecution" || item.status!=="completed" || item.exitCode!==0 ||
+     !evidenceMode("ax") || resolve("@E"+n,tools))return;
+  return "Relay evidence notice: @E"+n+" is unavailable. Successful execution alone is insufficient. Use other complete evidence from this turn. For missing proof use a focused read-only check, keeping command and output each under 1600 characters. Avoid private paths, credentials and environment listings. Never replay side effects or disclose withheld information.";
+}

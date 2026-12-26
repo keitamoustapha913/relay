@@ -3,7 +3,7 @@ import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
-import {nameResult} from "./receipts.ts";
+import {nameResult,receiptNotice} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -65,6 +65,9 @@ export async function goalTurn(
   // A turn can start with many reads. Keep recent verification output
   // separately so it does not increase the feature inspector’s prompt.
   let position=0;
+  let notified=false;
+  const feedback=process.env.RELAY_RECEIPT_CONTEXT==="1" && options.sandboxMode!=="read-only" &&
+    !!(outputSchema as {properties?:{verification?:unknown}})?.properties?.verification;
   const receipts: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
@@ -197,6 +200,14 @@ export async function goalTurn(
               nameResult(observed,position);
               receipts.push(observed);
               if (receipts.length > 32) receipts.shift();
+            }
+            if(feedback && !notified && activeTurn && !signal.aborted && !messages.pending.length){
+              const warning=receiptNotice(position,item,receipts);
+              if(warning){
+                notified=true;
+                metric("worker.unavailable",{position});
+                send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(warning)]});
+              }
             }
             messages.observeWork?.(item,observed,position);
             const discovery = observed && !(item.type==="commandExecution" && (item.aggregatedOutput??"").trim().length<8);

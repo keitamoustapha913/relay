@@ -1,3 +1,4 @@
+import {workspaceComparison} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
@@ -989,6 +990,7 @@ export async function evaluateMethods(
     const output = numbered(source.output, 1);
     const measured = directRead && factsFor?.(directRead.output);
     const data = JSON.stringify({
+      workspaceComparison: sealed && !workers?.length ? workspaceComparison(project) : undefined,
       ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
       ...(history?.length && !batch && {recentTools:history,
         toolScope:"Historical observations, possibly incomplete. Strategy records the actual execution mode. Worker intervals prove worker overlap only. Published paths are the complete edits of that isolated assignment. Only exact=true confirms an exact invocation. Other labels can abbreviate a shell command. An exit describes the entire tool call, not each subcommand. Use as context alongside the current check. Compare complete named files directly, counting repeated rows individually. Verify the mapping from each field to its value. For unlabeled values use request order unless another order is specified. Swapped values are a mismatch. Do not infer success from an interruption or require a repeat merely because a successful launch preceded the current turn."}),

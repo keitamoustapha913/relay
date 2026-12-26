@@ -1,3 +1,4 @@
+import {compareWorkspace} from "./workspace-comparison.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { currentInputs } from "./transparency.ts";
@@ -259,6 +260,7 @@ For each distinct finding give zero-based source index, exact single-line quote 
 export function independentInspection(root = process.cwd(), allowJoint = false) {
   // Keep old text only in memory. Persist fingerprints and review outcomes
   // with the goal so a restart never makes an unchanged file look new.
+  let compare: ReturnType<typeof compareWorkspace>;
   let prior: Snapshot | undefined,
     failed = false;
   let initial: Snapshot | undefined, modes: Map<string, number> | undefined;
@@ -269,7 +271,9 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     if (!spec?.verification || !spec.requirements?.length || !eligibleRows(spec).size) return;
     const snap = snapshot(root);
     prior = snap;
+    compare=undefined;
     if (spec.inspection) return;
+    if(process.env.RELAY_RECEIPT_CONTEXT==="1" && goal.autonomous)compare=compareWorkspace(snap);
     const originals: [string, string][] = [];
     for (const row of spec.requirements) {
       const rule = compileRule(row.quote);
@@ -317,6 +321,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     // Includes worker-local results even on small incremental turns that
     // do not need a separate inspection of changed files yet.
     const now = snapshot(root, prior);
+    compare?.(now);
     s.countIssue = spec.brief && !spec.clarifications?.length && goal.objective===spec.protocol?.request
       ? countMismatch(goal.objective,now) : undefined;
     const ledgerRead = ledgerFacts(spec, now);
