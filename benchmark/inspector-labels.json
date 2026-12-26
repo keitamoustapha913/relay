@@ -1,0 +1,57 @@
+[
+  {
+    "name": "translation",
+    "expand": false,
+    "sizes": [
+      18913,
+      5819
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 13789,
+    "ms": 34249,
+    "states": [
+      "passed",
+      "failed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 3
+  },
+  {
+    "name": "translation",
+    "expand": true,
+    "sizes": [
+      20177
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 9169,
+    "ms": 28283,
+    "states": [
+      "passed",
+      "failed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 3
+  }
+]

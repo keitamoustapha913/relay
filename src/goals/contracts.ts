@@ -144,6 +144,7 @@ export function strategy(raw?: Strategy) {
 export const fingerprint = (v: unknown) => digest(JSON.stringify(v));
 export const environment = () => [process.platform, process.arch, process.version, process.cwd()];
 export type Policy = {
+  literalLabels?: true;
   seal?: string;
   request?: string;
   reviews?: string[];
@@ -171,11 +172,35 @@ export function policy(request: string): Policy {
     version: 1,
     request: request.length <= 1200 ? request : undefined,
     source: digest(request),
+    literalLabels: true,
     criteria: [],
     authority: expertKey(),
   };
 }
-export function floor(text: string, kind: Kind) {
+// A closed list of labels in a static deliverable is data. Only remove
+// standalone operation names from the risk scan, never the underlying rule.
+// Ambiguous text, compound tasks and security-sensitive wording retain the
+// normal floor. Existing policies keep their original approved contracts.
+function labelRiskText(text: string) {
+  const match = /^([^.:;!?\r\n]+):([^.:!?\r\n]+)\.?$/u.exec(text);
+  if (!match) return text;
+  const [, heading, body] = match;
+  if (!/\b(?:report|table|document|glossary|list|catalog|dictionary)\s+(?:must|shall)\s+(?:contain|include|list|show)\b/i.test(heading) ||
+      !/\blabels?\b/i.test(heading) || !/\b(?:exact|literal)\b/i.test(heading)) return text;
+  const entries = body.split(";");
+  if (entries.length < 2) return text;
+  const labels = new Set<string>();
+  const values: string[] = [];
+  for (const entry of entries) {
+    const pair = /^\s*([\p{L}\p{N}_-]+)\s*=\s*([\p{L}\p{N}_-]+)\s*$/u.exec(entry);
+    if (!pair || labels.has(pair[1].toLowerCase())) return text;
+    labels.add(pair[1].toLowerCase());
+    values.push(pair[2]);
+  }
+  return heading + ": " + values.join("; ");
+}
+
+export function floor(text: string, kind: Kind, literalLabels = false) {
   if (
     /\b(?:unauthori[sz]ed|authori[sz]ation|authentication|mfa|passwords?|confidential|sensitive data|access control|patient safety|private keys?|credentials?|personal data)\b/i.test(
       text,
@@ -183,7 +208,7 @@ export function floor(text: string, kind: Kind) {
   )
     return 4;
   if (
-    /\b(?:dry[- ]run|delet(?:e|ion)|corrupt|rollback|data loss|overwrite|transactions?|destructive)\b/i.test(text)
+    /\b(?:dry[- ]run|delet(?:e|ion)|corrupt|rollback|data loss|overwrite|transactions?|destructive)\b/i.test(literalLabels ? labelRiskText(text) : text)
   )
     return 3;
   return ["existence", "structural"].includes(kind) ? 1 : 2;
@@ -241,11 +266,16 @@ export function contract(spec: Specification, c: Check) {
     exception: r.meaning?.exception,
   }));
   const wording = source.map((s) => s.quote).join(" ");
+  const literalLabels = spec.protocol?.literalLabels === true && !spec.files.length && rows[0]?.source === "P" &&
+    spec.protocol.request === wording &&
+    rows.length === 1 && !c.workflow && !c.discovery && c.method === "structure" &&
+    plans.every(p => p.kind === "structural" && p.surfaces.length &&
+      p.surfaces.every(s => s === "structure" || s === "filesystem"));
   const depth = Math.max(
     ...plans.map((p) =>
       Math.max(
         p.depth,
-        floor(wording, p.kind),
+        floor(wording, p.kind, literalLabels),
         p.kind === "integrity" && p.surfaces.some((s) => !["structure", "filesystem", "judgment"].includes(s))
           ? 3
           : 1,

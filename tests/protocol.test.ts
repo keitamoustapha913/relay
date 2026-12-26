@@ -1163,3 +1163,34 @@ test("independent review cannot credit a claimed line absent from the actual gro
   assert.equal(x.c.reports.at(-1)!.audit!.verdict.quote,undefined);
  }
 });
+
+test("literal report labels preserve the original source without treating them as operations",()=>{
+  const text="The complete translation report must contain exactly one entry per label with these exact values: Save = Enregistrer; Delete = Supprimer.";
+  const x=start(text);
+  const v=contract(x.s,x.c);
+  assert.equal(v.depth,1);
+  assert.equal(v.oracle.source[0].quote,text);
+  assert.equal(v.expected,text);
+  const more=start(text);
+  more.s.protocol=policy(text+" Delete the source afterwards.");
+  assert.equal(contract(more.s,more.c).depth,3,"a partial quote cannot lower the floor");
+  delete x.s.protocol!.literalLabels;
+  assert.equal(contract(x.s,x.c).depth,3,"keep existing policy decisions");
+  const check=(source:string,plan=strategy)=>{
+    const y=start(source,[source],plan);
+    return contract(y.s,y.c).depth;
+  };
+  assert.equal(check(text,{...strategy,depth:3}),3);
+  assert.equal(check(text,{...strategy,kind:"functionality",surfaces:["cli"]}),3);
+  assert.equal(check(text.replace("Delete","Password")),4);
+  for (const source of [
+    "Delete the old records.",
+    "Delete files and prepare the report. "+text,
+    text+" Then delete the original file.",
+    text.replace("Delete = Supprimer", "Delete all = Supprimer"),
+    text.replace("Save = Enregistrer", "Delete = Effacer"),
+    text.replace("Save = Enregistrer", "Operation = Delete"),
+    text.replace("Delete = Supprimer", "Delete = Supprimer; then delete the source"),
+    text.replace("report","script"),
+  ]) assert.ok(check(source)>=3,source);
+});

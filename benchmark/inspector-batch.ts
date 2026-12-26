@@ -143,7 +143,7 @@ const extra = [
       "Save",
       "Read",
       "Open",
-      "Help",
+      process.argv.includes("--labels") ? "Delete" : "Help",
       "Search",
       "Close",
       "Cancel",
@@ -157,7 +157,7 @@ const extra = [
       "Enregistrer",
       "Lire",
       "Ouvrir",
-      "Aide",
+      process.argv.includes("--labels") ? "Supprimer" : "Aide",
       "Rechercher",
       "Fermer",
       "Annuler",
@@ -337,7 +337,7 @@ async function run(expand: boolean, fixture: typeof inventory) {
 }
 try {
   process.chdir(root);
-  for (const sample of process.argv.includes("--extended")
+  for (const sample of process.argv.includes("--labels") ? extra.slice(-1) : process.argv.includes("--extended")
     ? extra
     : [inventory])
     for (const expand of [false, true])
