@@ -1100,3 +1100,10 @@ test("separating test procedures preserves objections and isolates cached decisi
     else process.env.RELAY_REVIEW_METHODS=previous;
   }
 });
+
+test("planning explains which verification surfaces can exercise behavior",async()=>{
+  const {capabilityGuide,profiles}=await import("../src/goals/contracts.ts");
+  const names=capabilityGuide.match(/surface \(([^)]+)\)/)?.[1].split(", ");
+  assert.deepEqual(names,Object.keys(profiles).filter(k=>(profiles[k as keyof typeof profiles] as string[]).includes("interact")));
+  assert.match(capabilityGuide,/fixed result/);
+});

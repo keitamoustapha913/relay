@@ -1,3 +1,4 @@
+import { capabilityGuide } from "./contracts.ts";
 import { brief, coreReview } from "./guidance.ts";
 import { localPlanning } from "./local-rules.ts";
 import { directAdvice, linkedAdvice, linkedPlanning, planningAdvice, planDepth } from "./plan-depth.ts";
@@ -36,6 +37,7 @@ export function combinedGuide(goal: Goal) {
     brief.verification,
     localPlanning(goal.objective),
     passageGuide(indexes(goal), true),
+    capabilityGuide,
     planningAdvice,
     linkedPlanning()?linkedAdvice:directAdvice,
   ]

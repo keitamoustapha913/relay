@@ -81,7 +81,13 @@ export const strategySchema = {
   properties: fields,
   required: Object.keys(fields),
 };
-export const relevanceGuide = `Use the least costly evidence that detects each real defect. Group compatible observations, keep distinct claims and independent controls. A test tool is not a deliverable. Set views=[] unless the requested outcome involves an interface. Do not require a separate viewer, environment, tool or workflow without a source or risk basis. Keep written quantities in words in groups, numeric comparisons require literal source digits.`;
+const interactiveSurfaces = Object.entries(profiles)
+  .filter(([, capabilities]) => (capabilities as readonly Capability[]).includes("interact"))
+  .map(([surface]) => surface);
+
+export const capabilityGuide = "Distinguish a fixed result (kind structural) from a transition (state). For scenario tests of state, negative, functionality, temporal or performance requirements, including generated edge and joint scenarios, plan a genuine interaction on an applicable surface (" + interactiveSurfaces.join(", ") + "). File inspection alone cannot exercise behavior. Never add unsupported surfaces or weaken a behavioral check.";
+
+export const relevanceGuide = `${capabilityGuide} Use the least costly evidence that detects each real defect. Group compatible observations, keep distinct claims and independent controls. A test tool is not a deliverable. Set views=[] unless the requested outcome involves an interface. Do not require a separate viewer, environment, tool or workflow without a source or risk basis. Keep written quantities in words in groups, numeric comparisons require literal source digits.`;
 
 // Resolve contradictory method metadata only on new, direct, static proposals.
 // Never edit an approved contract or remove any source clause, check or risk floor.
