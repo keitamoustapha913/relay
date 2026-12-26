@@ -1,7 +1,7 @@
 import { boundaries } from "./boundaries.ts";
 import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
-import { completionCounts, profile, efficiencyReport } from "./profile.ts";
+import { inspectionRounds, completionCounts, profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
 import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -157,6 +157,7 @@ function report(dir: string) {
       complexity: task.complexity,
       completion,
       timing,
+      inspections: timing ? inspectionRounds(log, a) : undefined,
       approvalWaitMs: timing?.approval ?? 0,
       ...measured,
       quality: !failures.length && !unexpected.length && !extra?.failures.length,

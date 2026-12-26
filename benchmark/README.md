@@ -294,3 +294,29 @@ successive native SDK thread totals, checked against saved Codex usage.
 Cached tokens are included once in input. The end-to-end runner already
 uses individual response records. One pair cannot establish a consistent
 speed improvement or equal implementation quality. Reuse remains opt-in.
+
+### Inspection timing and repeat work
+
+Each Relay record includes inspection rounds in order. Evidence review and
+feature discovery are nested inside each round. Joint work is charged to
+the enclosing stage once. An unfinished timer runs until its enclosing
+inspection or attempt ends. Separate audit evidence is required for the
+15% administration limit even if the inspection timer is short. Preparing
+reports can also take worker time, and actual testing is useful work.
+
+[Archived timing breakdown](inspection-rounds.json) from 44 available Relay
+attempts in ten development campaigns, including incomplete campaigns.
+Each attempt's round durations summed to its top-level inspection timer.
+Times below are cumulative seconds across different revisions, not a
+controlled comparison of configurations. Later rounds overlap the stage
+columns and include all inspections after the first in each attempt.
+
+| Task | Attempts | Rounds | Inspection | Evidence | Discovery | Later rounds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Median fix | 15 | 28 | 1451.7 | 1338.5 | 113.0 | 700.8 |
+| Sort | 16 | 17 | 450.3 | 356.2 | 93.9 | 41.2 |
+| Guide | 13 | 15 | 649.8 | 567.4 | 82.3 | 35.6 |
+
+A repeated inspection may follow a real edit or new evidence. These
+timings prioritize investigation and cannot establish the fraction of
+unnecessary requests or unproductive loops.

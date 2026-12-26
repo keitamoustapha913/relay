@@ -107,10 +107,36 @@ test("Separate new sessions, subsequent turns and within-turn requests without l
   const within = session("b", "primary", "workspace-write", "medium", 9).split("\n")[1];
   const result = usage(info, [[session("a"), within, session("c")].join("\n"), session("d")]);
   assert.deepEqual(result.byPosition, {
-    "worker.opening": {fresh:10,cached:10,output:4,requests:2},
-    "worker.nextTurn": {fresh:5,cached:5,output:2,requests:1},
-    "worker.withinTurn": {fresh:1,cached:9,output:2,requests:1},
+    "worker.opening": { fresh: 10, cached: 10, output: 4, requests: 2 },
+    "worker.nextTurn": { fresh: 5, cached: 5, output: 2, requests: 1 },
+    "worker.withinTurn": { fresh: 1, cached: 9, output: 2, requests: 1 },
   });
-  for (const key of ["requests","fresh","cached","output"] as const)
-    assert.equal(Object.values(result.byPosition).reduce((n,r)=>n+r[key],0),result[key]);
+  for (const key of ["requests", "fresh", "cached", "output"] as const)
+    assert.equal(
+      Object.values(result.byPosition).reduce((n, r) => n + r[key], 0),
+      result[key],
+    );
+});
+
+import { inspectionRounds } from "../benchmark/profile.ts";
+test("separate later inspections and interrupted work without double counting", () => {
+  const log = [
+    "start",
+    "evidence.start",
+    "evidence.end",
+    "discovery.start",
+    "discovery.end",
+    "end",
+    "start",
+    "evidence.start",
+  ]
+    .map((stage, i) => "relay-metric " + JSON.stringify({ stage: "inspection." + stage, at: i * 10 }))
+    .join("\n");
+  const attempt = { start: 0, elapsedMs: 100 };
+  assert.deepEqual(inspectionRounds(log, attempt), [
+    { ms: 50, evidenceMs: 10, discoveryMs: 10, unfinished: false },
+    { ms: 40, evidenceMs: 30, discoveryMs: 0, unfinished: true },
+  ]);
+  assert.throws(() => inspectionRounds(log.replace("evidence.end", "discovery.end"), attempt));
+  assert.throws(() => inspectionRounds(log.replace("inspection.start", "other.start"), attempt));
 });

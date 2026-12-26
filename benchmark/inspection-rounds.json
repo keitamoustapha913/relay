@@ -1,0 +1,709 @@
+[
+  {
+    "revision": "1874b40f4aaee26a3bdf3702bd97eb47c2259578baf6ce46c88f9aa76c82338e",
+    "task": "median",
+    "trial": 1,
+    "status": "paused",
+    "rounds": [
+      {
+        "ms": 106408,
+        "evidenceMs": 100771,
+        "discoveryMs": 5630,
+        "unfinished": false
+      },
+      {
+        "ms": 105976,
+        "evidenceMs": 100710,
+        "discoveryMs": 5260,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "1874b40f4aaee26a3bdf3702bd97eb47c2259578baf6ce46c88f9aa76c82338e",
+    "task": "median",
+    "trial": 2,
+    "status": "paused",
+    "rounds": [
+      {
+        "ms": 64093,
+        "evidenceMs": 58205,
+        "discoveryMs": 5881,
+        "unfinished": false
+      },
+      {
+        "ms": 63080,
+        "evidenceMs": 57900,
+        "discoveryMs": 5175,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "1874b40f4aaee26a3bdf3702bd97eb47c2259578baf6ce46c88f9aa76c82338e",
+    "task": "median",
+    "trial": 3,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 23089,
+        "evidenceMs": 16502,
+        "discoveryMs": 6580,
+        "unfinished": false
+      },
+      {
+        "ms": 30017,
+        "evidenceMs": 24537,
+        "discoveryMs": 5476,
+        "unfinished": false
+      },
+      {
+        "ms": 24667,
+        "evidenceMs": 24663,
+        "discoveryMs": 0,
+        "unfinished": true
+      }
+    ]
+  },
+  {
+    "revision": "1ef160a32947b9423845428a65d76c83583d5923c9b1c385950e74f47637e210",
+    "task": "median",
+    "trial": 3,
+    "status": "preapproval",
+    "rounds": []
+  },
+  {
+    "revision": "1ef160a32947b9423845428a65d76c83583d5923c9b1c385950e74f47637e210",
+    "task": "sort",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 27496,
+        "evidenceMs": 22470,
+        "discoveryMs": 5019,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "1ef160a32947b9423845428a65d76c83583d5923c9b1c385950e74f47637e210",
+    "task": "median",
+    "trial": 1,
+    "status": "preapproval",
+    "rounds": []
+  },
+  {
+    "revision": "1ef160a32947b9423845428a65d76c83583d5923c9b1c385950e74f47637e210",
+    "task": "median",
+    "trial": 2,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 20887,
+        "evidenceMs": 15405,
+        "discoveryMs": 5476,
+        "unfinished": false
+      },
+      {
+        "ms": 22130,
+        "evidenceMs": 22125,
+        "discoveryMs": 0,
+        "unfinished": true
+      }
+    ]
+  },
+  {
+    "revision": "1ef160a32947b9423845428a65d76c83583d5923c9b1c385950e74f47637e210",
+    "task": "sort",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 32016,
+        "evidenceMs": 26717,
+        "discoveryMs": 5292,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "1ef160a32947b9423845428a65d76c83583d5923c9b1c385950e74f47637e210",
+    "task": "sort",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 27242,
+        "evidenceMs": 21761,
+        "discoveryMs": 5474,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9bd8d3d48c8715fa6e8831485579649dc64ac51ad0cd421ea34a59039f994629",
+    "task": "median",
+    "trial": 1,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 82793,
+        "evidenceMs": 77709,
+        "discoveryMs": 5077,
+        "unfinished": false
+      },
+      {
+        "ms": 19095,
+        "evidenceMs": 13928,
+        "discoveryMs": 5162,
+        "unfinished": false
+      },
+      {
+        "ms": 34076,
+        "evidenceMs": 34072,
+        "discoveryMs": 0,
+        "unfinished": true
+      }
+    ]
+  },
+  {
+    "revision": "9bd8d3d48c8715fa6e8831485579649dc64ac51ad0cd421ea34a59039f994629",
+    "task": "median",
+    "trial": 3,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 96418,
+        "evidenceMs": 91161,
+        "discoveryMs": 5251,
+        "unfinished": false
+      },
+      {
+        "ms": 5,
+        "evidenceMs": 1,
+        "discoveryMs": 0,
+        "unfinished": false
+      },
+      {
+        "ms": 5,
+        "evidenceMs": 1,
+        "discoveryMs": 0,
+        "unfinished": false
+      },
+      {
+        "ms": 5,
+        "evidenceMs": 1,
+        "discoveryMs": 0,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9bd8d3d48c8715fa6e8831485579649dc64ac51ad0cd421ea34a59039f994629",
+    "task": "median",
+    "trial": 2,
+    "status": "timeout",
+    "rounds": []
+  },
+  {
+    "revision": "a6bf5b22cf24001223004ef21aa4ad02c8356e4cbf0341c6a66dc3dea597c3f4",
+    "task": "median",
+    "trial": 3,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 6225,
+        "evidenceMs": 10,
+        "discoveryMs": 6210,
+        "unfinished": false
+      },
+      {
+        "ms": 127834,
+        "evidenceMs": 122439,
+        "discoveryMs": 5391,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "a6bf5b22cf24001223004ef21aa4ad02c8356e4cbf0341c6a66dc3dea597c3f4",
+    "task": "median",
+    "trial": 1,
+    "status": "timeout",
+    "rounds": []
+  },
+  {
+    "revision": "a6bf5b22cf24001223004ef21aa4ad02c8356e4cbf0341c6a66dc3dea597c3f4",
+    "task": "median",
+    "trial": 2,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 79483,
+        "evidenceMs": 73026,
+        "discoveryMs": 6451,
+        "unfinished": false
+      },
+      {
+        "ms": 24750,
+        "evidenceMs": 19392,
+        "discoveryMs": 5352,
+        "unfinished": false
+      },
+      {
+        "ms": 1527,
+        "evidenceMs": 1523,
+        "discoveryMs": 0,
+        "unfinished": true
+      }
+    ]
+  },
+  {
+    "revision": "dde3e18e267a5825103d615db084852c44860228c7a538048967298b583292e6",
+    "task": "median",
+    "trial": 3,
+    "status": "paused",
+    "rounds": [
+      {
+        "ms": 105911,
+        "evidenceMs": 98703,
+        "discoveryMs": 7201,
+        "unfinished": false
+      },
+      {
+        "ms": 57258,
+        "evidenceMs": 52035,
+        "discoveryMs": 5220,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "dde3e18e267a5825103d615db084852c44860228c7a538048967298b583292e6",
+    "task": "median",
+    "trial": 2,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 64843,
+        "evidenceMs": 59106,
+        "discoveryMs": 5731,
+        "unfinished": false
+      },
+      {
+        "ms": 76916,
+        "evidenceMs": 71113,
+        "discoveryMs": 5799,
+        "unfinished": false
+      },
+      {
+        "ms": 16014,
+        "evidenceMs": 16010,
+        "discoveryMs": 0,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "dde3e18e267a5825103d615db084852c44860228c7a538048967298b583292e6",
+    "task": "median",
+    "trial": 1,
+    "status": "timeout",
+    "rounds": [
+      {
+        "ms": 100707,
+        "evidenceMs": 95530,
+        "discoveryMs": 5170,
+        "unfinished": false
+      },
+      {
+        "ms": 97447,
+        "evidenceMs": 91892,
+        "discoveryMs": 5550,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "1fd848980c484dae9cdddd1a47a287d0b85e468752ed04502b367014fedb6f5b",
+    "task": "guide",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 41961,
+        "evidenceMs": 36734,
+        "discoveryMs": 5218,
+        "unfinished": false
+      },
+      {
+        "ms": 22884,
+        "evidenceMs": 16534,
+        "discoveryMs": 6344,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "1fd848980c484dae9cdddd1a47a287d0b85e468752ed04502b367014fedb6f5b",
+    "task": "sort",
+    "trial": 1,
+    "status": "paused",
+    "rounds": [
+      {
+        "ms": 23879,
+        "evidenceMs": 18691,
+        "discoveryMs": 5180,
+        "unfinished": false
+      },
+      {
+        "ms": 20090,
+        "evidenceMs": 14954,
+        "discoveryMs": 5132,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+    "task": "guide",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 48601,
+        "evidenceMs": 43257,
+        "discoveryMs": 5336,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+    "task": "sort",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 36101,
+        "evidenceMs": 28781,
+        "discoveryMs": 7314,
+        "unfinished": false
+      },
+      {
+        "ms": 21083,
+        "evidenceMs": 14986,
+        "discoveryMs": 6093,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+    "task": "sort",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 24097,
+        "evidenceMs": 19294,
+        "discoveryMs": 4796,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+    "task": "guide",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 48817,
+        "evidenceMs": 42731,
+        "discoveryMs": 6078,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+    "task": "sort",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 26870,
+        "evidenceMs": 21829,
+        "discoveryMs": 5034,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+    "task": "guide",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 49704,
+        "evidenceMs": 44500,
+        "discoveryMs": 5197,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "955121ccb5ce7e84e07fe1411886b0289ef364839b78fe34e993b747466233c1",
+    "task": "guide",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 48026,
+        "evidenceMs": 42184,
+        "discoveryMs": 5835,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "955121ccb5ce7e84e07fe1411886b0289ef364839b78fe34e993b747466233c1",
+    "task": "guide",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 53648,
+        "evidenceMs": 48424,
+        "discoveryMs": 5200,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "955121ccb5ce7e84e07fe1411886b0289ef364839b78fe34e993b747466233c1",
+    "task": "sort",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 25109,
+        "evidenceMs": 19880,
+        "discoveryMs": 5221,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "955121ccb5ce7e84e07fe1411886b0289ef364839b78fe34e993b747466233c1",
+    "task": "guide",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 48563,
+        "evidenceMs": 43004,
+        "discoveryMs": 5550,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "955121ccb5ce7e84e07fe1411886b0289ef364839b78fe34e993b747466233c1",
+    "task": "sort",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 30466,
+        "evidenceMs": 25246,
+        "discoveryMs": 5215,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "955121ccb5ce7e84e07fe1411886b0289ef364839b78fe34e993b747466233c1",
+    "task": "sort",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 27040,
+        "evidenceMs": 21508,
+        "discoveryMs": 5523,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "e7431ad98af0da178d4d48d94dd27ab1c94710f9983e2b55038fd345c0d5fdea",
+    "task": "sort",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 30959,
+        "evidenceMs": 24028,
+        "discoveryMs": 6925,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "e7431ad98af0da178d4d48d94dd27ab1c94710f9983e2b55038fd345c0d5fdea",
+    "task": "sort",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 28463,
+        "evidenceMs": 22563,
+        "discoveryMs": 5892,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "e7431ad98af0da178d4d48d94dd27ab1c94710f9983e2b55038fd345c0d5fdea",
+    "task": "guide",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 51295,
+        "evidenceMs": 45920,
+        "discoveryMs": 5368,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "e7431ad98af0da178d4d48d94dd27ab1c94710f9983e2b55038fd345c0d5fdea",
+    "task": "sort",
+    "trial": 3,
+    "status": "preapproval",
+    "rounds": []
+  },
+  {
+    "revision": "e7431ad98af0da178d4d48d94dd27ab1c94710f9983e2b55038fd345c0d5fdea",
+    "task": "guide",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 50310,
+        "evidenceMs": 45219,
+        "discoveryMs": 5084,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "e7431ad98af0da178d4d48d94dd27ab1c94710f9983e2b55038fd345c0d5fdea",
+    "task": "guide",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 55607,
+        "evidenceMs": 50255,
+        "discoveryMs": 5345,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "ded2eac717f4e5f89646ef6db6fd68dc1ae107ee13878835e9d78fd6b3b4f248",
+    "task": "guide",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 37361,
+        "evidenceMs": 31471,
+        "discoveryMs": 5883,
+        "unfinished": false
+      },
+      {
+        "ms": 12722,
+        "evidenceMs": 7455,
+        "discoveryMs": 5261,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "ded2eac717f4e5f89646ef6db6fd68dc1ae107ee13878835e9d78fd6b3b4f248",
+    "task": "sort",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 24726,
+        "evidenceMs": 19115,
+        "discoveryMs": 5604,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "ded2eac717f4e5f89646ef6db6fd68dc1ae107ee13878835e9d78fd6b3b4f248",
+    "task": "sort",
+    "trial": 3,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 23804,
+        "evidenceMs": 18855,
+        "discoveryMs": 4942,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "ded2eac717f4e5f89646ef6db6fd68dc1ae107ee13878835e9d78fd6b3b4f248",
+    "task": "sort",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 20810,
+        "evidenceMs": 15543,
+        "discoveryMs": 5260,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "ded2eac717f4e5f89646ef6db6fd68dc1ae107ee13878835e9d78fd6b3b4f248",
+    "task": "guide",
+    "trial": 1,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 39727,
+        "evidenceMs": 34344,
+        "discoveryMs": 5373,
+        "unfinished": false
+      }
+    ]
+  },
+  {
+    "revision": "ded2eac717f4e5f89646ef6db6fd68dc1ae107ee13878835e9d78fd6b3b4f248",
+    "task": "guide",
+    "trial": 2,
+    "status": "done",
+    "rounds": [
+      {
+        "ms": 40588,
+        "evidenceMs": 35390,
+        "discoveryMs": 5189,
+        "unfinished": false
+      }
+    ]
+  }
+]

@@ -48,7 +48,7 @@ const dimensions = {
     {},
     { repeatedCommands: 2, redundantVerification: 3, unproductiveLoops: 1 },
   ],
-  speed: [10, {}, {}],
+  speed: [10, {}, { administration: 15 }],
   memory: [
     5,
     {
@@ -138,19 +138,6 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
   check("tokens.requests", m.requests <= 1.5);
   check("speed.time", m.time <= 1.5);
   check("speed.planning", e.planningPercent <= 20);
-  // Full inspection is a conservative upper bound on administration time.
-  if (e.inspectionPercent > 15) {
-    const admin = audit["speed.administration"];
-    if (admin === undefined) missing.push("speed.administration");
-    else
-      check(
-        "speed.administration",
-        Number.isFinite(admin) &&
-          admin >= 0 &&
-          admin <= 15 &&
-          admin <= e.inspectionPercent,
-      );
-  }
   const ids = new Set(rows.map((r) => r.task));
   check("campaign.tasks", ids.size === 50);
   check(

@@ -92,3 +92,54 @@ export function completionCounts(log: string) {
     return;
   return { requirements, checks };
 }
+
+// Nested timings are part of inspection time. A later round may be required
+// after a change. Neither repetition nor a long review proves wasted work.
+export function inspectionRounds(log: string, a: { start: number; elapsedMs: number }) {
+  type Part = "discovery" | "evidence";
+  const rounds: { ms: number; evidenceMs: number; discoveryMs: number; unfinished: boolean }[] = [];
+  let start: number | undefined,
+    part: Part | undefined,
+    since = 0,
+    last = a.start;
+  const stop = (at: number) => {
+    if (part) rounds.at(-1)![part === "discovery" ? "discoveryMs" : "evidenceMs"] += at - since;
+    part = undefined;
+  };
+  for (const entry of log.matchAll(/relay-metric (\{[^\n]+?\})/g)) {
+    const { stage, at } = JSON.parse(entry[1]);
+    const m = /^inspection(?:\.(discovery|evidence))?\.(start|end)$/.exec(stage);
+    if (!m) continue;
+    if (!Number.isSafeInteger(at) || at < last || at > a.start + a.elapsedMs)
+      throw Error("Invalid inspection time");
+    last = at;
+    const begin = m[2] === "start";
+    if (!m[1] && begin) {
+      if (start !== undefined) throw Error("Overlapping inspections");
+      start = at;
+      rounds.push({ ms: 0, evidenceMs: 0, discoveryMs: 0, unfinished: true });
+      continue;
+    }
+    if (start === undefined) throw Error("Missing inspection start");
+    if (!m[1]) {
+      const row = rounds.at(-1)!;
+      row.ms = at - start;
+      row.unfinished = !!part;
+      stop(at);
+      start = undefined;
+    } else if (begin) {
+      if (part) throw Error("Overlapping inspection stages");
+      part = m[1] as Part;
+      since = at;
+    } else {
+      if (part !== m[1]) throw Error("Missing inspection stage start");
+      stop(at);
+    }
+  }
+  if (start !== undefined) {
+    const end = a.start + a.elapsedMs;
+    stop(end);
+    rounds.at(-1)!.ms = end - start;
+  }
+  return rounds;
+}

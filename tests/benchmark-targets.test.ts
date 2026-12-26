@@ -59,3 +59,10 @@ test("overall averages cannot hide a task over its cost budget or a false accept
   altered[0].quality = false;
   assert.ok(targets(altered, audit).failed.includes("verification.incorrect"));
 });
+
+test("short inspections cannot waive administration elsewhere in execution",()=>{
+  const short=rows.map(r=>({...r,timing:{...r.timing,inspection:1}}));
+  assert.ok(targets(short).missing.includes("speed.administration"));
+  assert.equal(targets(short,{...audit,"speed.administration":15}).eligible,true);
+  assert.ok(targets(short,{...audit,"speed.administration":15.1}).failed.includes("speed.administration"));
+});
