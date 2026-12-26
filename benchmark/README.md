@@ -1,0 +1,28 @@
+# Relay Benchmark 1.0 development trials
+
+[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set covers five file operations and five data transformations. It cannot certify the release.
+
+Run from the Relay checkout with Node 24, dependencies installed, Python 3 for independent JSON comparisons and a signed-in Codex CLI. The first command makes paid or quota-consuming requests. It prints a private temporary directory. Substitute that path in the second command.
+
+```sh
+node benchmark/run.ts guide sort
+node benchmark/report.ts /tmp/relay-v1-EXAMPLE
+```
+
+Other task IDs are rename, append, copy, replace, group, dedup, rename-field and csv. The runner accepts only fixed fixtures. It creates a fresh directory per attempt and sends a single approval to Relay when a plan is ready. It never answers clarification questions. Each pair runs concurrently. The elapsed time includes service delays and excludes the measured approval wait. A timeout ends a run after 550 seconds. Use this limit only for short tasks.
+
+The report needs the original workspaces and local Codex session logs. It checks recorded model settings, counts native response records, includes read-only Luna inspections in Relay's totals and separates cached input from new input. The planning and inspection timers measure entire stages. Inspection includes genuine testing and cannot be equated to verification administration. Milestones cover section 7 only. A failed or paused run remains in the denominator even if it produced a correct file.
+
+The evaluator checks workspace contents without executing generated code. JSON is compared using Python with exact decimal values and duplicate-key rejection. Files outside the expected set fail this controlled benchmark. Each task includes one deliberately faulty example tested against the evaluator. These examples test the scorer. They do not measure Relay's own ability to reject defects.
+
+Keep the temporary logs private. They may contain model output and local paths. Never publish session files or test workspaces as benchmark results.
+
+## Initial pilot
+
+The [sanitized report](pilot.json) contains three attempts per system on each of guide and sort. Both systems completed six of six correctly. Relay used 1,036,775 tokens in 61 requests over 948.45 seconds, compared with 244,769 tokens in 17 requests over 79.98 seconds. These are sums of individual durations. Relay spent 34.3% on planning, 38.1% in worker turns and 27.3% inspecting results. No efficiency milestone passed.
+
+This pilot overlapped two pairs at once and two CLI logs recorded model-list refresh rate limits. The shell quoting fix landed during the pilot, before the third sorting attempt. The planning guidance change came after the planners had already started. This is diagnostic evidence only. Use new version-locked trials for comparisons. The small sample cannot establish overall completion or defect detection rates.
+
+In the last sort trial a missing link between an inferred requirement and its justification triggered a complete second planning response (41.4 seconds). The planner now receives the same explicit link requirement in both short and full guidance. The impact needs a fresh comparison.
+
+Separate existing-project checks yielded two successful default runs. The experimental reviewer had one preapproval stop and one implementation that concatenated a custom prefix directly with the name. The prompt did not explicitly specify spacing, but the original independent check expected a separator. Keep the experimental reviewer disabled by default.
