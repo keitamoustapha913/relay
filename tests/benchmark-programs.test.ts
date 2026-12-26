@@ -1,0 +1,37 @@
+import { test as nodeTest } from "node:test";
+import { spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { programs, verifyProgram, type ProgramCase } from "../benchmark/programs.ts";
+const available =
+  process.platform === "linux" &&
+  spawnSync("bwrap", ["--unshare-all", "--ro-bind", "/", "/", "/bin/true"]).status === 0;
+const test = available ? nodeTest : nodeTest.skip;
+function check(task: ProgramCase, files: Record<string, string>) {
+  const dir = mkdtempSync(join(tmpdir(), "relay-program-"));
+  try {
+    for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, name), value);
+    return verifyProgram(task, dir).failures;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+for (const task of programs)
+  test("Program checks: " + task.id, () => {
+    assert.deepEqual(check(task, task.correct), []);
+    assert.ok(check(task, task.faulty).length);
+    assert.ok(check(task, task.initial).length);
+  });
+test("Reject mutation even when outputs match", () => {
+  const task = programs.find((t) => t.id === "median")!;
+  assert.ok(check(task, { "main.cjs": task.correct["main.cjs"].replace("[...a]", "a") }).length);
+});
+test("Reject a changed or bypassed project dependency", () => {
+  const task = programs.find((t) => t.id === "scale")!;
+  assert.ok(check(task, { ...task.correct, "helper.cjs": task.correct["helper.cjs"] + "\n" }).length);
+  assert.deepEqual(check(task, { ...task.correct, "main.cjs": "module.exports=(x,n=1)=>Math.round(x*n)" }), [
+    "helper unused",
+  ]);
+});

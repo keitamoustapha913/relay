@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync, mkdtempSync, appendFileSync, globSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { files, type FileCase } from "./files.ts";
+import { tasks, type Task } from "./tasks.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const model = "gpt-6.3-astra",
@@ -18,7 +18,7 @@ function sourceHash() {
   return sum.digest("hex");
 }
 const revision = sourceHash();
-async function run(folder: string, task: FileCase, trial: number, mode: "codex" | "relay") {
+async function run(folder: string, task: Task, trial: number, mode: "codex" | "relay") {
   if (sourceHash() !== revision) throw Error("Relay changed during the benchmark. Keep runs separate.");
   const run = randomUUID();
   const cwd = join(folder, run);
@@ -130,8 +130,8 @@ async function run(folder: string, task: FileCase, trial: number, mode: "codex" 
 }
 
 const selected = process.argv.slice(2);
-if (!selected.length || selected.some((id) => !files.some((f) => f.id === id)))
-  throw Error("Specify task IDs from benchmark/files.ts.");
+if (!selected.length || selected.some((id) => !tasks.some((f) => f.id === id)))
+  throw Error("Specify task IDs from benchmark/tasks.ts.");
 const folder = mkdtempSync(join(tmpdir(), "relay-v1-"));
 console.log(folder);
 writeFileSync(
@@ -140,7 +140,7 @@ writeFileSync(
   { flag: "wx" },
 );
 const queue = Array.from({ length: 3 }, (_, i) =>
-  files.filter((t) => selected.includes(t.id)).map((task) => ({ task, trial: i + 1 })),
+  tasks.filter((t) => selected.includes(t.id)).map((task) => ({ task, trial: i + 1 })),
 ).flat();
 async function worker() {
   for (let next = queue.shift(); next; next = queue.shift()) {

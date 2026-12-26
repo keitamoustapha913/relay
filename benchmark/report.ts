@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
-import { files, verifyFiles } from "./files.ts";
+import { tasks, verifyTask } from "./tasks.ts";
 import { milestones, type Attempt } from "./milestones.ts";
 
 type RecordInfo = Omit<Attempt, "fresh" | "cached" | "output" | "requests" | "quality"> & {
@@ -100,12 +100,12 @@ function report(dir: string) {
     }
   const hash = (s: string) => createHash("sha256").update(s).digest("hex");
   const records = attempts.map((a) => {
-    const task = files.find((t) => t.id === a.task);
+    const task = tasks.find((t) => t.id === a.task);
     if (!task || hash(task.prompt) !== a.promptHash || hash(JSON.stringify(task.initial)) !== a.fixtureHash)
       throw Error("Task changed");
     if (a.mode === "relay" && a.status === "done" && !a.approved) throw Error("Missing approval");
     const cwd = join(dir, a.run);
-    const { failures, unexpected } = verifyFiles(task, cwd);
+    const { failures, unexpected } = verifyTask(task, cwd);
     const timing = a.mode === "relay" ? profile(readFileSync(cwd + ".log", "utf8"), a) : undefined;
     return {
       ...a,
