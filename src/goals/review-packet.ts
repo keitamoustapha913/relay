@@ -30,5 +30,16 @@ export function packet(batch: { data: string }[], plain: string) {
     return { id, evidence: ref("evidence", evidence), target, claim };
   });
   const pooled = guide + JSON.stringify({ shared, cases });
-  return pooled.length < plain.length ? pooled : plain;
+  // A worker often cites the same long command for every finding. Share only
+  // literal method strings. Observations, probes and evidence IDs stay local.
+  let best = pooled.length < plain.length ? pooled : plain;
+  if (cases.every(({ claim }) => claim?.method === undefined || typeof claim.method === "string")) {
+    for (const { claim } of cases) if (claim?.method !== undefined) claim.method = ref("methods", claim.method);
+    const compact =
+      guide +
+      "Each present claim.method is a zero-based index into shared.methods (the worker’s reported method, not proof).\n" +
+      JSON.stringify({ shared, cases });
+    if (compact.length < best.length) best = compact;
+  }
+  return best;
 }

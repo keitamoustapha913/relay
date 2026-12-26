@@ -36,3 +36,27 @@ test("pooled packets retain each case including its own outputs and ordered obli
   }
   assert.equal(packet(batch, "short"), "short");
 });
+
+test("pool repeated worker methods without merging distinct evidence or changing claims", () => {
+  const batch = Array.from({ length: 9 }, (_, id) => ({
+    data: JSON.stringify({
+      target: { property: "property " + id },
+      output: { 1: id === 4 ? "failed" : "ok" },
+      claim: {
+        method: id === 8 ? undefined : "check ".repeat(80) + (id === 4 ? "B" : "A"),
+        observed: id === 4 ? "contradiction" : "observed " + id,
+        probe: { reason: "shared.methods[0]", attempt: id },
+      },
+    }),
+  }));
+  const plain = JSON.stringify(batch);
+  const payload = packet(batch, plain);
+  const { shared, cases } = JSON.parse(payload.split("\n").at(-1)!);
+  assert.equal(shared.methods.length, 2);
+  assert.ok(payload.length < plain.length * 0.6);
+  for (const { id, evidence, target, claim } of cases) {
+    if (claim.method !== undefined) claim.method = shared.methods[claim.method];
+    assert.deepEqual({ ...shared.evidence[evidence], target, claim }, JSON.parse(batch[id].data));
+  }
+  assert.equal(packet(batch, "tiny"), "tiny");
+});
