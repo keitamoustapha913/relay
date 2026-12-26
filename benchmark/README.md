@@ -203,3 +203,20 @@ Offline replay used worker prompts from the three exact-output debugging runs ab
 | 10 plan handoffs, five identical sections reused | 220,894 | 140,731 | 36.3% |
 
 These are separate text measurements. Runtime resets may reduce reuse. The replay does not measure native context processing, tokens, model comprehension, completion or elapsed time. The option remains off by default.
+
+## Debugging with shared verification instructions
+
+[Three paired trials](median-shared.json) on 7948584 used the exact-output options plus RELAY_SHARED_PROOFS=1. The runtime also includes improved command tracing, workspace notifications and the exhausted-review fix. These development trials cannot isolate any one change.
+
+| Measure | CLI | Relay | Prior Relay |
+| --- | ---: | ---: | ---: |
+| Correct deliverables | 3/3 | 3/3 | 3/3 |
+| Finished autonomously | 3/3 | 0/3 | 0/3 |
+| Requests | 9 | 86 | 88 |
+| Total tokens | 132,159 | 2,021,012 | 2,810,187 |
+| Fresh input | 12,036 | 517,598 | 491,903 |
+| Summed seconds | 52.73 | 1,580.80 | 1,650.12 |
+
+Two Relay attempts timed out at 550 seconds and one paused for missing evidence. The measured time ratio was 29.98× with unfinished attempts. Total tokens declined 28.1% across campaigns but fresh input increased 5.2%. Worker use fell from 2,281,096 to 1,437,642 tokens. Inspection rose from 144,504 to 268,359 tokens and used 33 of the 86 requests. No reliable speed or completion gain is established.
+
+The first run included unsupported claims of two independent methods. In the second, a repeated directory listing matched two tool results and affected eight checks. A separate local Codex sandbox run of /bin/true reproduced three temporary metadata names plus Git metadata in an otherwise empty directory. This does not identify the actor for any benchmark event. Subsequent changes narrow available inspector choices, describe matching metadata patterns without excluding any findings, and explain ambiguous quotes. These follow-ups were tested locally after the campaign, outside the measurements above.
