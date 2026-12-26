@@ -34,7 +34,17 @@ test("Count every request including read-only planning and independent review", 
       session("b", "primary", "read-only"),
       session("c", "gpt-6-luna", "read-only", "low"),
     ]),
-    { fresh: 15, cached: 15, output: 6, requests: 3 },
+    {
+      fresh: 15,
+      cached: 15,
+      output: 6,
+      requests: 3,
+      byRole: {
+        planner: { fresh: 5, cached: 5, output: 2, requests: 1 },
+        worker: { fresh: 5, cached: 5, output: 2, requests: 1 },
+        inspector: { fresh: 5, cached: 5, output: 2, requests: 1 },
+      },
+    },
   );
 });
 test("Reject unmeasured, duplicate or unmatched requests", () => {

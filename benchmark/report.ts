@@ -22,9 +22,11 @@ export function usage(
     output = 0,
     requests = 0,
     primary = false;
+  const byRole: Record<string, { requests: number; fresh: number; cached: number; output: number }> = {};
   const seen = new Set<string>();
   for (const session of sessions) {
-    let model = "";
+    let model = "",
+      role = "";
     for (const line of session.trimEnd().split("\n")) {
       const { type, payload: p } = JSON.parse(line);
       if (type === "turn_context") {
@@ -40,6 +42,8 @@ export function usage(
         )
           throw Error("Unexpected model, effort or permissions for " + info.run);
         model = p.model;
+        role =
+          info.mode === "codex" ? "cli" : inspector ? "inspector" : scope === "read-only" ? "planner" : "worker";
       }
       if (type !== "token_usage_record") continue;
       if (!model || p.model !== model || !p.response_id || seen.has(p.response_id))
@@ -49,6 +53,11 @@ export function usage(
       if (![i, c, o, t].every((x) => Number.isSafeInteger(x) && x >= 0) || c > i || t !== i + o)
         throw Error("Invalid usage");
       if (model === info.model) primary = true;
+      const bucket = (byRole[role] ??= { requests: 0, fresh: 0, cached: 0, output: 0 });
+      bucket.requests++;
+      bucket.fresh += i - c;
+      bucket.cached += c;
+      bucket.output += o;
       fresh += i - c;
       cached += c;
       output += o;
@@ -56,7 +65,7 @@ export function usage(
     }
   }
   if (!primary) throw Error("Missing primary usage for " + info.run);
-  return { fresh, cached, output, requests };
+  return { fresh, cached, output, requests, byRole };
 }
 
 function report(dir: string) {
@@ -119,6 +128,9 @@ function report(dir: string) {
     const completion = a.mode === "relay" && a.status === "done" ? completionCounts(log) : undefined;
     if (a.mode === "relay" && a.status === "done" && !completion)
       throw Error("Completion lacks final recorded check totals for " + a.run);
+    const measured = usage(a, sessions.get(cwd)!);
+    if (a.mode === "relay" && (!measured.byRole.planner || (a.status === "done" && !measured.byRole.worker)))
+      throw Error("Missing required session log");
     return {
       ...a,
       category: task.category,
@@ -126,7 +138,7 @@ function report(dir: string) {
       completion,
       timing,
       approvalWaitMs: timing?.approval ?? 0,
-      ...usage(a, sessions.get(cwd)!),
+      ...measured,
       quality: !failures.length && !unexpected.length,
       failures,
       unexpected,
