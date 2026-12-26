@@ -1,0 +1,105 @@
+[
+  {
+    "model": "gpt-6.3-astra",
+    "delta": false,
+    "applied": false,
+    "turns": [
+      {
+        "stage": "setup",
+        "chars": 2525,
+        "input": 12933,
+        "cached": 4480,
+        "output": 5,
+        "ms": 5910,
+        "tools": 0
+      },
+      {
+        "stage": "setup",
+        "chars": 28579,
+        "input": 18272,
+        "cached": 12930,
+        "output": 5,
+        "ms": 5309,
+        "tools": 0
+      },
+      {
+        "stage": "correction",
+        "chars": 28664,
+        "input": 25247,
+        "cached": 19920,
+        "output": 1551,
+        "ms": 36391,
+        "tools": 0
+      }
+    ],
+    "ready": true,
+    "preserved": true,
+    "rules": [
+      [
+        "Create a sample CSV file named contacts.csv containing two fictional contacts.",
+        "required"
+      ],
+      [
+        "Exclude email addresses from contacts.csv.",
+        "prohibited"
+      ]
+    ],
+    "steps": [
+      "Prepare two fictional contacts using invented first and last names. This gives the sample simple, usable information. Check that both names are made up and contain no email addresses.",
+      "Create contacts.csv in the workspace with first and last name headings and a separate row for each contact. Check that commas separate the fields correctly and that no email addresses were added.",
+      "Reopen the saved contacts.csv to verify the complete result. Check the exact filename, confirm the file reads correctly as comma-separated values, count exactly two fictional contacts without counting the headings, and inspect every field for email addresses."
+    ],
+    "needs": []
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "delta": true,
+    "applied": true,
+    "turns": [
+      {
+        "stage": "setup",
+        "chars": 2525,
+        "input": 12935,
+        "cached": 4480,
+        "output": 5,
+        "ms": 5841,
+        "tools": 0
+      },
+      {
+        "stage": "setup",
+        "chars": 28579,
+        "input": 18274,
+        "cached": 12932,
+        "output": 5,
+        "ms": 5368,
+        "tools": 0
+      },
+      {
+        "stage": "correction",
+        "chars": 11093,
+        "input": 22002,
+        "cached": 19922,
+        "output": 1489,
+        "ms": 35362,
+        "tools": 0
+      }
+    ],
+    "ready": true,
+    "preserved": true,
+    "rules": [
+      [
+        "Create a sample CSV file named contacts.csv containing two fictional contacts.",
+        "required"
+      ],
+      [
+        "Exclude email addresses from contacts.csv.",
+        "prohibited"
+      ]
+    ],
+    "steps": [
+      "Create contacts.csv in the workspace with first and last name columns and two invented contacts. These simple fields provide a useful sample without email addresses. Check that each contact has its own row and that the values match the column headings.",
+      "Reopen the saved file and read it as CSV, meaning comma-separated values. Confirm the exact filename, check that there are two fictional contacts excluding the heading row, and inspect every field for email addresses. This final check confirms that the saved file meets the full request."
+    ],
+    "needs": []
+  }
+]

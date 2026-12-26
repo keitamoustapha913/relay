@@ -268,3 +268,29 @@ In two earlier debugging runs the correction requests repeated 29,815 of 30,839 
 The experimental `RELAY_PLAN_DELTA=1` option with `RELAY_PLAN_RETAIN=1` can reference unchanged review guidance within a single proposal. The request, permissions, source passages, draft comparison, policy, identity, disputes and repair instructions remain available directly. A changed guide, missing session identity, missing usage, large previous turn or a second consecutive reference requires full guidance. No approval or validation gate is skipped.
 
 Run `node --test --test-name-pattern='one read-only recheck' tests/specification.test.ts` to reproduce a missing privacy requirement with scripted responses. The initial reading and full planning message were identical at 1,969 and 27,385 characters. The correction fell from 28,395 to 10,824 characters. Both restored the missing requirement, passed the normal approval checks and reloaded the corrected plan. This measures outgoing text only. It does not measure native context replay, live planning accuracy, time or token savings.
+
+### Planning correction experiment
+
+Run `node benchmark/planning-retry.ts` to measure prompt sizes offline. Add
+`--live` for two fresh read-only Astra medium sessions. The first two turns
+ask for acknowledgments of fixed drafts. Relay receives those drafts as
+scripted replies, both missing the instruction to exclude email addresses.
+Only the correction is a live planning decision. This isolates the retry
+from differences in the initial plans. It skips the separate reader,
+approval and implementation.
+
+[One live pair](planning-retry.json) using the same model and permissions,
+full guidance first, then reuse of unchanged guidance in the same thread.
+The table covers the correction alone.
+
+| Guidance | Characters | Fresh input | Cached input | Output | Total tokens | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full | 28,664 | 5,327 | 19,920 | 1,551 | 26,798 | 36.391 |
+| Reused | 11,093 | 2,080 | 19,922 | 1,489 | 23,491 | 35.362 |
+
+Both plans restored the prohibition and reached review readiness. Including
+setup, totals were 58,013 and 54,710. Counts are differences between
+successive native SDK thread totals, checked against saved Codex usage.
+Cached tokens are included once in input. The end-to-end runner already
+uses individual response records. One pair cannot establish a consistent
+speed improvement or equal implementation quality. Reuse remains opt-in.

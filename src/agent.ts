@@ -2,6 +2,7 @@ import {compactionResult,ContextStall,recoveryInput} from "./codex/pressure.ts";
 import {efficiency,eligible,contextChoice,batchWork,gapBrief,recoveryKey} from "./goals/efficiency.ts";
 import {evidenceMode} from "./goals/evidence-mode.ts";
 import {collectComparisons,receiptGuide} from "./goals/receipts.ts";
+import {nativeTurnUsage} from "./codex/turn-usage.ts";
 import {connectedPlanner} from "./codex/planner.ts";
 import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
 import {contextMode, corrections, fullHistory, recallGuide, workingContext} from "./goals/working-context.ts";
@@ -549,8 +550,13 @@ relay --version        Show the installed version`);
         const stop = showActivity(planning);
         track(goal,"running",()=>controller.abort());
         const startedAt=Date.now();
+        const nativeAdaptive = backend==="codex" && !!goal.adaptive;
+        const prior = nativeAdaptive && planner.id ? readContext(planner.id) : undefined;
+        const counter = nativeAdaptive ? nativeTurnUsage({
+          input:prior?.input??0,cached:prior?.cached??0,output:prior?.output??0,
+        }) : undefined;
         draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace",
-          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner")),memory).finally(async()=>{
+          readerFor(goal,()=>planning.start("Reading the original again in a separate session","Planner")),memory,counter).finally(async()=>{
           await live?.close();
           planTime();
           if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;

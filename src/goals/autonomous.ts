@@ -1,3 +1,4 @@
+import type {nativeTurnUsage} from "../codex/turn-usage.ts";
 import {planningSources} from "./receipts.ts";
 import {efficiency,eligible,concisePlan,correction,planningGuideMemory} from "./efficiency.ts";
 import {initialReview,reliability,rolesGuide} from "./reliability.ts";
@@ -119,7 +120,7 @@ function planningContext(goal: Goal) {
   );
 }
 
-export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false, reader?: Reader, memory?: ReturnType<typeof import("./focus.ts").planningMemory>): Promise<Plan> {
+export async function makePlan(thread: Thread, goal: Goal, access: string, feed?: import("../terminal/activity.ts").Activity, signal?: AbortSignal, canSplit = false, reader?: Reader, memory?: ReturnType<typeof import("./focus.ts").planningMemory>, countNative?:ReturnType<typeof nativeTurnUsage>): Promise<Plan> {
   const draft = goal.autonomous!;
   const pair = goal.adaptive ?? goal.pair;
   const depth=goal.adaptive && depthFor(goal,canSplit);
@@ -223,7 +224,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     let usedTools = false;
     for await (const event of events) {
       if (event.type === "turn.completed" && event.usage) confirmedTokens=event.usage.input_tokens+event.usage.output_tokens;
-      if (event.type === "turn.completed" && goal.adaptive) goal.adaptive.plannerTokens+=event.usage.input_tokens+event.usage.output_tokens;
+      if (event.type === "turn.completed" && goal.adaptive) {
+        const used = countNative?.(event.usage);
+        goal.adaptive.plannerTokens += used ? used.input + used.output : event.usage.input_tokens + event.usage.output_tokens;
+      }
       if (event.type === "turn.failed") throw new Error(event.error.message);
       if (event.type === "error") throw new Error(event.message);
       if ("item" in event) {

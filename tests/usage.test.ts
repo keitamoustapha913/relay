@@ -86,3 +86,17 @@ test("linked inspection and builder usage remain separate on the same Luna model
   assert.equal(stats.rows.get("Inspector · luna")?.cached, 80);
   assert.equal(totalTokens(stats.roles), 330);
 });
+
+test("native planning corrections charge only the current turn even when resumed",async()=>{
+ const {nativeTurnUsage}=await import("../src/codex/turn-usage.ts");
+ const count=nativeTurnUsage();
+ const event=(input_tokens:number,cached_input_tokens:number,output_tokens:number)=>({input_tokens,cached_input_tokens,output_tokens});
+ assert.deepEqual(count(event(12933,4480,5)),{input:12933,cached:4480,output:5});
+ assert.deepEqual(count(event(31205,17410,10)),{input:18272,cached:12930,output:5});
+ const resumed=nativeTurnUsage({input:31205,cached:17410,output:10});
+ for(const take of [count,resumed]){
+   assert.deepEqual(take(event(56452,37330,1561)),{input:25247,cached:19920,output:1551});
+   assert.deepEqual(take(event(56452,37330,1561)),{input:0,cached:0,output:0});
+   assert.deepEqual(take(event(50,5,9)),{input:50,cached:5,output:9});
+ }
+});
