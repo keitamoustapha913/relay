@@ -109,3 +109,21 @@ The [six paired trials](history-results.json) used runtime `839450f` with `RELAY
 The inspector returned 81 short confirmations across 10 evidence requests (22,982 response characters including wrappers, about 284 per review). The previous experiment returned 70 full reviews across eight requests (31,539 characters, about 451 per review). The samples differ in size, generated plans and settings. This does not isolate a causal speedup. All three sorting trials completed, but these tests did not challenge the inspector with incorrect evidence in a live model call.
 
 Inspection took 24.7% of Relay time and used 108,745 tokens. Planning took 35.8% and used 281,614 tokens. Workers took 39.2% and used 514,870 tokens. Relative to the earlier six-success retest, absolute time fell 3.2% and tokens rose 1.2%. No efficiency milestone passed. Keep the experiment disabled by default.
+
+## Sharing a worker observation across explicit findings
+
+An initial experiment at `912a8d2` shared ordinary observations without requiring a distinct explanation per ID. The first file task reopened six checks and finished after a second worker turn. Sorting paused because the inspector lacked independent evidence of the original values. The version guard stopped the experiment after the first pair of tasks when the protocol changed. These two diagnostic attempts are excluded from the separate comparison below.
+
+The [corrected six paired trials](shared-results.json) used runtime `699599b` with `RELAY_SHARED_OBSERVATION=1` alone. Every grouped check requires a separate finding. The verification engine still rejects duplicate findings. Measured challenges, workflows, formal rules and limitations retain their existing formats.
+
+| Measure | Codex CLI | Relay | Ratio |
+| --- | ---: | ---: | ---: |
+| Correct and finished | 6/6 | 6/6 | 1.00 |
+| Requests | 18 | 51 | 2.83 |
+| Total tokens | 260,252 | 819,696 | 3.15 |
+| Fresh input | 21,918 | 321,137 | 14.65 |
+| Summed seconds | 79.67 | 766.91 | 9.63 |
+
+Worker output fell from 12,133 tokens in the version-locked retest to 10,189 (16.0%). Workers used 440,899 total tokens, planning 278,881 and inspection 99,916. Total Relay tokens fell 8.4% and summed time fell 8.2%. The retest used an earlier runtime and generated different plans, so these changes cannot be attributed to the reporting option alone. Keep it experimental pending broader testing. No milestone passed.
+
+After the comparison, Relay gained the ability to attach an authenticated original input to the direct read of a changed reference. That evidence is supporting context only. It does not represent a second verification method or prove a successful action. The live comparison above predates this change.
