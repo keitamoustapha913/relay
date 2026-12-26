@@ -87,3 +87,9 @@ The [six paired trials](table-results.json) used runtime `ea6dfb7` with `RELAY_W
 | Summed seconds | 75.36 | 811.37 | 10.77 |
 
 Planning took 43.3% of Relay time and used 399,974 tokens. Workers used 345,165 tokens and inspection used 97,252. All five workers received the proof table. All three guide plans used the linked format. The final sorting trial stopped before approval because review flagged snapshot-specific output values as unsupported requirements. The work never reached implementation or inspection. That makes lower absolute worker cost misleading. No incorrect completion was observed, but both the completion rate and relative time worsened compared with the retest. Keep both options disabled by default. This comparison does not isolate either option. It predates the short file evidence fix and the additional guidance on choosing compatible verification methods.
+
+## Recovery exercise
+
+Run `node benchmark/recovery.ts` separately from timing comparisons. This starts a real paid goal in a fresh temporary directory, approves once, interrupts it after file creation, then reopens the paused session twice with ten manual compactions each. It checks the saved plan after every summary and checks the file contents, change timestamp and working directory at completion.
+
+On runtime `24e94a0` the first exercise requested “violet lantern.” but the external test expected no final period. Relay saved the text without the period, retained its plan through all 20 compactions and paused on an unresolved punctuation mismatch. This ambiguous test did not pass. With the period removed from the request, Relay passed 15/15 checks after both restarts and 20 compactions. The independent file check confirmed the original write was preserved. These were orderly app restarts and repeated summaries while paused. They do not measure crash or machine reboot recovery, sustained work during compaction, or 12/24-hour endurance.
