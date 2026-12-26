@@ -1,6 +1,6 @@
 # Relay Benchmark 1.0 development trials
 
-[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 30 tasks covering file operations, data transformations, programming, debugging, existing projects and HTTP APIs. It cannot certify the release.
+[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 40 tasks covering eight categories. It cannot certify the release.
 
 Run from the Relay checkout with Node 24, dependencies installed, Python 3 for independent JSON comparisons and a signed-in Codex CLI. The first command makes paid or quota-consuming requests. It prints a private temporary directory. Substitute that path in the second command.
 
@@ -17,15 +17,24 @@ node benchmark/report.ts /tmp/relay-v1-EXAMPLE
 | Debugging | median, fallback, leap, clamp, suffix |
 | Existing projects | prefix, join, scale, limit, discount |
 | Backend | lookup, counter, search, sum, routing |
+| Frontend | tasks, catalog, budget, quiz, planner |
+| Research and writing | incident, migration, comparison, release-notes, audit |
 
 For program trials, use Linux with Bubblewrap and unprivileged user namespaces available. The evaluator runs each generated module in its own sandbox with no external network, no inherited credentials or writable host directories, and a 3.5 second limit. The benchmark fails if the sandbox is unavailable. The regular unit suite skips sandbox-dependent tests on unsupported hosts.
- The runner accepts only fixed fixtures. It creates a fresh directory per attempt and sends a single approval to Relay when a plan is ready. It never answers clarification questions. Each pair runs concurrently. The elapsed time includes service delays and excludes the measured approval wait. A timeout ends a run after 550 seconds. Use this limit only for short tasks.
+
+The runner accepts only fixed fixtures. It creates a fresh directory per attempt and sends a single approval to Relay when a plan is ready. It never answers clarification questions. Each pair runs concurrently. The elapsed time includes service delays and excludes the measured approval wait. A timeout ends a run after 550 seconds. Use this limit only for short tasks.
 
 The report needs the original workspaces and local Codex session logs. It checks recorded model settings, counts native response records, includes read-only Luna inspections in Relay's totals and separates cached input from new input. The planning and inspection timers measure entire stages. Inspection includes genuine testing and cannot be equated to verification administration. Milestones cover section 7 only. A failed or paused run remains in the denominator even if it produced a correct file.
 
 The file and data evaluator checks workspace contents without executing generated code. JSON is compared using Python with exact decimal values and duplicate-key rejection. Files outside the expected set fail this controlled benchmark. Each task includes one deliberately faulty example tested against the evaluator. These examples test the scorer. They do not measure Relay's own ability to reject defects.
 
 Keep the temporary logs private. They may contain model output and local paths. Never publish session files or test workspaces as benchmark results.
+
+## Blind review
+
+For frontend and writing runs, after all attempts finish, run `node benchmark/review.ts /tmp/relay-v1-EXAMPLE` once before reporting. Keep the private map and logs outside the review. The randomized files under `blind/` contain the submitted work, prompt, source material and criteria. Never execute submitted HTML on a host with credentials. Exercise it in an isolated offline browser with narrow and wide layouts, including keyboard navigation and reloads.
+
+Two independent reviewers must each assess the original submission without seeing the other review. Record their assessments in the file's `reviews` array. Use a distinct `reviewer` identifier, `criteria` as a boolean per listed criterion, `score` as an integer out of 100 and `evidence` describing observed behavior or passages. The development rubric requires each reviewer to pass all criteria and score at least 90. Use 40 points for correctness, 30 for clarity and usability, 20 for maintainability or source traceability and 10 for polish. Missing reviews prevent a score. The tool checks the submitted data and distinct identifiers. Independence and reviewer identity require separate confirmation.
 
 ## Initial pilot
 
