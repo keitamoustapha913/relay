@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { usage } from "../benchmark/report.ts";
+
+const info = {
+  mode: "relay",
+  run: "test",
+  model: "primary",
+  effort: "medium",
+  permissions: "workspace-write",
+} as const;
+function session(id: string, model = "primary", scope = "workspace-write", effort = "medium", cached = 5) {
+  return [
+    {
+      type: "turn_context",
+      payload: { model, effort, approval_policy: "never", sandbox_policy: { type: scope } },
+    },
+    {
+      type: "token_usage_record",
+      payload: {
+        model,
+        response_id: id,
+        usage: { input_tokens: 10, cached_input_tokens: cached, output_tokens: 2, total_tokens: 12 },
+      },
+    },
+  ]
+    .map((r) => JSON.stringify(r))
+    .join("\n");
+}
+test("Count every request including read-only planning and independent review", () => {
+  assert.deepEqual(
+    usage(info, [
+      session("a"),
+      session("b", "primary", "read-only"),
+      session("c", "gpt-6-luna", "read-only", "low"),
+    ]),
+    { fresh: 15, cached: 15, output: 6, requests: 3 },
+  );
+});
+test("Reject unmeasured, duplicate or unmatched requests", () => {
+  for (const sessions of [
+    [],
+    [session("a"), session("a")],
+    [session("b", "other")],
+    [session("a", "primary", "danger-full-access")],
+    [session("c", "primary", "workspace-write", "high")],
+    [session("a", "primary", "workspace-write", "medium", 11)],
+  ])
+    assert.throws(() => usage(info, sessions));
+  assert.throws(() => usage({ ...info, mode: "codex" }, [session("a", "primary", "read-only")]));
+});

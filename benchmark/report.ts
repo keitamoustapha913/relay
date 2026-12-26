@@ -1,0 +1,107 @@
+import { createHash } from "node:crypto";
+import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve, join } from "node:path";
+import { files, verifyFiles } from "./files.ts";
+import { milestones, type Attempt } from "./milestones.ts";
+
+type RecordInfo = Omit<Attempt, "fresh" | "cached" | "output" | "requests" | "quality"> & {
+  start: number;
+  approved: boolean;
+};
+export function usage(
+  info: Pick<RecordInfo, "mode" | "run" | "model" | "effort" | "permissions">,
+  sessions: string[],
+) {
+  let fresh = 0,
+    cached = 0,
+    output = 0,
+    requests = 0,
+    primary = false;
+  const seen = new Set<string>();
+  for (const session of sessions) {
+    let model = "";
+    for (const line of session.trimEnd().split("\n")) {
+      const { type, payload: p } = JSON.parse(line);
+      if (type === "turn_context") {
+        const scope = p.sandbox_policy?.type;
+        const main = p.model === info.model && p.effort === info.effort;
+        const inspector = p.model === "gpt-6-luna" && p.effort === "low" && scope === "read-only";
+        if (
+          p.approval_policy !== "never" ||
+          !(
+            (main && scope === info.permissions) ||
+            (info.mode === "relay" && scope === "read-only" && (main || inspector))
+          )
+        )
+          throw Error("Unexpected model, effort or permissions for " + info.run);
+        model = p.model;
+      }
+      if (type !== "token_usage_record") continue;
+      if (!model || p.model !== model || !p.response_id || seen.has(p.response_id))
+        throw Error("Missing context or duplicate usage");
+      seen.add(p.response_id);
+      const { input_tokens: i, cached_input_tokens: c, output_tokens: o, total_tokens: t } = p.usage;
+      if (![i, c, o, t].every((x) => Number.isSafeInteger(x) && x >= 0) || c > i || t !== i + o)
+        throw Error("Invalid usage");
+      if (model === info.model) primary = true;
+      fresh += i - c;
+      cached += c;
+      output += o;
+      requests++;
+    }
+  }
+  if (!primary) throw Error("Missing primary usage for " + info.run);
+  return { fresh, cached, output, requests };
+}
+
+function report(dir: string) {
+  const attempts: RecordInfo[] = readdirSync(dir)
+    .filter((n) => n.endsWith(".json"))
+    .map((n) => {
+      const info = JSON.parse(readFileSync(join(dir, n), "utf8"));
+      if (!/^[a-f0-9-]{36}$/.test(info.run) || info.run + ".json" !== n) throw Error("Invalid attempt");
+      return info;
+    });
+  const sessions = new Map(attempts.map((a) => [join(dir, a.run), [] as string[]]));
+  const dates = new Set<string>();
+  for (const a of attempts)
+    for (const ms of [a.start, a.start + a.elapsedMs]) {
+      const d = new Date(ms);
+      for (const offset of [-1, 0, 1])
+        dates.add(new Date(d.getTime() + offset * 86400000).toISOString().slice(0, 10).replaceAll("-", "/"));
+    }
+  const prefix = Buffer.alloc(4096);
+  for (const date of dates)
+    for (const file of globSync(
+      join(process.env.CODEX_HOME || join(homedir(), ".codex"), "sessions", date, "*.jsonl"),
+    )) {
+      const fd = openSync(file, "r");
+      try {
+        if (!prefix.subarray(0, readSync(fd, prefix)).includes(dir + "/")) continue;
+      } finally {
+        closeSync(fd);
+      }
+      const data = readFileSync(file, "utf8");
+      const cwd = JSON.parse(data.split("\n", 1)[0]).payload.cwd;
+      sessions.get(cwd)?.push(data);
+    }
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const records = attempts.map((a) => {
+    const task = files.find((t) => t.id === a.task);
+    if (!task || hash(task.prompt) !== a.promptHash || hash(JSON.stringify(task.initial)) !== a.fixtureHash)
+      throw Error("Task changed");
+    if (a.mode === "relay" && a.status === "done" && !a.approved) throw Error("Missing approval");
+    const cwd = join(dir, a.run);
+    const { failures, unexpected } = verifyFiles(task, cwd);
+    return {
+      ...a,
+      ...usage(a, sessions.get(cwd)!),
+      quality: !failures.length && !unexpected.length,
+      failures,
+      unexpected,
+    };
+  });
+  console.log(JSON.stringify({ summary: milestones(records), records }, null, 2));
+}
+if (import.meta.main) report(resolve(process.argv[2]));
