@@ -1,10 +1,10 @@
 import { readFileSync, lstatSync, realpathSync } from "node:fs";
 import { relative } from "node:path";
 import { safeFile } from "../adaptive/schedule.ts";
-import { digest, privateFile, safeText, snapshot, type Evidence } from "./evidence.ts";
+import { digest, privateFile, safeText, snapshot, type Snapshot, type Evidence } from "./evidence.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { commandText } from "./routine.ts";
-import { checkOriginal, sourcePath } from "./specification.ts";
+import { checkOriginal, sourcePath, type Specification } from "./specification.ts";
 import { witness, eventId } from "./witness.ts";
 import type { Backend } from "../execution/backend.ts";
 import type { Goal } from "./goal.ts";
@@ -69,6 +69,36 @@ export function receiptGuide(goal: Goal, backend: Backend) {
         " (use just @F number), artifact=relative path. Never access private snapshots yourself."
       : "")
   );
+}
+// A saved reference describes the request-time input, never a successful
+// execution or a second method. Cache only within one independent review.
+export function originalContext(spec: Specification) {
+  const cache = new Map<string, { file: string; savedAtRequest: string } | undefined>();
+  let validated = false;
+  return (project: Snapshot, file: string | undefined) => {
+    if (!file || project.limited || project.root !== process.cwd() || !spec.protocol?.request ||
+        spec.integrityIssue || !spec.files?.length || !project.files.has(file)) return;
+    if (cache.has(file)) return cache.get(file);
+    cache.set(file, undefined);
+    const matches = spec.files.filter(f => f.copy && eligible(f.original) === file);
+    if (matches.length !== 1) return;
+    const input = matches[0];
+    const current = project.files.get(file)!;
+    if (current.length > 1600 || !safeText(current) || digest(current) === input.digest) return;
+    const path = sourcePath(spec,input);
+    const stat=lstatSync(path);
+    if (!stat.isFile() || stat.size > 1600 || realpathSync(path)!==path) return;
+    if (!validated) {
+      checkOriginal({specification:spec, objective:spec.protocol.request, references:[], step:0, status:"continue"});
+      validated=true;
+    }
+    const savedAtRequest=readFileSync(path,"utf8");
+    if (!safeText(savedAtRequest) || digest(savedAtRequest)!==input.digest ||
+        JSON.stringify([savedAtRequest,current]).length>1600) return;
+    const result={file,savedAtRequest};
+    cache.set(file,result);
+    return result;
+  };
 }
 export function collectComparisons(goal: Goal, entries: unknown, tools: Evidence[]) {
   const spec = goal.specification;

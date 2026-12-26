@@ -246,3 +246,23 @@ test("Agents receipt instructions and shared reports use the current turn's disp
   assert.equal(report.method,result.method);
   assert.equal(report.receipt,id);
 });
+test("direct evidence includes only the intact original of the same changed workspace file",async()=>{
+  const {originalContext}=await import("../src/goals/receipts.ts");
+  const {policy}=await import("../src/goals/contracts.ts");
+  const file=join(root,"numbers.json");
+  const goal:Goal={objective:"Reorder numbers.json",references:[file],step:0,status:"continue"};
+  writeFileSync(file,"[9,1,1]");
+  preserve(goal);
+  const spec=goal.specification!;
+  spec.protocol=policy(goal.objective);
+  const project={root,files:new Map([["numbers.json","[1,1,9]"]]),stamps:new Map(),limited:false};
+  const get=originalContext(spec);
+  assert.deepEqual(get(project,"numbers.json"),{file:"numbers.json",savedAtRequest:"[9,1,1]"});
+  assert.equal(get({...project,limited:true},"numbers.json"),undefined);
+  assert.equal(get({...project,root:cwd},"numbers.json"),undefined);
+  assert.equal(get(project,"other.json"),undefined);
+  for(const text of ["[9,1,1]","secret=hidden","x".repeat(1601)])
+    assert.equal(originalContext(spec)({...project,files:new Map([["numbers.json",text]])},"numbers.json"),undefined);
+  writeFileSync(sourcePath(spec,spec.files[0]),"[1,1,9]");
+  assert.throws(()=>originalContext(spec)(project,"numbers.json"),/saved copy/);
+});

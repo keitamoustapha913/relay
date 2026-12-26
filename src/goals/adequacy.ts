@@ -27,7 +27,7 @@ import type { Contract } from "./contracts.ts";
 import { reliability } from "./reliability.ts";
 import { reviewBatch } from "./review-batch.ts";
 import { evidenceMode } from "./evidence-mode.ts";
-import { reference, resolve, comparison, bindComparison } from "./receipts.ts";
+import { reference, resolve, comparison, bindComparison, originalContext } from "./receipts.ts";
 import { currentInputs, traceMethod, type Reading } from "./transparency.ts";
 import {
   lineCounts,
@@ -682,6 +682,7 @@ export async function evaluateMethods(
     .map(({startedAt,endedAt,changes})=>({startedAt,endedAt,changes}));
   const calls = history?.filter(a=>a.exact && !a.overlap && a.state==="completed" && a.exit===0);
   const transitions=history?.filter(a=>!a.exact && a.transitions?.length && !a.overlap && a.state==="completed" && a.exit===0);
+  const savedInput = originalContext(spec);
   const factsFor = enabled("evidence") ? factBook() : undefined;
   const reads = new Map<string,Source>();
   let shared: Source | undefined;
@@ -997,6 +998,7 @@ export async function evaluateMethods(
         ? {
             collector: journalRead ? "Relay read the named files in full. Counts are exact line frequencies. Output key 1 records successful exact commands in chronological order and their observed changes. Repeated entries are distinct runs. Transitions give exact before and after label frequencies observed around a command. OtherObservedChanges describe changes during successful tool calls but do not establish exact command syntax. An absent label in a recorded count map has count zero. Check the threshold against these transitions. Interrupted attempts may contribute rows without a successful command. Subsequent keys are separate current files. Compare both sources together. Command history may be incomplete. For file scope use projectDelta and each worker’s published list, the complete content difference of its private copy at publication. Check actual contrary evidence. Do not infer hidden edits from gaps in command history or from missing test runs. File presence alone does not establish an edit. Judge each obligation independently against the current files and recorded evidence. lastChangeMs is the later of filesystem modification and metadata change times, supporting evidence only. ObservedChanges gives the intervals when Relay saw file changes. Use nonoverlapping intervals to check ordering. Workers contain the successful published batch records. Their exact commands with exit 0 establish execution in the specified copy. wallMs measures the complete command (Agents shell call including launch and teardown, or shell-reported real time). Evaluate stated delays from the script and measured command duration, allowing for launch and teardown unless an exact limit is specified. elapsedMs is the SDK interval and may exclude startup. Use wall time for duration checks. Only builder intervals establish concurrency. Entries with verifiedOutputs are later integration checks on the combined output hashes, not builder activity. Strategy is the actual adaptive mode recorded by Relay. For an instruction to use a mode, verify the mode used on this task, without requiring an enforcement mechanism." : batch ? "Relay matched actual successful numbered commands, receipts and the start and commit history from this goal. Use this evidence across turns." :
               "Relay read the entire file directly. Judge the final artifact against the original. Wrong variants are hypothetical.",
+            originalInput: sealed && !journalRead && !batch && directRead.artifact && project.files.get(directRead.artifact)===directRead.output ? savedInput(project,directRead.artifact) : undefined,
             pathContext: !journalRead && !batch && original?.output !== source.output.trim() ? pathContext(spec, project, directRead.artifact, original?.output) : undefined,
             priorOutput: original?.output !== source.output.trim() ? original?.output : undefined,
             otherOutput: original?.alternative?.output,
