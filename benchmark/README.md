@@ -49,3 +49,21 @@ This pilot overlapped two pairs at once and two CLI logs recorded model-list ref
 In the last sort trial a missing link between an inferred requirement and its justification triggered a complete second planning response (41.4 seconds). The planner now receives the same explicit link requirement in both short and full guidance. The impact needs a fresh comparison.
 
 Separate existing-project checks yielded two successful default runs. The experimental reviewer had one preapproval stop and one implementation that concatenated a custom prefix directly with the name. The prompt did not explicitly specify spacing, but the original independent check expected a separator. Keep the experimental reviewer disabled by default.
+
+## Version-locked retest
+
+The [sanitized retest](retest.json) used the runtime at `ec8bcb5`, with three paired trials per task on guide and sort. Each pair ran concurrently, one pair at a time. This version included literal shell wrapper recognition, explicit choice guidance and shared method strings. Later location context and experimental linked planning were not part of this test.
+
+| Measure | Codex CLI | Relay | Ratio |
+| --- | ---: | ---: | ---: |
+| Correct and finished | 6/6 | 6/6 | 1.00 |
+| Requests | 18 | 56 | 3.11 |
+| Total tokens | 259,238 | 894,410 | 3.45 |
+| Fresh input | 21,535 | 336,108 | 15.61 |
+| Summed seconds | 80.05 | 835.82 | 10.44 |
+
+The worker accounted for 493,781 tokens, the planner 293,071 and the inspector 107,558. Planning took 32.0% of Relay time, worker turns 37.2% and inspection 30.5%. All 74 recorded checks passed, and the independent file evaluator accepted all outputs. An inspector initially questioned the identity of the input file in one sorting run and the worker repeated the check before completing.
+
+The six-pair sample missed every efficiency milestone. Relative to the pilot, absolute Relay token usage fell 13.7% and elapsed time fell 11.9%. Concurrent load and test plans differed, so this is not a controlled estimate of individual changes. A separate offline replay reconstructed 79 cases from nine prior requests and reduced their combined prompt size from 137,506 to 124,300 characters. Character savings do not directly measure token savings.
+
+The optional `RELAY_LINKED_PLAN=1` setting uses a shorter structural proposal for simple linked requirements. It leaves the full proposal available. Replay preserved 13 of 15 sampled full rows exactly in the short form (14,046 to 10,666 characters). Two needed higher verification depth. Keep it off by default until live comparisons establish reliability.

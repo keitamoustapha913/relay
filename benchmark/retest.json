@@ -1,0 +1,588 @@
+{
+  "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+  "summary": {
+    "pairs": 6,
+    "completion": 100,
+    "correct": 100,
+    "tokens": 3.450150055161666,
+    "time": 10.441497601439137,
+    "requests": 3.111111111111111,
+    "planningFailures": 0,
+    "incorrect": 0,
+    "reached": 0
+  },
+  "byTask": {
+    "guide": {
+      "pairs": 3,
+      "completion": 100,
+      "correct": 100,
+      "tokens": 3.609781999813276,
+      "time": 13.843368266470863,
+      "requests": 3.5,
+      "planningFailures": 0,
+      "incorrect": 0,
+      "reached": 0,
+      "limit": 1.25,
+      "withinCostLimit": false
+    },
+    "sort": {
+      "pairs": 3,
+      "completion": 100,
+      "correct": 100,
+      "tokens": 3.3713339095361565,
+      "time": 8.406460887273889,
+      "requests": 2.9166666666666665,
+      "planningFailures": 0,
+      "incorrect": 0,
+      "reached": 0,
+      "limit": 1.35,
+      "withinCostLimit": false
+    }
+  },
+  "efficiency": {
+    "codex": {
+      "attempts": 6,
+      "correct": 6,
+      "completedCorrectly": 6,
+      "fresh": 21535,
+      "cached": 236684,
+      "output": 1019,
+      "tokens": 259238,
+      "requests": 18,
+      "ms": 80048
+    },
+    "relay": {
+      "attempts": 6,
+      "correct": 6,
+      "completedCorrectly": 6,
+      "fresh": 336108,
+      "cached": 526591,
+      "output": 31711,
+      "tokens": 894410,
+      "requests": 56,
+      "ms": 835821
+    },
+    "freshRatio": 15.607522637566753,
+    "planningPercent": 31.962585290391125,
+    "workerPercent": 37.20617213494277,
+    "inspectionPercent": 30.541587253730164
+  },
+  "records": [
+    {
+      "task": "guide",
+      "trial": 1,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "promptHash": "46b0cbc3a0d0351659383747fb18aa696d9a6e68752ff9a2adada085753724ef",
+      "elapsedMs": 10685,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "simple",
+      "complexity": "simple",
+      "fresh": 3391,
+      "cached": 25006,
+      "output": 107,
+      "requests": 2,
+      "byRole": {
+        "cli": {
+          "requests": 2,
+          "fresh": 3391,
+          "cached": 25006,
+          "output": 107
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "guide",
+      "trial": 1,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "promptHash": "46b0cbc3a0d0351659383747fb18aa696d9a6e68752ff9a2adada085753724ef",
+      "elapsedMs": 138773,
+      "approvalWaitMs": 1,
+      "status": "done",
+      "approved": true,
+      "category": "simple",
+      "complexity": "simple",
+      "completion": {
+        "requirements": 4,
+        "checks": 17
+      },
+      "timing": {
+        "planning": 42245,
+        "inspection": 48601,
+        "worker": 47515,
+        "approval": 1
+      },
+      "fresh": 56344,
+      "cached": 42022,
+      "output": 5662,
+      "requests": 7,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 16926,
+          "cached": 0,
+          "output": 1836
+        },
+        "worker": {
+          "requests": 3,
+          "fresh": 21427,
+          "cached": 42022,
+          "output": 1931
+        },
+        "inspector": {
+          "requests": 3,
+          "fresh": 17991,
+          "cached": 0,
+          "output": 1895
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "guide",
+      "trial": 2,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "promptHash": "46b0cbc3a0d0351659383747fb18aa696d9a6e68752ff9a2adada085753724ef",
+      "elapsedMs": 9288,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "simple",
+      "complexity": "simple",
+      "fresh": 3514,
+      "cached": 25066,
+      "output": 95,
+      "requests": 2,
+      "byRole": {
+        "cli": {
+          "requests": 2,
+          "fresh": 3514,
+          "cached": 25066,
+          "output": 95
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "guide",
+      "trial": 2,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "promptHash": "46b0cbc3a0d0351659383747fb18aa696d9a6e68752ff9a2adada085753724ef",
+      "elapsedMs": 139813,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": true,
+      "category": "simple",
+      "complexity": "simple",
+      "completion": {
+        "requirements": 4,
+        "checks": 17
+      },
+      "timing": {
+        "planning": 42566,
+        "inspection": 49704,
+        "worker": 47149,
+        "approval": 0
+      },
+      "fresh": 53157,
+      "cached": 45301,
+      "output": 5710,
+      "requests": 7,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 17007,
+          "cached": 0,
+          "output": 1864
+        },
+        "worker": {
+          "requests": 3,
+          "fresh": 21397,
+          "cached": 42101,
+          "output": 1893
+        },
+        "inspector": {
+          "requests": 3,
+          "fresh": 14753,
+          "cached": 3200,
+          "output": 1953
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "guide",
+      "trial": 3,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "promptHash": "46b0cbc3a0d0351659383747fb18aa696d9a6e68752ff9a2adada085753724ef",
+      "elapsedMs": 9989,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "simple",
+      "complexity": "simple",
+      "fresh": 3395,
+      "cached": 25012,
+      "output": 102,
+      "requests": 2,
+      "byRole": {
+        "cli": {
+          "requests": 2,
+          "fresh": 3395,
+          "cached": 25012,
+          "output": 102
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "guide",
+      "trial": 3,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "promptHash": "46b0cbc3a0d0351659383747fb18aa696d9a6e68752ff9a2adada085753724ef",
+      "elapsedMs": 136191,
+      "approvalWaitMs": 1,
+      "status": "done",
+      "approved": true,
+      "category": "simple",
+      "complexity": "simple",
+      "completion": {
+        "requirements": 4,
+        "checks": 17
+      },
+      "timing": {
+        "planning": 42456,
+        "inspection": 48817,
+        "worker": 44480,
+        "approval": 1
+      },
+      "fresh": 55303,
+      "cached": 40291,
+      "output": 5525,
+      "requests": 7,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 17013,
+          "cached": 0,
+          "output": 1869
+        },
+        "worker": {
+          "requests": 3,
+          "fresh": 20433,
+          "cached": 40291,
+          "output": 1726
+        },
+        "inspector": {
+          "requests": 3,
+          "fresh": 17857,
+          "cached": 0,
+          "output": 1930
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "sort",
+      "trial": 1,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "05125ff8f20f2e6abbc37d42aecdccde50a71fb3494eb9c05a6f2c14e384ab49",
+      "promptHash": "704da82cc8577fb69b0846ebafea2ec9d16c4c1703c1553f19c426fa982956f2",
+      "elapsedMs": 16547,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "data",
+      "complexity": "small",
+      "fresh": 3778,
+      "cached": 53927,
+      "output": 250,
+      "requests": 4,
+      "byRole": {
+        "cli": {
+          "requests": 4,
+          "fresh": 3778,
+          "cached": 53927,
+          "output": 250
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "sort",
+      "trial": 1,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "05125ff8f20f2e6abbc37d42aecdccde50a71fb3494eb9c05a6f2c14e384ab49",
+      "promptHash": "704da82cc8577fb69b0846ebafea2ec9d16c4c1703c1553f19c426fa982956f2",
+      "elapsedMs": 187900,
+      "approvalWaitMs": 3,
+      "status": "done",
+      "approved": true,
+      "category": "data",
+      "complexity": "small",
+      "completion": {
+        "requirements": 2,
+        "checks": 8
+      },
+      "timing": {
+        "planning": 49247,
+        "inspection": 57184,
+        "worker": 81024,
+        "approval": 3
+      },
+      "fresh": 71560,
+      "cached": 175197,
+      "output": 6519,
+      "requests": 15,
+      "byRole": {
+        "planner": {
+          "requests": 5,
+          "fresh": 20343,
+          "cached": 67120,
+          "output": 1557
+        },
+        "worker": {
+          "requests": 6,
+          "fresh": 29203,
+          "cached": 108077,
+          "output": 3087
+        },
+        "inspector": {
+          "requests": 4,
+          "fresh": 22014,
+          "cached": 0,
+          "output": 1875
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "sort",
+      "trial": 2,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "05125ff8f20f2e6abbc37d42aecdccde50a71fb3494eb9c05a6f2c14e384ab49",
+      "promptHash": "704da82cc8577fb69b0846ebafea2ec9d16c4c1703c1553f19c426fa982956f2",
+      "elapsedMs": 16826,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "data",
+      "complexity": "small",
+      "fresh": 3711,
+      "cached": 53817,
+      "output": 220,
+      "requests": 4,
+      "byRole": {
+        "cli": {
+          "requests": 4,
+          "fresh": 3711,
+          "cached": 53817,
+          "output": 220
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "sort",
+      "trial": 2,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "05125ff8f20f2e6abbc37d42aecdccde50a71fb3494eb9c05a6f2c14e384ab49",
+      "promptHash": "704da82cc8577fb69b0846ebafea2ec9d16c4c1703c1553f19c426fa982956f2",
+      "elapsedMs": 117526,
+      "approvalWaitMs": 2,
+      "status": "done",
+      "approved": true,
+      "category": "data",
+      "complexity": "small",
+      "completion": {
+        "requirements": 2,
+        "checks": 8
+      },
+      "timing": {
+        "planning": 44709,
+        "inspection": 26870,
+        "worker": 45574,
+        "approval": 2
+      },
+      "fresh": 48205,
+      "cached": 112927,
+      "output": 4202,
+      "requests": 10,
+      "byRole": {
+        "planner": {
+          "requests": 4,
+          "fresh": 20180,
+          "cached": 52052,
+          "output": 1489
+        },
+        "worker": {
+          "requests": 4,
+          "fresh": 19989,
+          "cached": 57675,
+          "output": 1766
+        },
+        "inspector": {
+          "requests": 2,
+          "fresh": 8036,
+          "cached": 3200,
+          "output": 947
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "sort",
+      "trial": 3,
+      "mode": "codex",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "05125ff8f20f2e6abbc37d42aecdccde50a71fb3494eb9c05a6f2c14e384ab49",
+      "promptHash": "704da82cc8577fb69b0846ebafea2ec9d16c4c1703c1553f19c426fa982956f2",
+      "elapsedMs": 16713,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "approved": false,
+      "category": "data",
+      "complexity": "small",
+      "fresh": 3746,
+      "cached": 53856,
+      "output": 245,
+      "requests": 4,
+      "byRole": {
+        "cli": {
+          "requests": 4,
+          "fresh": 3746,
+          "cached": 53856,
+          "output": 245
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    },
+    {
+      "task": "sort",
+      "trial": 3,
+      "mode": "relay",
+      "model": "gpt-6.3-astra",
+      "effort": "medium",
+      "permissions": "workspace-write",
+      "revision": "9cd83fe93257d45800ef87a98626388b3171480675c6bd2ff73f64e0505ebff4",
+      "fixtureHash": "05125ff8f20f2e6abbc37d42aecdccde50a71fb3494eb9c05a6f2c14e384ab49",
+      "promptHash": "704da82cc8577fb69b0846ebafea2ec9d16c4c1703c1553f19c426fa982956f2",
+      "elapsedMs": 115627,
+      "approvalWaitMs": 2,
+      "status": "done",
+      "approved": true,
+      "category": "data",
+      "complexity": "small",
+      "completion": {
+        "requirements": 2,
+        "checks": 7
+      },
+      "timing": {
+        "planning": 45927,
+        "inspection": 24097,
+        "worker": 45235,
+        "approval": 2
+      },
+      "fresh": 51539,
+      "cached": 110853,
+      "output": 4093,
+      "requests": 10,
+      "byRole": {
+        "planner": {
+          "requests": 4,
+          "fresh": 20188,
+          "cached": 52070,
+          "output": 1557
+        },
+        "worker": {
+          "requests": 4,
+          "fresh": 20250,
+          "cached": 58783,
+          "output": 1730
+        },
+        "inspector": {
+          "requests": 2,
+          "fresh": 11101,
+          "cached": 0,
+          "output": 806
+        }
+      },
+      "quality": true,
+      "failures": [],
+      "unexpected": []
+    }
+  ]
+}
