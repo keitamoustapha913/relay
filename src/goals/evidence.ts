@@ -39,6 +39,34 @@ export type Snapshot = {
   stamps: Map<string, string>;
   limited: boolean;
 };
+// Compare project contents independently of tool output, which may be truncated.
+// Never present a shortened list of changed files as the complete difference.
+export function projectDelta(baseline: [string,string][] | undefined, now: Snapshot, request: string,
+  history: import("../runtime/journal.ts").ReviewHistory = []) {
+  if (!baseline || now.limited) return;
+  const before = new Map(baseline);
+  const added: string[] = [], modified: string[] = [], unchangedInputs: string[] = [];
+  for (const [file, text] of now.files) {
+    if (!before.has(file)) added.push(file);
+    else if (before.get(file) !== digest(text)) modified.push(file);
+    else if (request.includes(file)) unchangedInputs.push(file);
+    before.delete(file);
+  }
+  const removed = [...before.keys()];
+  if (added.length + modified.length + removed.length + unchangedInputs.length > 64) return;
+  // Compare publication independently of test receipts or command timing.
+  const outputs = new Map<string,string | undefined>();
+  for (const row of history) {
+    if (row.worker) for (const file of row.published ?? []) outputs.set(file, row.sha256?.[file]);
+  }
+  const changed = [...added, ...modified];
+  const matches = outputs.size > 0 && !removed.length && changed.length === outputs.size &&
+    changed.every(file => outputs.get(file) === digest(now.files.get(file)!));
+  return {added, modified, removed, unchangedInputs,
+    verified: matches ? "The entire inspected project difference matches the published worker paths and hashes. Each worker copy was compared against its full input before publication." : undefined,
+    scope: "All net content changes among inspected project files since goal start. Excludes private or ignored files and transient edits. A listing or read of an existing input is not an edit."};
+}
+
 const privatePath =
   /(^|\/)(?:\.|terminal-(?:builders|goals)(?:\/|$)|node_modules(?:\/|$)|vendor(?:\/|$)|coverage(?:\/|$)|.*(?:credentials?|secrets?|tokens?|passwords?|api[_-]?key)|auth\.json|id_rsa|id_ed25519|.*\.(?:p12|pfx|lock|log)$)/i;
 const secret =
@@ -385,6 +413,8 @@ const totalFields=/\b(?:save|write|record) (?:the )?([\w-]+(?:, |,? and )[\w-]+(
 
 // A literal event threshold is a recovery hint, never a verification verdict.
 // Leave compound or ambiguous stopping conditions to the normal reviewer.
+export const countGuide = "For repeated commands, use the requested command alone in a separate foreground call each time so each exit is recorded. Read the log between runs. Only the test itself can supply its results. Never edit a log to simulate a successful run. Count every matching line across all attempts, including interrupted starts. For named event totals use the entire current log, never a baseline or delta. When assigned to save totals, compute them directly from the log at write time, only after the stopping condition holds. Write once in request order and preserve an already matching result.";
+
 export function countHint(request:string, counts:Map<string,Record<string,number>>) {
   const match=/\buntil\s+([\w./-]+)\s+(?:shows|has|contains|records)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+([a-z][\w-]*)(?=,?\s+then\b|[.]?$)/i.exec(request);
   if(!match)return "";
@@ -408,11 +438,15 @@ export function countHint(request:string, counts:Map<string,Record<string,number
   const label=labels[0], observed=rows[label];
   const following=request.slice(match.index+match[0].length);
   const fields=(following.match(/[a-zA-Z][\w-]*/g)??[]).filter(s=>Object.hasOwn(rows,s));
+  const output=totalFields.exec(following);
+  const formula=output && output[1].split(/,? and |, /).every(k=>Object.hasOwn(rows,k))
+    ? "The original request takes precedence over any planner paraphrase. The target is an absolute total. At save time compute "+
+      output[1].split(/,? and |, /).map(k=>"count(lines equal to "+JSON.stringify(k)+")").join(", ")+" from the final "+file+". Never use the initial threshold count or a pre-run value for a named event. " : "";
   const totals=fields.length && new Set(fields).size===fields.length && /\b(counts?|totals?)\b/i.test(following)
-    ? "Requested totals in order: "+fields.map(s=>s+"="+rows[s]).join(", ")+". " : "";
-  return totals+"Current total for "+label+" in "+file+" is "+observed+" of "+number+". "+
+    ? "Whole-file totals including interrupted attempts, in request order: "+fields.map(s=>s+"="+rows[s]).join(", ")+". " : "";
+  return formula+totals+"Current total for "+label+" in "+file+" is "+observed+" of "+number+". "+
     (observed>=number ? "The stopping count is already reached. Preserve it. For a paired task, stay within the current assignment and report the counts before moving to another step. Missing proof is not a reason to run the action again." :
-    "The stopping count has not been reached. Defer subsequent deliverables until it is reached.");
+    "The stopping count has not been reached. These are interim counts. Defer subsequent deliverables until it is reached.");
 }
 
 // Compare simple requested line totals independently of a reviewer's arithmetic.
@@ -452,6 +486,7 @@ export function countMismatch(request:string, project:Snapshot) {
 export function pairEvidence(request:string, project:Snapshot, changed:string[]) {
   const present=changed.filter(file=>project.files.has(file)).slice(-8);
   const totals=compareTotals(request,project);
+  if(totals?.reason && present.includes(totals.file))return totals.reason;
   const match=totals && !totals.reason ? JSON.stringify(totals.file)+" matches the current source counts. " : "";
   if(!present.length && !match)return "";
   return "Existing files from prior actions (data): "+JSON.stringify(present)+". "+match+

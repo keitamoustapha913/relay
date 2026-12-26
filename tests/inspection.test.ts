@@ -780,3 +780,35 @@ test("a short result can be cited only by indexing the observed text",async()=>{
   assert.match(queries[0],/Indexed evidence/);
   assert.equal(spec.inspection?.issues[0]?.violation,"R001");
 });
+
+test("parallel review compares against goal start after resume and distinguishes unchanged inputs from edits", async () => {
+  const {projectDelta} = await import("../src/goals/evidence.ts");
+  const {goal, root, session, spec, file} = project(false);
+  goal.adaptive = {} as NonNullable<Goal["adaptive"]>;
+  const input = join(root, "check.js");
+  writeFileSync(input, "original");
+  session.start(goal);
+  writeFileSync(file, "new output");
+  const saved = JSON.parse(JSON.stringify(goal)) as Goal;
+  independentInspection(root).start(saved);
+  const baseline = saved.specification!.inspection!.parallelBaseline;
+  assert.deepEqual(baseline, spec.inspection!.parallelBaseline);
+  const delta = () => projectDelta(baseline, snapshot(root), "Run check.js");
+  assert.deepEqual(delta()?.added, ["guide.md"]);
+  assert.deepEqual(delta()?.unchangedInputs, ["check.js"]);
+  const {digest} = await import("../src/goals/evidence.ts");
+  const worker = {tool:"worker",state:"completed" as const,worker:"one",published:["guide.md"],sha256:{"guide.md":digest("new output")}};
+  const verified = () => projectDelta(baseline, snapshot(root), "Run check.js", [worker])?.verified;
+  assert.ok(verified());
+  writeFileSync(file, "different output");
+  assert.equal(verified(), undefined);
+  writeFileSync(file, "new output");
+  writeFileSync(input, "changed");
+  assert.equal(verified(), undefined);
+  assert.deepEqual(delta()?.modified, ["check.js"]);
+  assert.deepEqual(delta()?.unchangedInputs, []);
+  unlinkSync(input);
+  assert.deepEqual(delta()?.removed, ["check.js"]);
+  assert.equal(projectDelta(undefined, snapshot(root), ""), undefined);
+  assert.equal(projectDelta(baseline, {...snapshot(root), limited:true}, ""), undefined);
+});

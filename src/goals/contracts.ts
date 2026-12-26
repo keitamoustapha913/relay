@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { createPublicKey } from "node:crypto";
 import { digest } from "./evidence.ts";
 import type { Specification, Requirement } from "./specification.ts";
@@ -109,7 +110,7 @@ export function alignStrategy(part: Part, source: string) {
   return true;
 }
 
-export const strategyGuide = `For each part define its verification strategy BEFORE building. Split checks into single claims, separate parts for different methods. E.g. authorized private logged CSV export: export succeeds, unauthorized denial when required, sensitive fields absent, every export logged. Keep alternatives, conditions and exceptions. Use original rules as authority, never the implementation. kind=primary property. depth 1 simple inspection, 2 behavior and applicable negative/boundary/integration cases, 3 data integrity or significant effects (two independent methods and isolated fault controls), 4 critical access/sensitive data/safety (independent isolated expert review and formal analysis where feasible). For one fixed artifact group closely linked attributes in one source row, with a separate check per property, unless the source defines distinct rules. For a fixed document or static artifact prefer structure, depth 1 or 2 and a direct read. Integrity means corruption under failure, not matching fixed text. Avoid redundant combined checks. Name surfaces and short concrete scenarios (include distinct access paths, invalid input, interruption, recovery where applicable), required direct evidence, special environments only, relevant UI views (include actual effects of interaction), rubric questions for judgment, fault=a specific wrong result to catch. No invented obligations. Use [] for irrelevant lists. Include user-only prerequisites in questions. Preserve unchanged strategies.`;
+export const strategyGuide = `For each part define its verification strategy BEFORE building. Split checks into single claims, separate parts for different methods. E.g. authorized private logged CSV export: export succeeds, unauthorized denial when required, sensitive fields absent, every export logged. Keep alternatives, conditions and exceptions. Use original rules as authority, never the implementation. kind=primary property. depth 1 simple inspection, 2 behavior and applicable negative/boundary/integration cases, 3 data integrity or significant effects (two independent methods and isolated fault controls), 4 critical access/sensitive data/safety (independent isolated expert review and formal analysis where feasible). For one fixed artifact group closely linked attributes in one source row, with a separate check per property, unless the source defines distinct rules. For a fixed document or static artifact prefer structure, depth 1 or 2 and a direct read. Integrity means corruption under failure, not matching fixed text. Avoid redundant combined checks. Name surfaces and short concrete scenarios (include distinct access paths, invalid input, interruption, recovery where applicable), required direct evidence, special environments only, relevant UI views (include actual effects of interaction), rubric questions for judgment, fault=a specific wrong result to catch. No invented obligations. Always supply nonempty surfaces, scenarios, evidence and fault. Use [] only for irrelevant environments, views or rubric. Include user-only prerequisites in questions. Preserve unchanged strategies.`;
 export function strategy(raw?: Strategy) {
   if (raw === undefined) return;
   if (
@@ -131,7 +132,7 @@ export function strategy(raw?: Strategy) {
     !raw.fault.trim() ||
     raw.fault.length > 400
   )
-    throw Error("Incomplete verification strategy. Review the scenarios, observation methods and example defect.");
+    throw new ReviewValidationError("Incomplete verification strategy. Review the scenarios, observation methods and example defect.");
   return raw;
 }
 export const fingerprint = (v: unknown) => digest(JSON.stringify(v));

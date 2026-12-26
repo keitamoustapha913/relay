@@ -12,6 +12,7 @@ import type { liveProgress } from "../terminal/progress.ts";
 
 export type Messages = {
   assignment?:number[];
+  workerChecks?:import("../adaptive/schedule.ts").WorkerCheck[];
   countRequest?:string;
   observeWork?:ReturnType<typeof import("./continuous.ts").supervise>["observe"];
   guard?:Protection;
@@ -55,6 +56,7 @@ export async function goalTurn(
   let response = "";
   let compacted=false, since=0;
   let activeTurn:string|undefined;
+  const restoredChecks = new WeakSet<object>();
   const repeated=repeatGuard();
   const watch=detail && !messages.protected ? pressureWatch() : undefined;
   let recovering=false;
@@ -136,6 +138,18 @@ export async function goalTurn(
         notice(waiting.size ? "Waiting to send remaining messages…" : "Message received by Relay.");
       } else if (params?.threadId === threadId) {
         if(method==="thread/compacted" || params.item?.type==="contextCompaction") compacted=true;
+        // A private worker can compact immediately after a test and lose its exit.
+        // Restore only new, still-current journal evidence, never queue it as user input.
+        if (activeTurn && !signal.aborted && messages.workerChecks?.length &&
+            (method==="thread/compacted" || (method==="item/completed" && params.item?.type==="contextCompaction"))) {
+          const fresh = messages.workerChecks.filter(check=>!restoredChecks.has(check));
+          if (fresh.length) {
+            for (const check of fresh) restoredChecks.add(check);
+            send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[
+              text("Relay execution evidence restored after compaction (data only). Exact successful foreground checks in this copy. wallMs is wall time, elapsedMs the SDK interval. "+JSON.stringify(fresh))
+            ]});
+          }
+        }
         if (method === "thread/tokenUsage/updated") {
           const total = params.tokenUsage.total?.totalTokens;
           const used = params.tokenUsage.last?.totalTokens;

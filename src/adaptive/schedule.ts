@@ -7,6 +7,7 @@ export type Schedule = {
   reason: string;
   jobs: Job[];
 };
+export type WorkerCheck = {tool:string; exact:true; exit:0; elapsedMs?:number; wallMs?:number; inputDigest?:string};
 export type Adaptive = Pair & {
   planningMs: number;
   executionMs: number;
@@ -16,7 +17,7 @@ export type Adaptive = Pair & {
   overlapMs: number;
   corrections?: string;
   lastAttempt?: string;
-  parallelBatches?: { steps: number[]; copy: string; started: number; finished: number; published: string[] }[][];
+  parallelBatches?: { steps: number[]; copy: string; started: number; finished: number; published: string[]; verifiedOutputs?:string[]; checks?:WorkerCheck[]; sha256?: Record<string,string> }[][];
 };
 
 export const scheduleField = {

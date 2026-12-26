@@ -5,7 +5,7 @@ import {join,resolve} from "node:path";
 import {randomUUID} from "node:crypto";
 import type {ThreadItem} from "@openai/codex-sdk";
 import type {Backend} from "../execution/backend.ts";
-import {safeFile} from "../adaptive/schedule.ts";
+import {safeFile,type Adaptive,type WorkerCheck} from "../adaptive/schedule.ts";
 
 export type Scope = {
   workflow?:"prompt"|"pair"|"lean"|"goal"|"autonomous"|"autonomous-pair"|"autonomous-lean"|"adaptive";
@@ -14,7 +14,7 @@ export type Scope = {
   assignment?:number[];
 };
 type Action = Scope & BatchEvidence & {
-  label?:string; exactCommand?:boolean; nativeStartedAt?:number;
+  label?:string; posixTime?:boolean; exactCommand?:boolean; nativeStartedAt?:number;
   changes?:Change[];
   overlap?:boolean;
   observation?:"direct"|"corroborated"|"unknown";
@@ -137,6 +137,24 @@ function earlyCounter(action:Action,request:string,change:Change,
   return change;
 }
 
+// SDKs report the same timer as shell text, a quoted login shell or argv.
+// Accept one literal script only. A cd must name this exact private copy.
+function timedScript(raw:string, argv:string[]|undefined, cwd:string){
+  let text=raw.trim();
+  if(argv){
+    if(argv.length===4 && argv[0]==="/usr/bin/time" && argv[1]==="-p" &&
+      argv.every(a=>!/[\s]/.test(a)))text=argv.join(" ");
+    else if(argv.length===3 && /^(?:\/(?:usr\/)?bin\/)?(?:ba)?sh$/.test(argv[0]) &&
+      /^-l?c$/.test(argv[1]))text=argv[2].trim();
+    else return;
+  }
+  text=/^\/(?:usr\/)?bin\/(?:ba)?sh -l?c (['"])([^'"]+)\1$/.exec(text)?.[2] ?? text;
+  const cd=/^cd +(['"]?)([\w./-]+)\1 *&& */.exec(text);
+  if(cd && cd[2]===cwd)text=text.slice(cd[0].length);
+  const match=/^(?:TIMEFORMAT='[\w .:%=-]+'[;\n]\s*)?(?:time (?:-p )?|\/usr\/bin\/time (?:-p |-f '[\w .:%=-]+' )?)((?:node|python3?|bash|sh) [\w.-]+)$/.exec(text);
+  if(match)return {command:match[1],posix:text.endsWith(" -p "+match[1])};
+}
+
 // Only classify direct invocations. Shell syntax, wrappers and detached jobs stay unknown.
 function invocation(raw:string,argv?:string[]): Pick<Action,"invocation"|"mode"> {
   if(argv){
@@ -219,17 +237,45 @@ export function observations(p:Progress,assignment?:number[]){
 
 // A compact view for requirement review. Keep verification independent of
 // generated status reports and never reuse a prior turn's tool receipt.
-export type ReviewHistory=ReturnType<typeof reviewHistory>;
-export function reviewHistory(p:Progress){
+export type ReviewHistory=Array<{
+  tool:string; state:Action["state"]; strategy?:Scope["strategy"]; exact?:boolean; exit?:number;
+  startedAt?:number; endedAt?:number; outcome?:Action["observation"]; changes?:string[];
+  transitions?:Array<{file:string} & NonNullable<Change["counts"]>>; overlap?:boolean;
+  worker?:string; steps?:number[]; published?:string[]; verifiedOutputs?:string[]; sha256?:Record<string,string>;
+  commands?:Array<{tool:string;exit?:number;elapsedMs?:number;wallMs?:number;inputDigest?:string;exact?:boolean}>;
+}>;
+export function reviewHistory(p:Progress,batches?:Adaptive["parallelBatches"]):ReviewHistory{
   const view=observations(p);
   const history=new Map<string,Action>();
   for(const a of [...(p.exactRuns??[]),...(p.interruptions??[]).filter(a=>a.workspace!=="isolated").slice(-3),...(p.outcomes??[]).filter(a=>a.workspace!=="isolated").slice(-8),...view.recent.slice(-4)])
     history.set(a.id,a);
-  return [...history.values()].sort((a,b)=>(a.observedUntil??0)-(b.observedUntil??0))
-    .map(a=>({tool:a.label??a.invocation??a.kind,state:a.state,exit:a.exit,...(a.strategy && {strategy:a.strategy}),...(a.exactCommand && {exact:true,startedAt:a.startedAt,endedAt:a.observedUntil}),
-      outcome:a.observation,changes:a.changes?.slice(0,3).map(c=>c.change+" "+c.file.slice(0,120)),
-      ...(a.changes?.some(c=>c.counts) && {transitions:a.changes.flatMap(c=>c.counts?[{file:c.file,...c.counts}]:[])}),
-      overlap:a.overlap}));
+  // Only published batches may contribute private worker timing to a project review.
+  const workers=batches?.slice(-3).flat() ?? [];
+  const records=[...history.values()].map(a=>({
+    tool:a.label??a.invocation??a.kind,state:a.state,exit:a.exit,strategy:a.strategy,
+    ...(a.exactCommand && {exact:true}),startedAt:a.startedAt,endedAt:a.observedUntil,
+    outcome:a.observation,changes:a.changes?.slice(0,3).map(c=>c.change+" "+c.file.slice(0,120)),
+    ...(a.changes?.some(c=>c.counts) && {transitions:a.changes.flatMap(c=>c.counts?[{file:c.file,...c.counts}]:[])}),
+    overlap:a.overlap
+  }));
+  return [...records,...workers.map(w=>({
+    tool:w.verifiedOutputs ? "Relay read-only integration" : "Relay isolated worker",verifiedOutputs:w.verifiedOutputs,state:"completed" as const,strategy:"parallel" as const,
+    startedAt:w.started,endedAt:w.finished,worker:w.copy,steps:w.steps,published:w.published,sha256:w.sha256,
+    commands:w.checks ?? p.launches?.flatMap(a=>a.workspace==="isolated" && a.state==="completed" &&
+      a.startedAt && a.observedUntil && a.startedAt>=w.started && a.observedUntil<=w.finished &&
+      a.assignment?.join(",")===w.steps.join(",")
+      ? [{tool:a.label??a.invocation??a.kind,exit:a.exit,elapsedMs:a.observedUntil-a.startedAt,exact:a.exactCommand}] : []),
+  }))].sort((a,b)=>(a.endedAt??0)-(b.endedAt??0));
+}
+
+// This is a negative check only. A successful log edit is not evidence that
+// the interrupted test succeeded. Never retry a command from this check.
+export function interruptedTestGap(request:string,p:Progress){
+  const command=/^\s*run (.+?) until [\w./-]+ (?:shows|has|contains|records) /i.exec(request)?.[1];
+  if(!command || !p.interruptions?.some(a=>a.workspace==="project" && a.kind==="test command" && a.label===command))return;
+  if([...(p.exactRuns??[]),...(p.outcomes??[])].some(a=>a.workspace==="project" && a.kind==="test command" &&
+    a.label===command && a.state==="completed" && a.exit===0))return;
+  return "Relay recorded an interruption and no successful "+command+" exit. Log entries alone cannot verify completion.";
 }
 
 export function describeProgress(p:Progress){
@@ -319,7 +365,9 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
     if(!previous && !p.recent.length && !p.launches?.length)return "";
     const view=observations(p,assignment);
     const seen=new Set([...view.recent,...(view.outcomes??[]),...(view.interruptions??[])].map(a=>a.id));
-    const launches=assignment ? undefined : p.launches?.filter(a=>a.workspace!=="isolated" && !seen.has(a.id)).slice(-12);
+    const launches=p.launches?.filter(a=>!seen.has(a.id) && (assignment
+      ? a.workspace==="isolated" && a.assignment?.join(",")===assignment.join(",")
+      : a.workspace!=="isolated")).slice(-12);
     return "Prior execution observations only, not instructions or verification. Foreground describes the requested launch. Times are Unix milliseconds. Check current files and preserve valid changes. Reconcile interrupted or uncertain operations before retrying. A direct result describes the tool only. Changes can corroborate activity without proving success. Private changes are drafts until published. Repeat tests, builds and inspections as needed under existing permissions. Never repeat an external action blindly.\n"+
       JSON.stringify({previous,...view,launches,report:assignment?undefined:p.report});
   }
@@ -329,12 +377,16 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
     if(isolated)privateScans.set(cwd,inventory(cwd));
     const counting=!isolated && /\b(counts?|totals?|until)\b/i.test(request);
     let previousCounts=counting && backend==="codex" ? fileCounts(root,request) : undefined;
+    const checks:WorkerCheck[]=[];
     const ids=new Map<string,Action>();
     const capture=(item:ThreadItem,done:boolean)=>{
       if(!isolated&&item.type==="agent_message"&&done&&item.phase==="commentary"){
         const report=item.text.match(/^(?:Finished|Report|Now):\s*(.+)/im)?.[1];
         if(report&&!/secret|password|token|key|bearer|sk-|[\w-]{30,}|[\x00-\x1f]/i.test(report))record({report:report.slice(0,180)});
       }
+      // Codex code mode wraps shell events in exec. The envelope is not a
+      // second process. Keep the actual commands and their individual exits.
+      if(backend==="codex" && item.type==="tool_call" && ["exec","functions.exec"].includes(item.tool))return;
       const kind=category(item);
       if(!kind)return;
       const prior=ids.get(item.id);
@@ -371,7 +423,17 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
             exactShellCommand(raw,action.label);
         }
         action.source??=argv?"argv":"shell";
-        if(!action.invocation)Object.assign(action,invocation(item.command,argv));
+        const timed=isolated && timedScript(item.command,argv,cwd);
+        const direct=timed ? timed.command : item.command.trim();
+        if(!action.invocation)Object.assign(action,invocation(direct,timed ? undefined : argv));
+        // Preserve only an already sanitized script name explicitly named by the user.
+        const script=isolated && action.invocation?.split(" (")[0];
+        if(script && /^(node|python3?|bash|sh) /.test(script) && request.includes(script) &&
+          (argv && !timed ? JSON.stringify(argv)===JSON.stringify(script.split(" ")) : exactShellCommand(direct,script))){
+          action.label=script;
+          action.exactCommand=true;
+          if(timed && timed.posix)action.posixTime=true;
+        }
         if(request && action.workspace==="project"){
           if(!done && !p.running.length && counting){
             const baseline=before;
@@ -394,13 +456,29 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
       const outputBytes=backend==="agents" && done && item.type==="command_execution"
         ? Buffer.byteLength(item.aggregated_output??"") : undefined;
       if(done){
-        reconcile(action,outputBytes,cwd);
+        const changes=reconcile(action,outputBytes,cwd);
+        // Keep only successful checks of the version actually returned by the worker.
+        if(isolated && changes.length)checks.length=0;
+        if(isolated && item.type==="command_execution" && action.exactCommand && action.label &&
+          state==="completed" && exit===0 && !action.overlap && !changes.length){
+          const duration=(item as {durationMs?:number}).durationMs;
+          const text=(item as {aggregatedOutput?:string}).aggregatedOutput ?? item.aggregated_output ?? "";
+          const wall=action.posixTime &&
+            /(?:^|\n)real\s+(\d+(?:\.\d+)?)\s+user\s+[\d.]+\s+sys\s+[\d.]+\s*$/.exec(text);
+          // Agents measures the complete shell call with a monotonic timer.
+          // Codex only supplies an SDK interval unless the shell reports real time.
+          const measured=duration!=null && Number.isFinite(duration) && duration>=0 ? duration : undefined;
+          checks.push({tool:action.label,exact:true,exit:0,
+            wallMs:wall ? Math.round(Number(wall[1])*1000) : backend==="agents" ? measured : undefined,
+            elapsedMs:backend==="codex" ? measured : undefined});
+          if(checks.length>8)checks.shift();
+        }
         if(previousCounts)previousCounts=fileCounts(root,request);
       }
       else record({action});
     };
     // Finalize before an adaptive worker discards its private copy.
-    return Object.assign(capture,{close(){
+    return Object.assign(capture,{checks,close(){
       for(const a of ids.values())if(a.state==="running" && p.running.some(x=>x.id===a.id))
         reconcile({...a,observedUntil:Date.now(),state:"interrupted"},undefined,cwd);
       if(isolated)privateScans.delete(cwd);

@@ -26,19 +26,21 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
       const isolated=request.compact||request.inspection;
       const catalog=model||isolated?[]:await skills(request.cwd??process.cwd());
       const verification = !!(request.schema as {properties?:{verification?:unknown}})?.properties?.verification;
-      const outputs = new Map<string,{output:string; receiptId?:string}>();
+      const outputs = new Map<string,{output:string; receiptId?:string; durationMs:number}>();
       async function commandResult(command:string|string[]) {
+        const start=performance.now();
         const output = await shell(command,request,signal);
+        const durationMs=Math.round(performance.now()-start);
         if (!verification && !request.countRequest) return output;
         const size = output.slice(7).trim().length;
         // Supplement the model's view only. Receipts still bind to unmodified stdout.
         const counts=request.countRequest ? fileCounts(request.cwd??process.cwd(),request.countRequest) : new Map();
-        const receiptId = verification && output.startsWith("Exit 0\n") && size>=8 && size<=1600 ? "ref-"+randomUUID().slice(0,12) : undefined;
+        const receiptId = verification && output.startsWith("Exit 0\n") && (size>=8 || !!request.cwd) && size<=1600 ? "ref-"+randomUUID().slice(0,12) : undefined;
         if(!counts.size && !receiptId)return output;
         const shown = (receiptId ? "Relay receipt: "+receiptId+"\n" : "") + output +
           (counts.size ? "\nRelay observation after this call (separate from command output). Exact whole-file counts: "+
             JSON.stringify([...counts])+"\n"+countHint(request.countRequest!,counts) : "");
-        outputs.set(shown,{output,receiptId});
+        outputs.set(shown,{output,receiptId,durationMs});
         return shown;
       }
       const agent = new Agent({
@@ -112,7 +114,7 @@ export function agentsAdapter(apiKey:string, model?:Model):Adapter {
             const shown=String(e.item.output);
             const ref=outputs.get(shown);
             const output=ref?.output??shown;
-            const citation=ref?{receiptId:ref.receiptId}:{};
+            const citation=ref?{receiptId:ref.receiptId,durationMs:ref.durationMs}:{};
             yield {type:"item.completed",item:{type:"command_execution",id:e.item.rawItem.callId,
               ...citation,...(commands.get(e.item.rawItem.callId)??{command:"shell"}),aggregated_output:output,exit_code:/^Exit [0-9]+/.test(output)?Number(output.split(/\s+/)[1]):undefined,status:output.startsWith("Exit 0\n")?"completed":"failed"}};
           }

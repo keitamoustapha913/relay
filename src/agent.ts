@@ -38,12 +38,12 @@ import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRe
 import { parseReview } from "./goals/review-error.ts";
 import { independentInspection, lunaReader } from "./goals/inspection.ts";
 import { openInspector } from "./goals/inspector.ts";
-import { countHint, fileCounts, pairEvidence, snapshot, type Evidence } from "./goals/evidence.ts";
+import { countGuide, countHint, countMismatch, fileCounts, pairEvidence, snapshot, type Evidence } from "./goals/evidence.ts";
 import { journalRuns, verificationOnly } from "./goals/ledger-facts.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import {codexGuardTools,protection} from "./runtime/guard.ts";
-import { journal,readProgress,describeProgress,reviewHistory } from "./runtime/journal.ts";
+import { interruptedTestGap, journal,readProgress,describeProgress,reviewHistory } from "./runtime/journal.ts";
 import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
@@ -709,7 +709,7 @@ relay --version        Show the installed version`);
       const assignment=args[6].assignment;
       const privateCopy=args[11] && args[11]!==process.cwd();
       const pair=goal.pair;
-      const capture=log.turn(args[5],goal.specification?.brief ? goal.objective : "",args[11],{
+      const capture=log.turn(args[5],goal.objective,args[11],{
         workflow:goal.adaptive?"adaptive":goal.autonomous?
           (pair?(pair.optimized?"autonomous-lean":"autonomous-pair"):"autonomous"):
           pair?(pair.optimized?"lean":"pair"):"goal",
@@ -717,9 +717,17 @@ relay --version        Show the installed version`);
         role:pair ? (pair.assignment?"builder":"planner") : goal.adaptive?"builder":"executor",
         assignment:assignment??(pair?.step?[pair.step]:undefined),
       });
-      const showCounts = !privateCopy && (goal.specification?.brief || ordinary) &&
+      const showCounts = !privateCopy && (goal.specification?.brief || ordinary || goal.adaptive) &&
         /\b(counts?|totals?)\b/i.test(goal.objective);
-      if(showCounts)args[6].countRequest=goal.objective;
+      if(showCounts){
+        args[6].countRequest=goal.objective;
+        args[4]=[...args[4],{type:"text",text:countGuide}];
+      }
+      if(privateCopy)args[6].workerChecks=capture.checks;
+      if(privateCopy && goal.adaptive?.parallelBatches?.length){
+        const published=reviewHistory(log.progress,goal.adaptive.parallelBatches).filter(a=>a.worker);
+        args[4]=[...args[4],{type:"text",text:"Relay published worker records (data). Worker intervals measure concurrency. wallMs measures the complete command (Agents shell call including launch and teardown, or shell-reported real time). elapsedMs measures the SDK interval and may exclude startup. Only exact=true identifies the full invocation. "+JSON.stringify(published)}];
+      }
       const update=args[8];
       args[8]=(item,done)=>{capture(item,done);update(item,done);};
       const history=rebuild
@@ -993,7 +1001,7 @@ relay --version        Show the installed version`);
           goal.objective.includes("with "+a.invocation.split(" (")[0]+" N") && a.startedAt && a.observedUntil
             ? [[a.startedAt,a.observedUntil] as [number,number]] : []);
         const inspected=timer("inspection");
-        await inspection.review(goal,observations,final,read,controller.signal,reviewHistory(log.progress)).finally(()=>inspected({calls:state.calls-before,tokens:state.tokens-tokens}));
+        await inspection.review(goal,observations,final,read,controller.signal,reviewHistory(log.progress,goal.adaptive?.parallelBatches)).finally(()=>inspected({calls:state.calls-before,tokens:state.tokens-tokens}));
         if(state.calls!==before){
           if(messages.roles)messages.roles.Inspector+=state.tokens-tokens;
           messages.tokens=(messages.tokens??0)+state.tokens-tokens;
@@ -1088,10 +1096,10 @@ relay --version        Show the installed version`);
           !goal.autonomous!.partial && evidenceMode("ax") && evidenceMode("ay") && !failures;
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance, continuous);
         const inspectBrief = goal.specification?.brief && goal.specification.inspection;
-        const reviewPair = pair && goal.autonomous && log.progress.files.length;
+        const reviewPair = pair && log.progress.files.length;
         const currentFiles = !guidance && (inspectBrief || reviewPair) ? snapshot(process.cwd()) : undefined;
         const recorded = currentFiles && inspectBrief && verificationOnly(goal.specification!, currentFiles);
-        if (currentFiles && pair && goal.autonomous) {
+        if (currentFiles && pair) {
           const existing=pairEvidence(goal.objective,currentFiles,log.progress.files.map(c=>c.file));
           if(existing)input.push({type:"text",text:existing});
         }
@@ -1243,6 +1251,15 @@ relay --version        Show the installed version`);
               saveRun(thread.id);
               await refreshUsage();
               continue;
+            }
+            // The read-only planner cannot inspect the result itself. Never
+            // accept a finish that contradicts a verified whole-file count.
+            if(ordinary && currentFiles && report.decision==="finish"){
+              const issue=countMismatch(goal.objective,currentFiles);
+              if(issue && log.progress.files.some(c=>c.file===issue.file)){
+                Object.assign(report,{decision:"delegate",step:0,assignment:issue.reason,summary:issue.reason});
+                turn.response=JSON.stringify(report);
+              }
             }
             const firstAssignment = !pair!.direction;
             plannerResult(goal, turn.response);
@@ -1579,7 +1596,7 @@ relay --version        Show the installed version`);
     }
   }
 
-  const recoveryGuide = "The previous run was interrupted. Inspect actual files and results before continuing. Skip finished work. If an external action may already have occurred, check for confirmation and never repeat it blindly.";
+  const recoveryGuide = "The previous run was interrupted. Inspect actual files and results, then continue the unfinished request autonomously within existing permissions. A progress report alone does not complete the request. Repeat local tests as needed to meet the original stopping condition. Skip finished work. If an external action may already have occurred, check for confirmation and never repeat it blindly.";
   async function recover(work=workStore.read()) {
     if (!work || work.phase === "done") {
       terminalOutput.log("No unfinished work to recover.");
@@ -1862,7 +1879,7 @@ relay --version        Show the installed version`);
             conversation.add("You",originalTask,undefined,paid);
           const controller = new AbortController();
           const pause=()=>controller.abort();
-          const capture=log.turn(controller.signal,"",process.cwd(),{workflow:"prompt",role:"executor"});
+          const capture=log.turn(controller.signal,originalTask,process.cwd(),{workflow:"prompt",role:"executor"});
           const record = (phase: Work["phase"]) => workStore.save({kind:"prompt",phase,thread:chatId(),
             request:originalTask,reportRun,readOnly:mode === "read-only"},pause);
           let completed=false;
@@ -1872,13 +1889,13 @@ relay --version        Show the installed version`);
             record("running");
             if(log.recovery)terminalOutput.log(log.recovery);
             if(resumed)await compactAgentsIfNeeded(controller.signal,promptContext(reportRun,log.progress));
-            const input=resumed?[recoveryGuide,log.context,"Original request: "+task].join("\n"):task;
+            const input=resumed?[recoveryGuide,interruptedTestGap(originalTask,log.progress) ?? "",log.context,"Original request: "+task].join("\n"):task;
             const history=paid || localId ? data().promptHistory(conversation.messages) : conversation.messages.slice(0,-1);
-            await runTask(adapter,paid,options,folder,countApi,input,feed,interactive,conversation,history,()=>{
+            const gap=await runTask(adapter,paid,options,folder,countApi,input,feed,interactive,conversation,history,()=>{
               promote();
               remember(); conversation.flush(); record("running");
-            },controller.signal,capture,resumed && /\b(counts?|totals?)\b/i.test(originalTask) ? originalTask : undefined);
-            completed=!controller.signal.aborted;
+            },controller.signal,capture,()=>interruptedTestGap(originalTask,log.progress),/\b(counts?|totals?)\b/i.test(originalTask) ? originalTask : undefined);
+            completed=!controller.signal.aborted && !gap;
             if (completed) await compactAgentsIfNeeded(controller.signal,promptContext(reportRun,log.progress));
           } catch (error) {
             if (!controller.signal.aborted) throw error;
@@ -1912,13 +1929,13 @@ async function runTask(
   adapter: Adapter, paid: boolean, options: ThreadOptions, folder: string | undefined,
   tokens: (n:number)=>void, task: string, feed: Activity, interactive: boolean,
   conversation: Conversation, history: Conversation["messages"], started: () => void, signal: AbortSignal,
-  capture:ReturnType<ReturnType<typeof journal>["turn"]>, countRequest?:string,
+  capture:ReturnType<ReturnType<typeof journal>["turn"]>, verify:()=>string|undefined, countRequest?:string,
 ) {
   const label = (text: string) => interactive ? accent(text) : text;
   if (!interactive) terminalOutput.log(label("Working…"));
   const instructions = interactive ? visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. Do not change the requested final format." : "";
   let preview="";
-  const events=adapter.run({prompt:task,instructions,countRequest,history,
+  const events=adapter.run({prompt:task,instructions:countRequest ? instructions+"\n"+countGuide : instructions,countRequest,history,
     sandbox:options.sandboxMode,folder},signal);
   for await (const event of events) {
     if (paid && event.type==="turn.completed") tokens(event.usage.input_tokens+event.usage.output_tokens);
@@ -1951,6 +1968,14 @@ async function runTask(
           terminalOutput.log(line);
         }
         continue;
+      }
+      if (item.phase !== "commentary") {
+        const gap=verify();
+        if(gap){
+          conversation.add("Relay",gap,undefined,paid);
+          terminalOutput.log(gap);
+          return gap;
+        }
       }
       if (item.phase !== "commentary" && feed.recent.length && !feed.latest) {
         feed.report("Task update", feed.recent.slice(-4).map(entry => entry.text).join(" · "));

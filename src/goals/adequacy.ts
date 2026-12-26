@@ -37,6 +37,7 @@ import {
   snapshot,
   type Snapshot,
   type Evidence,
+  projectDelta,
 } from "./evidence.ts";
 import type { Specification } from "./specification.ts";
 import type { Discovery } from "./discovery.ts";
@@ -652,17 +653,32 @@ export async function evaluateMethods(
   const sealed = spec.protocol?.seal && spec.protocol.seal === core(spec);
   // Compare small named artifacts across turns. Keep their real hashes for
   // freshness checks, and expose counts only for exact repeated text labels.
-  const namedFiles: {file:string;text:string;counts?:Record<string,number>}[] = [];
+  const namedFiles: {file:string;text:string;lastChangeMs?:number;counts?:Record<string,number>}[] = [];
   if (history?.length && project && !ledgerRead && !literal && spec.brief && sealed && !project.limited) {
     const names = new Set(spec.protocol!.request?.split(/[^a-zA-Z0-9_./-]+/).map(s=>s.replace(/\.$/,"")));
     for (const file of names) {
       if (namedFiles.length>=4) break;
       if (!/^[a-zA-Z0-9_][a-zA-Z0-9_/-]*\.\w+$/.test(file)) continue;
       const text=project.files.get(file);
-      if (text && text.length<=1200 && safeText(text)) namedFiles.push({file,text,counts:lineCounts(text)});
+      if (text && text.length<=1200 && safeText(text)) namedFiles.push({file,text,lastChangeMs:history.some(a=>a.endedAt) ? project.modified?.get(file) : undefined,counts:lineCounts(text)});
     }
   }
-  const strategy = history?.find(a=>a.strategy)?.strategy;
+  const workers=history?.filter(a=>a.worker && a.strategy==="parallel");
+  const delta = workers?.length && project
+    ? projectDelta(spec.inspection?.parallelBaseline, project, spec.protocol?.request ?? "", workers) : undefined;
+  // An unmatched optional second quote is not independent proof. For simple
+  // checks we can instead submit a fresh snapshot plus the matching worker run.
+  const published=workers?.filter(w=>w.published?.length);
+  const current = (file:string, hash?:string) => namedFiles.some(n=>n.file===file && digest(n.text)===hash);
+  const integration = workers?.filter(w=>w.verifiedOutputs?.length &&
+    w.verifiedOutputs.every(file=>current(file,w.sha256?.[file]))).flatMap(w=>w.commands ?? []);
+  const currentWorkers=published?.length && published.every(w=>w.published &&
+    w.published.every(file=>current(file,w.sha256?.[file])) &&
+    [...(w.commands ?? []),...(integration ?? [])].some(c=>c.exact && c.exit===0 && c.inputDigest &&
+      current(c.tool.split(" ")[1],c.inputDigest)));
+  const strategy = history?.findLast(a=>a.strategy)?.strategy;
+  const observedChanges=history?.filter(a=>a.changes?.length && !a.overlap)
+    .map(({startedAt,endedAt,changes})=>({startedAt,endedAt,changes}));
   const calls = history?.filter(a=>a.exact && !a.overlap && a.state==="completed" && a.exit===0);
   const transitions=history?.filter(a=>!a.exact && a.transitions?.length && !a.overlap && a.state==="completed" && a.exit===0);
   const factsFor = enabled("evidence") ? factBook() : undefined;
@@ -693,14 +709,15 @@ export async function evaluateMethods(
       r.contract.capabilities.every(c=>c==="observe") &&
       !(r.scope as {challenge?:unknown}).challenge && (!failure || changedSinceFailure) &&
       "result" in r.target && r.target.result==="passed" &&
-      (!original || (witnessed(original) && original.execution==="succeeded" && !original.problem && !fixedOutput(original.method)));
+      (!original || (witnessed(original) && original.execution==="succeeded" && !fixedOutput(original.method) &&
+        (!original.problem || (currentWorkers && original.problem.startsWith("Use a different successful method")))));
     if (journalRead) {
       const now=Date.now();
       // Each line is a separate citation. Never ask a reviewer to infer
       // command execution from a file, or file contents from an exit code.
-      const facts = [{strategy,otherObservedChanges:transitions?.length?transitions:undefined,calls:calls?.map(({tool,startedAt,endedAt,transitions})=>
+      const facts = [{strategy,projectDelta:delta,workers:workers?.length ? workers : undefined,observedChanges,otherObservedChanges:transitions?.length?transitions:undefined,calls:calls?.map(({tool,startedAt,endedAt,transitions})=>
         ({tool,startedAt,endedAt,transitions}))},...namedFiles].map(item=>JSON.stringify(item));
-      directRead={method:"Relay project snapshot and recent successful exact commands (partial history)",
+      directRead={method:delta ? "Relay project content comparison, isolated worker diffs and recent commands" : "Relay project snapshot and recent successful exact commands (partial history)",
         output:facts.join("\n"),execution:"succeeded",at:now};
       witness(directRead,"Relay file snapshot",directRead.method,directRead.output,now);
     }
@@ -967,12 +984,12 @@ export async function evaluateMethods(
     const data = JSON.stringify({
       ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
       ...(history?.length && !batch && {recentTools:history,
-        toolScope:"Historical observations, possibly incomplete. Only exact=true confirms an exact invocation. Other labels can abbreviate a shell command. An exit describes the entire tool call, not each subcommand. Use as context alongside the current check. Compare complete named files directly, counting repeated rows individually. Verify the mapping from each field to its value. For unlabeled values use request order unless another order is specified. Swapped values are a mismatch. Do not infer success from an interruption or require a repeat merely because a successful launch preceded the current turn."}),
+        toolScope:"Historical observations, possibly incomplete. Strategy records the actual execution mode. Worker intervals prove worker overlap only. Published paths are the complete edits of that isolated assignment. Only exact=true confirms an exact invocation. Other labels can abbreviate a shell command. An exit describes the entire tool call, not each subcommand. Use as context alongside the current check. Compare complete named files directly, counting repeated rows individually. Verify the mapping from each field to its value. For unlabeled values use request order unless another order is specified. Swapped values are a mismatch. Do not infer success from an interruption or require a repeat merely because a successful launch preceded the current turn."}),
       ...(ledgerRead ? {ledgerRead: batch ? undefined : ledgerRead, ledgerScope:"Relay read all IDs and any listed start/commit events in file order. Distinguish attempts from commits. initialIds is the starting ledger when known. batchRuns lists only exact requested commands observed by Relay with the matching numeric argument and result. corroboratedEffects supports recorded outcomes only, never exact commands. Compare batchRuns with the commits and startsAfterReceipt. When commandSequenceConfirmed is true Relay matched the exact requested commands and recorded commits to every new receipt in order and confirmed no starts after receipt. Interrupted attempts before the first receipt are not repeats of committed actions. Judge each duty separately."} : {}),
       ...(literalFiles.length ? { exactFileContents: literalFiles } : {}),
       ...(directRead
         ? {
-            collector: journalRead ? "Relay read the named files in full. Counts are exact line frequencies. Output key 1 records successful exact commands in chronological order and their observed changes. Repeated entries are distinct runs. Transitions give exact before and after label frequencies observed around a command. OtherObservedChanges describe changes during successful tool calls but do not establish exact command syntax. An absent label in a recorded count map has count zero. Check the threshold against these transitions. Interrupted attempts may contribute rows without a successful command. Subsequent keys are separate current files. Compare both sources together. The journal may be incomplete. Judge each obligation independently against the current files and recorded evidence. Strategy identifies the observed adaptive execution mode." : batch ? "Relay matched actual successful numbered commands, receipts and the start and commit history from this goal. Use this evidence across turns." :
+            collector: journalRead ? "Relay read the named files in full. Counts are exact line frequencies. Output key 1 records successful exact commands in chronological order and their observed changes. Repeated entries are distinct runs. Transitions give exact before and after label frequencies observed around a command. OtherObservedChanges describe changes during successful tool calls but do not establish exact command syntax. An absent label in a recorded count map has count zero. Check the threshold against these transitions. Interrupted attempts may contribute rows without a successful command. Subsequent keys are separate current files. Compare both sources together. Command history may be incomplete. For file scope use projectDelta and each worker’s published list, the complete content difference of its private copy at publication. Check actual contrary evidence. Do not infer hidden edits from gaps in command history or from missing test runs. File presence alone does not establish an edit. Judge each obligation independently against the current files and recorded evidence. lastChangeMs is the later of filesystem modification and metadata change times, supporting evidence only. ObservedChanges gives the intervals when Relay saw file changes. Use nonoverlapping intervals to check ordering. Workers contain the successful published batch records. Their exact commands with exit 0 establish execution in the specified copy. wallMs measures the complete command (Agents shell call including launch and teardown, or shell-reported real time). Evaluate stated delays from the script and measured command duration, allowing for launch and teardown unless an exact limit is specified. elapsedMs is the SDK interval and may exclude startup. Use wall time for duration checks. Only builder intervals establish concurrency. Entries with verifiedOutputs are later integration checks on the combined output hashes, not builder activity. Strategy is the actual adaptive mode recorded by Relay. For an instruction to use a mode, verify the mode used on this task, without requiring an enforcement mechanism." : batch ? "Relay matched actual successful numbered commands, receipts and the start and commit history from this goal. Use this evidence across turns." :
               "Relay read the entire file directly. Judge the final artifact against the original. Wrong variants are hypothetical.",
             priorOutput: original?.output !== source.output.trim() ? original?.output : undefined,
             otherOutput: original?.alternative?.output,
@@ -1098,6 +1115,10 @@ export async function evaluateMethods(
   const pending = [...jobs.values()];
   const queue = factsFor && spec.protocol && performanceMode("av") && pending.length>1
     ? groupReviews(pending) : pending;
+  // A shared response schema can enforce citation length only for equal-sized matrices.
+  const citationCount = (job: Job): number => JSON.parse(job.data).target?.test?.required.length ?? 0;
+  const parallelReview = !!spec.protocol && !!workers?.length;
+  if (parallelReview) queue.sort((a,b) => citationCount(a) - citationCount(b));
   const recovering = new Set<Job>();
   while (queue.length) {
     const batch = [queue.shift()!];
@@ -1110,6 +1131,7 @@ export async function evaluateMethods(
     const compact = !repair && !!factsFor && !!spec.protocol && simple(batch[0]);
     while (queue.length && batch.length < (compact ? 18 : 12)) {
       if (recovering.has(queue[0]) !== repair || (compact && !simple(queue[0]))) break;
+      if (parallelReview && citationCount(queue[0]) !== citationCount(batch[0])) break;
       const proposed = [...batch, queue[0]];
       const next = spec.protocol ? packet(proposed, pack(proposed)) : pack(proposed);
       if (next.length > 16000) break;
@@ -1128,7 +1150,7 @@ export async function evaluateMethods(
         const {output, alternative} = JSON.parse(data);
         return Object.keys({...output, ...alternative?.output}).map(Number);
       });
-      const counts=batch.map(({data})=>JSON.parse(data).target?.test?.required.length ?? 0);
+      const counts=batch.map(citationCount);
       const citationGuide=spec.protocol
         ? "Required citation counts by case ID: "+JSON.stringify(counts)+". For each supported finding, every position needs a positive key from that case. Reuse keys. Zero means missing evidence and requires an unsupported or uncertain conclusion.\n" : "";
       const keyGuide = citationGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";

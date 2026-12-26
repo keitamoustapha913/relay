@@ -121,7 +121,9 @@ export function projectCopies(count: number, root = process.cwd()) {
           clear: () => rmSync(path, { force: true }),
         };
       }
-      return { cwd, close, changes, draft };
+      // Compare against the immutable input snapshot, before restoring drafts.
+      const matchesInput = (file:string, hash:string) => before.get(file)===hash;
+      return { cwd, close, changes, draft, matchesInput };
     });
   } catch (error) {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });

@@ -220,3 +220,51 @@ test("nontrivial wording gaps return to the SDK before execution",async()=>{
     assert.match(g.reviewDiagnostics?.at(-1) ?? "",/^brief:(wording-gap|review-blocked)$/,objective);
   }
 });
+
+test("small named verification scripts are included as data in brief review",async()=>{
+  const files=["check-a.cjs","check-b.cjs"].map(name=>join(home,name));
+  for (const file of files) writeFileSync(file,"require('assert').ok(true)");
+  const objective="Verify with node check-a.cjs and node check-b.cjs.";
+  const goal:Goal={objective,references:files,status:"paused",step:0};
+  preserve(goal);
+  assert.ok(await briefReview(goal,async prompt=>{
+    assert.match(prompt,/require\('assert'\)/);
+    return {...review,requirements:[item(objective)]};
+  }));
+  assert.equal(briefEligible({...goal,objective:"Read check-a.cjs and check-b.cjs."}),false);
+});
+
+test("adaptive local checks use the reviewed jobs as approval steps",async()=>{
+  const {makePlan}=await import("../src/goals/autonomous.ts");
+  const files=["test-x.js","test-y.js"].map(name=>join(home,name));
+  for (const file of files) writeFileSync(file,"require('assert').ok(true)");
+  const objective="Use parallel strategy. Verify with node test-x.js and node test-y.js.";
+  const role={model:"demo",modelReasoningEffort:"medium"} as const;
+  const goal:Goal={objective,references:files,status:"paused",step:0,autonomous:{revisions:[]},
+    adaptive:{planner:role,builder:role,plannerTokens:0,builderTokens:0,planningMs:0,executionMs:0,calls:0,overlapMs:0}};
+  preserve(goal);
+  const jobs=["x","y"].map(key=>({files:[key+".js"],brief:"Implement and check "+key,after:[]}));
+  const thread={async runStreamed(input:{text:string}[],{outputSchema}:any){
+    if(outputSchema.properties.complex)assert.match(input[0].text,/pair uses a planner and a builder/);
+    assert.ok(!outputSchema.properties.steps);
+    const reply=outputSchema.properties.complex ? {...review,requirements:[item(objective)]} :
+      {understanding:objective,needs:[],permissionGap:"",stepTargets:[[1],[1]],schedule:{strategy:"parallel",reason:"Independent",jobs}};
+    return {events:[{type:"item.completed",item:{type:"agent_message",text:JSON.stringify(reply)}}]};
+  }};
+  const plan=await makePlan(thread as unknown as Parameters<typeof makePlan>[0],goal,"workspace",undefined,undefined,true);
+  assert.deepEqual(plan.steps.slice(0,2),jobs.map(j=>j.brief));
+  assert.deepEqual(plan.schedule?.jobs[2].after,[1,2]);
+  assert.deepEqual(plan.schedule?.jobs[2].files,[]);
+  assert.deepEqual(plan.stepRoots?.[2],["R001"]);
+  assert.equal(plan.schedule?.depth,"short");
+});
+
+test("whole-request citations keep file scope separate when all duties are verbatim sentences",async()=>{
+  const goal=task();
+  const sentences=["Write the result.","Only edit result.js."];
+  goal.objective=sentences.join(" ");
+  preserve(goal);
+  const requirements=sentences.map(text=>({...item(text),quote:goal.objective}));
+  assert.ok(await briefReview(goal,async()=>({...review,requirements})));
+  assert.deepEqual(goal.specification!.requirements!.map(r=>r.quote),sentences);
+});
