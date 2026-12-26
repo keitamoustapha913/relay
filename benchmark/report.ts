@@ -10,6 +10,7 @@ import { milestones, type Attempt } from "./milestones.ts";
 type RecordInfo = Omit<Attempt, "fresh" | "cached" | "output" | "requests" | "quality"> & {
   stream?: StreamRecord;
   revision?: string;
+  options?: Record<string, string>;
   start: number;
   approved: boolean;
 };
@@ -83,7 +84,13 @@ function report(dir: string) {
     manifest &&
     (manifest.trials !== 3 ||
       attempts.length !== manifest.selected.length * 6 ||
-      attempts.some((a) => a.revision !== manifest.revision || a.trial > 3 || !manifest.selected.includes(a.task)))
+      attempts.some(
+        (a) =>
+          a.revision !== manifest.revision ||
+          JSON.stringify(a.options) !== JSON.stringify(manifest.options) ||
+          a.trial > 3 ||
+          !manifest.selected.includes(a.task),
+      ))
   )
     throw Error("Incomplete or mixed benchmark");
   const sessions = new Map(attempts.map((a) => [join(dir, a.run), [] as string[]]));
@@ -148,6 +155,7 @@ function report(dir: string) {
     JSON.stringify(
       {
         revision: manifest?.revision ?? "untracked pilot",
+        options: manifest?.options,
         summary: milestones(records),
         byTask: Object.fromEntries(
           [...new Set(records.map((r) => r.task))].map((id) => {

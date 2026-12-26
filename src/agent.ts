@@ -1161,7 +1161,7 @@ relay --version        Show the installed version`);
               if (!dir.readSync()) current=" Relay just inspected this working directory. It is empty. Skip a redundant listing. Still guard against concurrent changes.";
             } finally {dir.closeSync();}
           } catch { /* Leave inspection to the worker. */ }
-          input.push({type:"text",text:(optimize?batchWork:batchAdvice)+current});
+          input.push({type:"text",text:(offer && process.env.RELAY_WORKER_TABLE==="1" ? "Keep each result attributable, separate dependent decisions, and protect existing work." : optimize?batchWork:batchAdvice)+current});
         }
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", switched ? settings.model??labels[backend] : describe(role));

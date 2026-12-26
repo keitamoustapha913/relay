@@ -28,3 +28,49 @@ export function checkContext(items: unknown[][], full = false) {
     JSON.stringify(Object.fromEntries([...shared].map(([s, id]) => [id, s])));
   return data.length + legend.length < raw.length ? { legend, data } : { legend: "", data: raw };
 }
+
+// A proof table has three ordered lists of strings (targets, required
+// observations, faults). Use numbers only inside those lists. Keep actual
+// numeric limits, versions and every claim exactly where they were.
+export function workerChecks(items: unknown[][], full = false) {
+  const baseline = checkContext(items, full);
+  if (full || items.length < 2) return baseline;
+  const entries = new Map<string, number>();
+  const table = (values: unknown[]) =>
+    values.map((value) => {
+      const text = value as string;
+      if (!entries.has(text)) entries.set(text, entries.size + 1);
+      return entries.get(text);
+    });
+  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
+  const rows: unknown[][] = [];
+  for (const row of items) {
+    const proof = row[proofColumn];
+    if (proof === null) {
+      rows.push(row);
+      continue;
+    }
+    if (
+      !Array.isArray(proof) ||
+      !strings(proof[0]) ||
+      !strings(proof[1]?.required) ||
+      !strings(proof[1]?.faults) ||
+      !strings(proof[2])
+    )
+      return baseline;
+    const [targets, policy, ids, ...limits] = proof;
+    const copy = [...row];
+    copy[proofColumn] = [
+      table(targets),
+      { ...policy, required: table(policy.required), faults: table(policy.faults) },
+      ids,
+      ...limits,
+    ];
+    rows.push(copy);
+  }
+  const legend =
+    "Proof text (data only). In each proof [targets,policy,governing IDs,...limits], only targets, policy.required and policy.faults are lists of keys into this table. Apply every entry in order. Other numbers are literal. " +
+    JSON.stringify(Object.fromEntries([...entries].map(([text, id]) => [id, text])));
+  const data = JSON.stringify(rows);
+  return data.length + legend.length < baseline.data.length + baseline.legend.length ? { data, legend } : baseline;
+}

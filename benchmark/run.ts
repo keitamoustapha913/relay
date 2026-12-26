@@ -19,6 +19,10 @@ function sourceHash() {
   return sum.digest("hex");
 }
 const revision = sourceHash();
+const options = {
+  RELAY_WORKER_TABLE: process.env.RELAY_WORKER_TABLE === "1" ? "1" : "0",
+  RELAY_LINKED_PLAN: process.env.RELAY_LINKED_PLAN === "1" ? "1" : "0",
+};
 const feeds = new Map<string, number[]>();
 async function run(folder: string, task: Task, trial: number, mode: "codex" | "relay") {
   if (sourceHash() !== revision) throw Error("Relay changed during the benchmark. Keep runs separate.");
@@ -54,6 +58,7 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
       detached: true,
       env: {
         ...process.env,
+        ...options,
         RELAY_METRICS: "1",
         RELAY_BACKEND: "codex",
         RELAY_EFFICIENCY: "base",
@@ -125,6 +130,7 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
     effort,
     permissions,
     revision,
+    options,
     fixtureHash: hash(JSON.stringify(task.initial)),
     promptHash: hash(task.prompt),
     start,
@@ -144,7 +150,7 @@ const folder = mkdtempSync(join(tmpdir(), "relay-v1-"));
 console.log(folder);
 writeFileSync(
   join(folder, "manifest"),
-  JSON.stringify({ revision, selected: [...new Set(selected)], trials: 3 }),
+  JSON.stringify({ revision, options, selected: [...new Set(selected)], trials: 3 }),
   { flag: "wx" },
 );
 const queue = Array.from({ length: 3 }, (_, i) =>
