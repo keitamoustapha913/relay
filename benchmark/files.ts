@@ -1,7 +1,39 @@
-import { isDeepStrictEqual } from "node:util";
+import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { jsonValue } from "../src/goals/data-checks.ts";
+// Independent implementation. Decimal preserves exact numbers including
+// exponent notation. Tag numbers to distinguish 0/1 from false/true.
+const compare = `
+import json, sys, decimal
+def number(x):
+    return ("number",decimal.Decimal(x))
+def reject(x):
+    raise ValueError("nonfinite")
+def unique(pairs):
+    result=dict(pairs)
+    if len(result)!=len(pairs):
+        raise ValueError("duplicate key")
+    return result
+def parse(x):
+    return json.loads(x,parse_float=number,parse_int=number,parse_constant=reject,object_pairs_hook=unique)
+a,b=json.load(sys.stdin)
+expected=parse(b)
+try:
+    actual=parse(a)
+except (ValueError,RecursionError,decimal.InvalidOperation):
+    sys.exit(2)
+sys.exit(0 if actual==expected else 2)
+`;
+class ReferenceFailure extends Error {}
+function sameData(actual: string, expected: string) {
+  const result = spawnSync("python3", ["-I", "-S", "-c", compare], {
+    input: JSON.stringify([actual, expected]),
+    timeout: 3000,
+  });
+  if (result.error || result.signal || ![0, 2].includes(result.status ?? -1))
+    throw new ReferenceFailure("JSON reference evaluator unavailable");
+  return result.status === 0;
+}
 
 type Files = Record<string, string>;
 export type FileCase = {
@@ -147,10 +179,11 @@ export function verifyFiles(task: FileCase, dir: string) {
       const bytes = readFileSync(path);
       const ok =
         task.json === name
-          ? isDeepStrictEqual(jsonValue(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), jsonValue(value))
+          ? sameData(new TextDecoder("utf-8", { fatal: true }).decode(bytes), value)
           : bytes.equals(Buffer.from(value));
       if (!ok) failures.push(name);
-    } catch {
+    } catch (error) {
+      if (error instanceof ReferenceFailure) throw error;
       failures.push(name);
     }
   }

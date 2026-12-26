@@ -26,3 +26,21 @@ for (const task of files)
     }
     if (task.absent) assert.deepEqual(check({ ...task.initial, ...task.correct }), task.absent);
   });
+
+test("JSON oracle distinguishes booleans, duplicate keys and rounded numbers", () => {
+  const task = files.find((t) => t.id === "group")!;
+  const dir = mkdtempSync(join(tmpdir(), "relay-independent-"));
+  try {
+    for (const [text, valid] of [
+      ['{"JPY":9e0,"USD":0}', true],
+      ['{"JPY":9,"USD":false}', false],
+      ['{"JPY":9.0000000000000001,"USD":0}', false],
+      ['{"JPY":8,"JPY":9,"USD":0}', false],
+    ] as const) {
+      writeFileSync(join(dir, "ledger.json"), text);
+      assert.equal(!verifyFiles(task, dir).failures.length, valid);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
