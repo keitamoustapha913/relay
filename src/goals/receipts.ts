@@ -45,14 +45,17 @@ export function resolve(value: string, tools: Evidence[], method?: string) {
 }
 // Translate an exact fragment to the existing one-turn event capability.
 // A match never certifies the claim. The reviewer gets the complete result.
-export function quotedResult(source:string, tools:Evidence[]){
+export function quotedResult(source:string, tools:Evidence[]): { id?: string; issue?: string } {
   const quote=source.slice("@output:".length).trim();
-  if(!source.startsWith("@output:") || quote.length<8 || quote.length>800)return;
+  if(!source.startsWith("@output:") || quote.length<8 || quote.length>800)return {};
   const hits=tools.filter(t=>t.kind==="observed" && t.text.includes(quote));
-  if(hits.length!==1)return;
+  if(hits.length>1)return {
+    issue:"That quote appears in multiple results. Cite a unique measured value with its surrounding text from one complete result this turn. Do not repeat external actions."
+  };
+  if(!hits.length)return {};
   const item=hits[0], id=names.get(item);
-  if(!id?.startsWith("@E") || resolve(id,tools)!==item)return;
-  return id;
+  if(!id?.startsWith("@E") || resolve(id,tools)!==item)return {};
+  return {id};
 }
 export function bindComparison(target: object, t: Evidence) {
   const pair = comparisons.get(t);
@@ -72,7 +75,7 @@ export function receiptGuide(goal: Goal, backend: Backend) {
     ) ?? [];
   return (
     (backend === "codex" && process.env.RELAY_OUTPUT_QUOTE==="1" && evidenceMode("ay")
-      ? "For inline verification prefer literal project paths in imports so Relay can trace dependencies. Keep each complete command and its output under 1600 characters where feasible. For shared verification source prefer @output: followed by a distinctive exact 8–800 character fragment of successful output from this turn. Include no secrets. Relay uses the complete matching event. For full receipt fields quote actual output without that prefix or use @method with the exact unique command. Use a number such as @E1 only when certain of the command order. Never guess tool numbers. Silent success shows exit 0 only. Keep failures visible."
+      ? "For inline verification prefer literal project paths in imports so Relay can trace dependencies. Keep each complete command and its output under 1600 characters where feasible. For shared verification source prefer @output: followed by a distinctive exact 8–800 character fragment of successful output from this turn. Choose measured output unique to one result, not repeated headings or listings. No secrets. Relay checks the complete event. For full receipt fields quote actual output without that prefix or use @method with the exact unique command. Use a number such as @E1 only when certain of the command order. Never guess tool numbers. Silent success shows exit 0 only. Keep failures visible."
       : backend === "agents"
       ? "For each current verification check, use the exact displayed Relay receipt ID (ref-...) from a successful command in this turn. If none is displayed, quote the exact output. Report each check with its ID and version separately from plan evidence."
       : "For receipt use @method with the exact unique command, or @E1, @E2 etc. in completion order counting ALL commands and tool calls this turn, even listings. Cite successful complete results only. Silent success shows exit 0 only. Keep failures visible.") +

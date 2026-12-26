@@ -274,12 +274,15 @@ export function workReport(
       }
       if (!("passes" in group)) return [group];
       let unresolved = false;
+      let issueHint: string | undefined;
       if (evidenceMode("ay") && "source" in group) {
         const { source, ...rest } = group;
         if (typeof source !== "string" || "method" in rest || "receipt" in rest)
           throw Error("Invalid result reference.");
         const quoted=process.env.RELAY_OUTPUT_QUOTE==="1" && source.startsWith("@output:");
-        const key=quoted ? quotedResult(source,tools) : source;
+        const result=quoted ? quotedResult(source,tools) : {id:source};
+        const key=result.id;
+        issueHint=result.issue;
         const ref = quoted || reference(source);
         const t = ref && key ? resolve(key, tools) : undefined;
         unresolved = ref && !t;
@@ -312,7 +315,7 @@ export function workReport(
       const issue = !evidenceMode("ay")
         ? "No unique complete tool output. Cite a distinctive receipt."
         : unresolved && tools.length
-          ? "Relay could not link that reference. Use the exact unique command or a distinctive safe quote."
+          ? issueHint ?? "Relay could not link that reference. Use the exact unique command or a distinctive safe quote."
           : matching.length === 0
             ? "Missing evidence. Cite a successful result from this turn."
             : matching.some((t) => t.failed)

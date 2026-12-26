@@ -327,6 +327,11 @@ test("exact output fragments link to one complete witnessed event, never a parti
   return result[0];
  };
  const source="@output:12 examples passed";
+ const second=event(6,"node other.js","12 examples passed\n0 errors found");
+ const ambiguous=get(source,[run,second]);
+ assert.equal(ambiguous.result,"unknown");
+ assert.match(ambiguous.limitation,/multiple results/);
+ assert.equal(get("@output:12 examples passed\n1 error found",[run,second]).receipt,"@E5");
  const report=get(source,[other,run]);
  assert.equal(report.receipt,"@E5");
  assert.equal(resolve(report.receipt,[other,run])?.text,"12 examples passed\n1 error found");
