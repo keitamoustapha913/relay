@@ -3,7 +3,7 @@ import {efficiency,eligible,concisePlan,correction} from "./efficiency.ts";
 import {initialReview,reliability,rolesGuide} from "./reliability.ts";
 import {combinePlan,combinedGuide,combinedSchema,unpackPlan} from "./combined-plan.ts";
 import {timer} from "./performance.ts";
-import { directAdvice, directFields, expandDirect, planDepth, planningAdvice } from "./plan-depth.ts";
+import { directAdvice, directSchema as structuralSchema, linkedPlanning, linkedAdvice, expandDirect, planDepth, planningAdvice } from "./plan-depth.ts";
 import { guidanceMode, understandingSchema } from "./guidance.ts";
 import {planIssue} from "./adjudication.ts";
 import {planLines} from "./contracts.ts";
@@ -232,7 +232,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   }
   const compactFormat = () => fields.requirements && {
     ...schema, properties:{...fields, requirements:{type:"array",items:{anyOf:[
-      {type:"object",additionalProperties:false,properties:directFields,required:Object.keys(directFields)},
+      structuralSchema(fields.requirements.items.properties.links),
       fields.requirements.items,
     ]}}},
   };
@@ -272,7 +272,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     : goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
         const compact = !extra && directSchema;
-        const advice = extra && combine ? "\nSpell out significant formatting differences in words. Example descriptions are compared with whitespace collapsed." : extra || detail === "extended" ? "" : "\n"+planningAdvice+(compact ? "\n"+directAdvice : "");
+        const advice = extra && combine ? "\nSpell out significant formatting differences in words. Example descriptions are compared with whitespace collapsed." : extra || detail === "extended" ? "" : "\n"+planningAdvice+(compact ? "\n"+(linkedPlanning()?linkedAdvice:directAdvice) : "");
         // Extended corrections must meet the same minimum strategy shape as compact plans.
         if (economical && extra) constrainStrategy();
         const repair = economical && extra ? correction(schema,proposal) : undefined;

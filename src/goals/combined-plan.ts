@@ -1,6 +1,6 @@
 import { brief, coreReview } from "./guidance.ts";
 import { localPlanning } from "./local-rules.ts";
-import { directAdvice, planningAdvice, planDepth } from "./plan-depth.ts";
+import { directAdvice, linkedAdvice, linkedPlanning, planningAdvice, planDepth } from "./plan-depth.ts";
 import { passageGuide } from "./passages.ts";
 import { indexes } from "./specification.ts";
 import type { Goal } from "./goal.ts";
@@ -37,7 +37,7 @@ export function combinedGuide(goal: Goal) {
     localPlanning(goal.objective),
     passageGuide(indexes(goal), true),
     planningAdvice,
-    directAdvice,
+    linkedPlanning()?linkedAdvice:directAdvice,
   ]
     .filter(Boolean)
     .join("\n");

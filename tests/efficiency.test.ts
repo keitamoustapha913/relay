@@ -95,3 +95,25 @@ test("multi-line discovery requests a single line without changing the shared sc
   process.env.RELAY_OPTIMIZATIONS="reference";
   assert.equal(quote("first\nsecond"),single);
 });
+
+test("linked structural proposals preserve scope evidence, source excerpts and checks",()=>{
+ const old=process.env.RELAY_LINKED_PLAN;
+ process.env.RELAY_LINKED_PLAN="1";
+ try{
+  const links=[{relation:"applies_to",target:1,scope:"document",basis:"explicit",applies:"always",evidence:original}];
+  const proposal={...direct,links,categories:["document"],views:["semantic"],text:"A specified property",partQuote:original.slice(0,6)};
+  const expanded=expandDirect(original,proposal);
+  assert.deepEqual(expanded.links,links);
+  assert.equal(expanded.text,proposal.text);
+  assert.deepEqual(expanded.categories,proposal.categories);
+  assert.deepEqual((expanded.parts as {strategy:{views:string[]}}[])[0].strategy.views,proposal.views);
+  assert.equal(expanded.quote,original);
+  assert.equal((expanded.parts as {quote:string}[])[0].quote,proposal.partQuote);
+  for(const changed of [{partQuote:"invented"}, {condition:"when ready"},{text:""},{links:null},{kind:"optional"}])
+    assert.throws(()=>expandDirect(original,{...proposal,...changed}));
+  process.env.RELAY_LINKED_PLAN="0";
+  assert.throws(()=>expandDirect(original,proposal));
+ }finally{
+  if(old===undefined)delete process.env.RELAY_LINKED_PLAN;else process.env.RELAY_LINKED_PLAN=old;
+ }
+});
