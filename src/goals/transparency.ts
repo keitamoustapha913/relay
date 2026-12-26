@@ -141,6 +141,26 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
       gap("Nested commands require a direct check");
       return;
     }
+    // A single literal program argument is not a chain of shell commands.
+    // Keep the entire method for semantic review. Decline shell interpreters,
+    // substitution, appended commands and ambiguous quoting.
+    const literalShell = reading.method === command ||
+      /^(?:\S*\/)?(?:bash|sh|zsh)\s+-[lc]+\s+'(?:[^']|'\\'')*'$/.test(reading.method);
+    const inline = literalShell && depth===0 && line.length <= 1600 && line.match(
+      /^(?:node(?:js)?[ \t]+(?:-e|-p|--eval)|python(?:\d+(?:\.\d+)?)?[ \t]+-c|(?:ruby|perl)[ \t]+-e)[ \t]+'([^']+)'[ \t]*$/,
+    );
+    if (inline) {
+      const body=inline[1];
+      for(const match of body.matchAll(/"([\w./ -]+\.[\w-]{1,10})"/g))
+        add(match[1],code.test(match[1]));
+      for(const match of body.matchAll(/\b(?:require(?:\.resolve)?|import)\(\s*"(\.[^"\n]+)"/g))
+        add(match[1],true,base,["",".js",".cjs",".mjs",".json","/index.js"]);
+      if (/\b(?:require(?:\.resolve)?|import)\(\s*[^"\s]/.test(body))
+        gap("Dynamic dependency not resolved");
+      if (/\b(?:exec|execSync|spawn|spawnSync|system|subprocess|eval)\b/.test(body))
+        gap("Nested commands require a direct check");
+      return;
+    }
     const segments = line.split(/\s*(?:&&|;|\|\|?|\n)\s*/);
     if (segments.length > 16) gap("Long command chain needs a focused check");
     for (const segment of segments.slice(0, 16)) {

@@ -412,3 +412,19 @@ test("an incidental source excerpt cannot independently justify dropping a gover
   assert.equal(accepted(target.audit), false);
   assert.equal(target.audit?.confidence, "limited");
 });
+
+test("literal program statements do not count as separate shell commands", () => {
+  const project={files:new Map([["main.cjs","module.exports = 2"]]),stamps:new Map(),limited:false};
+  const body='const n=require("./main.cjs");'+'console.assert(n===2);'.repeat(22);
+  const trace=(method:string)=>traceMethod(project,{method,output:"ok"});
+  const one=trace("node -e '"+body+"'");
+  assert.deepEqual(one.gaps,[]);
+  assert.equal(one.inputs[0][0],"main.cjs");
+  assert.ok(!one.plainRead);
+  assert.ok(trace("node -e '"+body+'require("./missing.cjs")'+"'").gaps.length);
+  assert.ok(trace("node -e '"+body+"require(path)'").gaps.length);
+  assert.ok(trace("node -e '"+body+"exec(cmd)'").gaps.length);
+  for(const name of ["sh -c '","node -e '"]) {
+    assert.ok(trace(name+body+"' && "+'echo ok;'.repeat(20)).gaps.some(g=>g.includes("Long command")));
+  }
+});
