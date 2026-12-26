@@ -1127,3 +1127,39 @@ test("a retried blocked report with an uncertain independent verdict cannot rest
     ...["pending","outdated","failed","in progress"].map(status=>({...uncertain,status})),
   ]) assert.equal(exhaustedBlockers([blocked,uncertain,other]),false);
 });
+
+test("authenticated older single-source confirmations cannot silently re-establish completion",async()=>{
+ const x=start();
+ await run(x);
+ assert.equal(completion(x.goal).state,"clear");
+ const audit=x.c.reports.at(-1)!.audit!;
+ assert.equal(audit.reviewFormat,"explicit-lines");
+ delete audit.reviewFormat;
+ audit.verdict.observed="The measured quantity was 221, not 220.";
+ audit.verdict.reason="The report contradicts the required value.";
+ saveGoal("older-confirmation",x.goal);
+ const restored=loadGoal("older-confirmation")!;
+ assert.equal(restored.status,"paused");
+ const gaps=assessment(restored.specification!).gaps;
+ assert.equal(gaps.length,1);
+ assert.match(gaps[0].needed!,/older confirmation/);
+ assert.equal(gaps[0].report?.audit?.verdict.reason,audit.verdict.reason);
+});
+
+test("independent review cannot credit a claimed line absent from the actual grouped observation",async()=>{
+ for(const fabricate of [false,true]){
+  const x=start();
+  const actual=["Run relay --help","Remote access = enabled",...Array.from({length:8},(_,i)=>"Item "+i)].join("\n");
+  const tool=toolEvidence({type:"mcpToolCall",server:"library",tool:"inspect",status:"completed",result:{content:[{type:"text",text:actual}]}})!;
+  const reports=[{id:x.c.id,version:x.c.version,result:"passed",implementation:"implemented",artifact:"Guide",method:"Read all lines",receipt:actual,limitation:"",observed:"The guide includes the help command."}];
+  linkTools(reports,[tool]);
+  recordVerification(x.goal,reports);
+  await reviewMethods(x.s,async (prompt)=>{
+   assert.match(prompt,/Grouped fact keys/);
+   const quote=fabricate?"Remote access = disabled":"Run relay --help";
+   return {tokens:1,response:JSON.stringify({reviews:[{id:0,...supported,quote,citations:expectation(x.s,x.c).test!.required.map(()=>1)}]})};
+  },signal,snapshot(root));
+  assert.equal(assessment(x.s).items[0].status,fabricate?"unknown":"passed");
+  assert.equal(x.c.reports.at(-1)!.audit!.verdict.quote,undefined);
+ }
+});

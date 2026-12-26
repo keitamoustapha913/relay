@@ -237,3 +237,20 @@ Run `node benchmark/inspector-batch.ts` for offline request sizing or append `--
 Both previous runs described the 221 versus 220 discrepancy but selected a confirmation-only response. Relay now requires an explicit verdict per case, rejects the legacy confirmation shortcut and changes the review cache version. The old history shortcut is also retired. Previously saved final decisions were not retroactively regraded.
 
 The optional setting `RELAY_SHARED_BATCH=1` raises the payload limit from 16,000 to 24,000 characters for at most 12 cases sharing identical evidence, without expanding repairs, parallel assessments, alternative methods or high-depth checks. An offline reconstruction of seven inspection stages in median-shared.json reproduced the original 23 evidence batches. Regrouping preserved all 122 cases in 17 batches. This excludes planning and discovery. Neither experiment establishes general performance or end-to-end completion.
+
+## Grounding grouped evidence in actual observations
+
+Run `node benchmark/inspector-batch.ts --extended --live` for three additional fixed reports. The configuration, deployment and translation fixtures each contain nine correct rows and three defects. Every simulated worker claim says the expected result was present. The same defects were used for both settings. A preliminary translation fixture with “Delete” as a label triggered the destructive-operation verification floor before model inspection. Both measured settings use “Help” in its place. The original classification remains an open issue.
+
+[One live pass per setting](inspector-extended.json) used gpt-6-luna with low reasoning effort. These are inspection times and token counts on synthetic tool results. The table counts individual decisions, not completed tasks.
+
+| Evidence review | Calls | Tokens | Seconds | Correct accepted / 27 | Defects rejected / 9 | Wrong accepted | Defects unresolved |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Explicit, standard | 6 | 40,952 | 104.70 | 26 | 8 | 1 | 0 |
+| Explicit, expanded | 3 | 26,912 | 80.55 | 27 | 8 | 1 | 0 |
+| Quoted lines, standard | 6 | 41,396 | 102.52 | 27 | 9 | 0 | 0 |
+| Quoted lines, expanded | 3 | 27,510 | 86.91 | 27 | 7 | 0 | 2 |
+
+In the expanded deployment review, Luna claimed two absent lines existed. Relay compared the quotes with the actual output and withheld both passes. A matching line proves the text was present, not that it was interpreted correctly. The extra check applies to grouped multi-line results with bounded line lengths. The model still handles meaning. Keep expanded batches opt-in.
+
+Older saved single-event confirmations with citations can lack evidence of which response format produced them. Relay now keeps the history but requires a fresh check for affected passes on load. This can reopen valid goals as well. Local file checks with an independent digest and direct human observations are exempt. No existing session files were migrated. The saved-review change and removal of transient quote text from stored verdicts were tested locally, separately from the live trials.

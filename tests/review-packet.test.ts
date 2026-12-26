@@ -110,3 +110,27 @@ test("larger reviews require identical complete evidence and bounded independent
     assert.ok(fitsReview(changed, 16000, true));
   }
 });
+
+test("a grouped observation must quote one actual complete line of the cited result", async () => {
+  const { groundedLine } = await import("../src/goals/line-evidence.ts");
+  const item = {
+    output: {
+      1: "Logging = enabled\r\nRemote access = enabled\r\n",
+      2: "single",
+    },
+    alternative: {
+      output: { 11: "Logging = disabled\nRemote access = disabled" },
+    },
+  };
+  assert.ok(groundedLine(item, [1], "Remote access = enabled"));
+  assert.ok(groundedLine(item, [11], "Remote access = disabled"));
+  assert.ok(groundedLine(item, [2], ""));
+  for (const wrong of [
+    undefined,
+    "",
+    "enabled",
+    "Remote access = disabled",
+    "Remote access = enabled\nLogging = enabled",
+  ])
+    assert.equal(groundedLine(item, [1], wrong), false);
+});

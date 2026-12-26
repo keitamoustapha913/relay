@@ -1,3 +1,4 @@
+import { groundedLine, multilineFacts } from "./line-evidence.ts";
 import { jointEligible } from "./joint-inspection.ts";
 import {workspaceComparison} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
@@ -52,6 +53,7 @@ export type Verdict = {
   citations?: number[];
   facts?: number[];
   observed?: string;
+  quote?: string;
   outcome?: (typeof outcomes)[number];
   edge?: (typeof edgeResults)[number];
   concern: "none" | "evidence" | "coverage" | "ambiguity" | "speculation";
@@ -68,6 +70,7 @@ export type Verdict = {
   recommendation: string;
 };
 export type Audit = {
+  reviewFormat?: "explicit-lines";
   localDigest?: string;
   run?: Run;
   expert?: string;
@@ -94,13 +97,22 @@ function hasFacts(v: Verdict) {
     !!v.observed.trim()
   );
 }
+// Older single-method reviews expanded a confirmation into a full verdict.
+// The original response shape was lost, so an authenticated saved pass can
+// still be ambiguous. Retain its history but allow fresh evidence to replace it.
+function needsExplicitReview(a?: Audit) {
+  return !!a && !a.reviewFormat && !a.localDigest && !!a.sourceKey &&
+    a.run?.events?.length === 1 && a.run.events[0].channel !== "human" &&
+    a.verdict.outcome === "met" && a.verdict.concern === "none" && !!a.verdict.citations;
+}
+
 export function accepted(a?: Audit) {
   const v = a?.verdict;
   return (
     a?.execution === "succeeded" &&
     a.authenticity === "observed" &&
     (a.confidence === "high" || a.confidence === "supported") &&
-    !!v &&
+    !!v && !needsExplicitReview(a) &&
     v.outcome === "met" &&
     hasFacts(v) &&
     (!v.edge || v.edge === "ordinary" || v.edge === "confirmed") &&
@@ -129,6 +141,7 @@ export function violated(a?: Audit) {
   );
 }
 export function advice(a?: Audit) {
+  if (needsExplicitReview(a)) return "This older confirmation needs a fresh independent review. Use a safe current observation without repeating external actions.";
   if (!a?.confidence || (!a.verdict.outcome && a.verdict.conclusion === "supported"))
     return "Provide a fresh check with an exact quote from its output.";
   const v = a.verdict;
@@ -307,6 +320,7 @@ function sourceKey(source: Source) {
   });
 }
 function sameEvidence(a: Target, b: Target) {
+  if (needsExplicitReview(a.audit)) return false;
   if (
     a.audit &&
     (!a.audit.verdict.outcome || !hasFacts(a.audit.verdict)) &&
@@ -351,7 +365,7 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false, quote=false) {
   const { id, ...rest } = fields;
   const citations={
     ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
@@ -361,6 +375,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: num
     id,
     ...(protocol ? {citations:repair?{anyOf:[citations,{...matrixField,maxItems:0}]}:citations} : {}),
     facts: { type: "array", items: { type: "integer", enum: keys } },
+    ...(quote ? {quote:str} : {}),
     observed: str,
     outcome: options(...outcomes),
     ...rest,
@@ -390,6 +405,8 @@ function parseRow(row: Record<string, unknown>): Verdict {
   // A positive-only response shape can coerce a contradiction into "met".
   if (Object.hasOwn(row,"confirmed")) throw Error("Explicit independent verdict required");
   const { edge, ...v } = row;
+  if (v.quote !== undefined && (typeof v.quote !== "string" || v.quote.length>400 || !safeText(v.quote)))
+    throw Error("Invalid evidence quote");
   if (edgeResults.some((value) => value === edge)) v.edge = edge;
   delete v.id;
   for (const [name, field] of Object.entries(fields)) {
@@ -464,7 +481,7 @@ export function citationGap(reason:string) {
     reason==="The independent review did not cover every observation.";
 }
 // A citation must belong to this particular check even in a mixed batch.
-function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules: string[]): Verdict {
+function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules: string[], independent=false): Verdict {
   const objection = ["coverage", "ambiguity", "evidence"].includes(v.concern);
   if (
     ((v.rule || v.concern !== "none") && !rules.includes(v.rule)) ||
@@ -498,6 +515,10 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
   }
   v.observed = observed.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
   const backed = outcome === "met";
+  // Compare transient excerpts in memory. Persist the verdict and the
+  // existing witnessed output fingerprints, never a copy of the raw line.
+  const quote = v.quote;
+  delete v.quote;
   if (
     backed !== (v.conclusion === "supported") ||
     // Coverage can describe a proven omission in the work or a missing
@@ -519,6 +540,8 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
       outcome: "conflict",
     };
   }
+  if (backed && independent && !groundedLine({output,alternative},facts,quote))
+    return uncertain("The reviewer did not quote a complete line from the cited result. Recheck the observed evidence.");
   if (backed && target?.test) {
     // Supporting lines can be different from the decisive facts of the
     // overall verdict. Validate each against this execution before retention.
@@ -643,6 +666,7 @@ export async function evaluateMethods(
           ? visible.alternative
           : v.basis === "both" && visible.primary && visible.alternative;
     audit.verdict = v;
+    audit.reviewFormat = "explicit-lines";
     if (!valid && v.conclusion === "supported") {
       audit.verdict = {
         ...uncertain("The cited method was not fully visible."),
@@ -1089,7 +1113,7 @@ export async function evaluateMethods(
         continue;
       }
     }
-    const version = spec.protocol ? hash(["5.2", r.contract?.identity, audit.run?.qualification]) : "4AU-explicit";
+    const version = spec.protocol ? hash(["5.3", r.contract?.identity, audit.run?.qualification]) : "4AU-lines";
     const key = hash([version, r.revision, changed, inputs, data]);
     const pattern = hash([
       version,
@@ -1167,6 +1191,9 @@ export async function evaluateMethods(
         return Object.keys({...output, ...alternative?.output}).map(Number);
       });
       const counts=batch.map(citationCount);
+      const multiline = batch.map(job=>[...multilineFacts(JSON.parse(job.data)).keys()]);
+      const quote = multiline.some(ids=>ids.length);
+      const quoteGuide = quote ? "Grouped fact keys by case: "+JSON.stringify(multiline)+". When citing any grouped fact, copy the decisive complete nonempty line from that actual output into quote, verbatim without outer whitespace. Compare it with the requested value before deciding. Never copy a claim as evidence. Use an empty quote if no grouped line is cited or a row is missing.\n" : "";
       // The inspector cannot cite a second method when none was observed.
       // Keep post-response validation independent, including for mixed batches.
       const primaryOnly = batch.every(job => job.targets.length && job.targets.every(
@@ -1179,10 +1206,10 @@ export async function evaluateMethods(
         signal.throwIfAborted();
         state.calls++;
         if (s) s.calls++;
-        const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly);
+        const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote);
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
-          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + hint + payload,
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + hint + payload,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
           compact ? jointEligible(schema) : schema,
         );
@@ -1196,7 +1223,7 @@ export async function evaluateMethods(
         return {partial,verdicts};
       };
       const {partial,verdicts}=await ask("");
-      const checked = batch.map((job, i) => verdicts.has(i) ? checkedVerdict(verdicts.get(i)!, job, rules[i]) : undefined);
+      const checked = batch.map((job, i) => verdicts.has(i) ? checkedVerdict(verdicts.get(i)!, job, rules[i], true) : undefined);
       // Retry only invalid positive citations. Never replace a substantive objection.
       const invalid = checked.flatMap((v, i) =>
         v && (v.reason===missingFact || (spec.brief && citationGap(v.reason))) && verdicts.get(i)?.conclusion === "supported" ? [i] : []);
@@ -1204,7 +1231,7 @@ export async function evaluateMethods(
         try {
           const {verdicts:second} = await ask((spec.brief ? "For this repair only, replace 0 citations with [] for the entire unsupported case, never guess a key. " : "") + "Recheck the same cases. Invalid fact references for IDs " +
           invalid.join(", ") + ". Use only integer keys of each case's output or alternative.output, never values, line numbers or case IDs. Give a concrete observed fact. For supported claims, include exactly one valid output key for EACH required entry, reusing keys as needed. If a criterion lacks evidence mark the conclusion unsupported. Keep unsupported conclusions unsupported.\n");
-          for (const i of invalid) if(second.has(i)) checked[i] = checkedVerdict(second.get(i)!, batch[i], rules[i]);
+          for (const i of invalid) if(second.has(i)) checked[i] = checkedVerdict(second.get(i)!, batch[i], rules[i], true);
         } catch {
           signal.throwIfAborted();
           // Keep the original inconclusive result and all other verdicts.

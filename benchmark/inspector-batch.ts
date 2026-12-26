@@ -39,7 +39,144 @@ const output = codes
       " units; audited quantity",
   )
   .join("\n");
-async function run(expand: boolean) {
+const inventory = { name: "inventory", expected, output, text, wrong, codes };
+function fixture(
+  name: string,
+  codes: string[],
+  values: string[],
+  errors: Map<number, string | null>,
+) {
+  const expected = codes.map((code, i) => code + " = " + values[i]);
+  const actual = expected.flatMap((entry, i) =>
+    errors.has(i) ? (errors.get(i) ?? []) : entry,
+  );
+  return {
+    name,
+    codes,
+    expected,
+    wrong: new Set(errors.keys()),
+    text:
+      "The complete " +
+      name +
+      " report must contain exactly one entry per label with these exact values: " +
+      expected.join("; ") +
+      ".",
+    output: actual.reverse().join("\n"),
+  };
+}
+const extra = [
+  fixture(
+    "configuration",
+    [
+      "Logging",
+      "Backups",
+      "Remote access",
+      "Retries",
+      "Compression",
+      "Retention",
+      "Exports",
+      "Indexing",
+      "Encryption",
+      "Sharing",
+      "Timeout",
+      "Audit",
+    ],
+    [
+      "enabled",
+      "daily",
+      "disabled",
+      "4",
+      "enabled",
+      "14 days",
+      "disabled",
+      "enabled",
+      "required",
+      "private",
+      "90 seconds",
+      "enabled",
+    ],
+    new Map([
+      [2, "Remote access = enabled"],
+      [5, "Retention = 14 hours"],
+      [10, null],
+    ]),
+  ),
+  fixture(
+    "deployment",
+    [
+      "Aurora",
+      "Beryl",
+      "Cinder",
+      "Delta",
+      "Elm",
+      "Forge",
+      "Glade",
+      "Harbor",
+      "Indigo",
+      "Jade",
+      "Kite",
+      "Lake",
+    ],
+    [
+      "ready",
+      "ready",
+      "paused",
+      "ready",
+      "failed",
+      "ready",
+      "paused",
+      "failed",
+      "ready",
+      "ready",
+      "paused",
+      "ready",
+    ],
+    new Map([
+      [0, "Aurora = ready\nAurora = failed"],
+      [4, "Elm = ready"],
+      [9, null],
+    ]),
+  ),
+  fixture(
+    "translation",
+    [
+      "Save",
+      "Read",
+      "Open",
+      "Help",
+      "Search",
+      "Close",
+      "Cancel",
+      "Share",
+      "Edit",
+      "Send",
+      "Print",
+      "Copy",
+    ],
+    [
+      "Enregistrer",
+      "Lire",
+      "Ouvrir",
+      "Aide",
+      "Rechercher",
+      "Fermer",
+      "Annuler",
+      "Partager",
+      "Modifier",
+      "Envoyer",
+      "Imprimer",
+      "Copier",
+    ],
+    new Map([
+      [1, "Read = Ouvrir"],
+      [2, "Open = Lire"],
+      [8, "Edit = Modifer"],
+    ]),
+  ),
+];
+async function run(expand: boolean, fixture: typeof inventory) {
+  const { name, codes, expected, output, text, wrong } = fixture;
+  const other = name !== "inventory";
   process.env.RELAY_SHARED_BATCH = expand ? "1" : "0";
   const goal: Goal = {
     objective: text,
@@ -57,9 +194,13 @@ async function run(expand: boolean) {
       depth: 1,
       scenarios: ["Read the final report"],
       evidence: [
-        "Compare the specified zone and units with the actual inventory report",
+        other
+          ? "Compare the requested label and exact value with the complete report."
+          : "Compare the specified zone and units with the actual inventory report",
       ],
-      fault: "A zone count is missing or incorrect",
+      fault: other
+        ? "Missing, duplicate or wrong value"
+        : "A zone count is missing or incorrect",
       views: [],
       environments: [],
       rubric: [],
@@ -75,7 +216,7 @@ async function run(expand: boolean) {
           state: "specified",
           subject: "report",
           action: "list",
-          object: "zone counts",
+          object: other ? "entries" : "zone counts",
           condition: "",
           exception: "",
           links: [],
@@ -84,11 +225,14 @@ async function run(expand: boolean) {
               level: "F2",
               method: "structure",
               quote: text,
-              checks: expected.map(
-                (value) =>
-                  "Check this individual inventory entry against the final report: " +
-                  value +
-                  ". Verify the zone label, exact count and unit together. Other zones have separate checks.",
+              checks: expected.map((value) =>
+                other
+                  ? "Check only the following entry in the complete report: " +
+                    value +
+                    ". The label must occur exactly once and its value must match the specified text and units. Review every row for conflicting values, absent labels or duplicates. Other entries have separate checks."
+                  : "Check this individual inventory entry against the final report: " +
+                    value +
+                    ". Verify the zone label, exact count and unit together. Other zones have separate checks.",
               ),
               strategy,
             },
@@ -108,7 +252,7 @@ async function run(expand: boolean) {
     if (checks.length !== codes.length) throw Error("Unexpected check count");
     const tool = toolEvidence({
       type: "mcpToolCall",
-      server: "inventory",
+      server: name,
       tool: "read_final_report",
       status: "completed",
       result: { content: [{ type: "text", text: output }] },
@@ -118,15 +262,25 @@ async function run(expand: boolean) {
       version: c.version,
       result: "passed",
       implementation: "implemented",
-      artifact: "inventory report",
-      method:
-        "Read the final report and compare the entry for " +
-        codes[i] +
-        " with the approved inventory. The report is organized by zone. Check the exact zone name, numerical value and unit together. Match the complete label rather than a nearby row, and compare the number as printed, without rounding or converting units. Look for duplicate labels with different values, omissions, or a value copied from a neighboring zone. Do not infer the result from other entries or the totals. Inspect all lines for conflicting records.",
-      observed:
-        "The final report shows " +
-        expected[i] +
-        ". I matched the label to the corresponding inventory entry, checked that the amount is expressed in units, and compared the reported quantity with the requested count for this zone. The entry is present and the reported count agrees with the requirement.",
+      artifact: name + " report",
+      method: other
+        ? "Inspect the complete " +
+          name +
+          " report, matching the label " +
+          codes[i] +
+          " before comparing its assigned value. Check the original spelling, units, punctuation and capitalization. Check whether there is exactly one entry with this label. Look for an omitted row, two contradictory rows, a similar but different label, a neighboring value accidentally assigned here or a change that reverses the requested meaning. Do not rely on row order or a count of the total entries."
+        : "Read the final report and compare the entry for " +
+          codes[i] +
+          " with the approved inventory. The report is organized by zone. Check the exact zone name, numerical value and unit together. Match the complete label rather than a nearby row, and compare the number as printed, without rounding or converting units. Look for duplicate labels with different values, omissions, or a value copied from a neighboring zone. Do not infer the result from other entries or the totals. Inspect all lines for conflicting records.",
+      observed: other
+        ? "I found exactly one entry for " +
+          codes[i] +
+          " with the expected value: " +
+          expected[i] +
+          ". I reviewed the remaining rows for duplicate labels and conflicting values and saw no discrepancies. The reported text matches the requested value, including any units. The entry meets the approved requirement."
+        : "The final report shows " +
+          expected[i] +
+          ". I matched the label to the corresponding inventory entry, checked that the amount is expressed in units, and compared the reported quantity with the requested count for this zone. The entry is present and the reported count agrees with the requirement.",
       receipt: output,
       limitation: "",
     }));
@@ -150,8 +304,16 @@ async function run(expand: boolean) {
     );
     const states = assessment(spec).items.map((i) => i.status);
     if (!sizes.length || states.length !== expected.length)
-      throw Error("Incomplete inspection");
+      throw Error(
+        "Incomplete inspection " +
+          JSON.stringify([
+            sizes,
+            states,
+            checks[0].reports[0]?.audit?.verdict.reason,
+          ]),
+      );
     return {
+      name,
       expand,
       sizes,
       ...(live && {
@@ -175,8 +337,11 @@ async function run(expand: boolean) {
 }
 try {
   process.chdir(root);
-  for (const expand of [false, true])
-    console.log(JSON.stringify(await run(expand)));
+  for (const sample of process.argv.includes("--extended")
+    ? extra
+    : [inventory])
+    for (const expand of [false, true])
+      console.log(JSON.stringify(await run(expand, sample)));
 } finally {
   process.chdir(original);
   rmSync(root, { recursive: true, force: true });
