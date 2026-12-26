@@ -1,3 +1,4 @@
+import { httpDriver, type BackendCase } from "./backend.ts";
 import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -289,7 +290,7 @@ export const programs = definitions.map((d) => {
   };
 });
 
-export type ProgramCase = (typeof programs)[number];
+export type ProgramCase = (typeof programs)[number] | BackendCase;
 // Expected answers stay in the parent. Allow no project files other than the
 // reviewed inputs, no inherited credentials, no network and no writable host paths.
 const driver = `
@@ -359,7 +360,7 @@ export function verifyProgram(task: ProgramCase, dir: string) {
       "--allow-fs-read=/work",
       "--max-old-space-size=64",
       "-e",
-      driver,
+      task.category === "backend" ? httpDriver : driver,
       JSON.stringify(args),
       helper ? "helper" : "none",
     ],

@@ -1,6 +1,6 @@
 # Relay Benchmark 1.0 development trials
 
-[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 25 tasks covering file operations, data transformations, programming, debugging and changes to existing projects. It cannot certify the release.
+[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 30 tasks covering file operations, data transformations, programming, debugging, existing projects and HTTP APIs. It cannot certify the release.
 
 Run from the Relay checkout with Node 24, dependencies installed, Python 3 for independent JSON comparisons and a signed-in Codex CLI. The first command makes paid or quota-consuming requests. It prints a private temporary directory. Substitute that path in the second command.
 
@@ -16,6 +16,7 @@ node benchmark/report.ts /tmp/relay-v1-EXAMPLE
 | Programming | chunks, runs, rotate, intersection, initials |
 | Debugging | median, fallback, leap, clamp, suffix |
 | Existing projects | prefix, join, scale, limit, discount |
+| Backend | lookup, counter, search, sum, routing |
 
 For program trials, use Linux with Bubblewrap and unprivileged user namespaces available. The evaluator runs each generated module in its own sandbox with no external network, no inherited credentials or writable host directories, and a 3.5 second limit. The benchmark fails if the sandbox is unavailable. The regular unit suite skips sandbox-dependent tests on unsupported hosts.
  The runner accepts only fixed fixtures. It creates a fresh directory per attempt and sends a single approval to Relay when a plan is ready. It never answers clarification questions. Each pair runs concurrently. The elapsed time includes service delays and excludes the measured approval wait. A timeout ends a run after 550 seconds. Use this limit only for short tasks.

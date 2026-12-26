@@ -1,3 +1,4 @@
+import { backend } from "../benchmark/backend.ts";
 import { test as nodeTest } from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -18,7 +19,7 @@ function check(task: ProgramCase, files: Record<string, string>) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-for (const task of programs)
+for (const task of [...programs, ...backend])
   test("Program checks: " + task.id, () => {
     assert.deepEqual(check(task, task.correct), []);
     assert.ok(check(task, task.faulty).length);
