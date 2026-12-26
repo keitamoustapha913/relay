@@ -39,6 +39,11 @@ test("Count every request including read-only planning and independent review", 
       cached: 15,
       output: 6,
       requests: 3,
+      byPosition: {
+        "planner.opening": { fresh: 5, cached: 5, output: 2, requests: 1 },
+        "worker.opening": { fresh: 5, cached: 5, output: 2, requests: 1 },
+        "inspector.opening": { fresh: 5, cached: 5, output: 2, requests: 1 },
+      },
       byRole: {
         planner: { fresh: 5, cached: 5, output: 2, requests: 1 },
         worker: { fresh: 5, cached: 5, output: 2, requests: 1 },
@@ -96,4 +101,16 @@ test("Count only complete final recorded checks, separate from independent quali
     complete.replace("2/2", "1/2"),
   ])
     assert.equal(completionCounts(partial), undefined);
+});
+
+test("Separate new sessions, subsequent turns and within-turn requests without losing tokens", () => {
+  const within = session("b", "primary", "workspace-write", "medium", 9).split("\n")[1];
+  const result = usage(info, [[session("a"), within, session("c")].join("\n"), session("d")]);
+  assert.deepEqual(result.byPosition, {
+    "worker.opening": {fresh:10,cached:10,output:4,requests:2},
+    "worker.nextTurn": {fresh:5,cached:5,output:2,requests:1},
+    "worker.withinTurn": {fresh:1,cached:9,output:2,requests:1},
+  });
+  for (const key of ["requests","fresh","cached","output"] as const)
+    assert.equal(Object.values(result.byPosition).reduce((n,r)=>n+r[key],0),result[key]);
 });

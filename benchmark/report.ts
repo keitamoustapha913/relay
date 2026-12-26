@@ -1,3 +1,4 @@
+import { boundaries } from "./boundaries.ts";
 import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
 import { completionCounts, profile, efficiencyReport } from "./profile.ts";
@@ -25,13 +26,16 @@ export function usage(
     requests = 0,
     primary = false;
   const byRole: Record<string, { requests: number; fresh: number; cached: number; output: number }> = {};
+  const byPosition: typeof byRole = {};
   const seen = new Set<string>();
   for (const session of sessions) {
+    let sessionRequests = 0, turnRequests = 0;
     let model = "",
       role = "";
     for (const line of session.trimEnd().split("\n")) {
       const { type, payload: p } = JSON.parse(line);
       if (type === "turn_context") {
+        turnRequests = 0;
         const scope = p.sandbox_policy?.type;
         const main = p.model === info.model && p.effort === info.effort;
         const inspector = p.model === "gpt-6-luna" && p.effort === "low" && scope === "read-only";
@@ -55,11 +59,18 @@ export function usage(
       if (![i, c, o, t].every((x) => Number.isSafeInteger(x) && x >= 0) || c > i || t !== i + o)
         throw Error("Invalid usage");
       if (model === info.model) primary = true;
-      const bucket = (byRole[role] ??= { requests: 0, fresh: 0, cached: 0, output: 0 });
-      bucket.requests++;
-      bucket.fresh += i - c;
-      bucket.cached += c;
-      bucket.output += o;
+      // Native logs have a new turn_context for each caller turn. Tool
+      // continuations stay in that turn and still incur a model request.
+      const position = !sessionRequests ? "opening" : !turnRequests ? "nextTurn" : "withinTurn";
+      sessionRequests++;
+      turnRequests++;
+      for (const [table, key] of [[byRole, role], [byPosition, role + "." + position]] as const) {
+        const bucket = (table[key] ??= { requests: 0, fresh: 0, cached: 0, output: 0 });
+        bucket.requests++;
+        bucket.fresh += i - c;
+        bucket.cached += c;
+        bucket.output += o;
+      }
       fresh += i - c;
       cached += c;
       output += o;
@@ -67,7 +78,7 @@ export function usage(
     }
   }
   if (!primary) throw Error("Missing primary usage for " + info.run);
-  return { fresh, cached, output, requests, byRole };
+  return { fresh, cached, output, requests, byRole, byPosition };
 }
 
 function report(dir: string) {
@@ -126,6 +137,7 @@ function report(dir: string) {
     if (a.mode === "relay" && a.status === "done" && !a.approved) throw Error("Missing approval");
     const cwd = join(dir, a.run);
     const { failures, unexpected } = verifyTask(task, cwd, a.stream, a.elapsedMs);
+    const extra = "examples" in task ? boundaries(task,cwd) : undefined;
     if (a.stream) {
       if (streamHashes.has(a.task) && streamHashes.get(a.task) !== a.stream.hash)
         throw Error("Stream inputs differ");
@@ -147,7 +159,8 @@ function report(dir: string) {
       timing,
       approvalWaitMs: timing?.approval ?? 0,
       ...measured,
-      quality: !failures.length && !unexpected.length,
+      quality: !failures.length && !unexpected.length && !extra?.failures.length,
+      boundaries:extra,
       failures,
       unexpected,
     };

@@ -223,7 +223,7 @@ const definitions: Definition[] = [
     category: "debugging",
     request:
       "Fix median for unsorted, nonempty arrays of finite numbers. Average the two central values for even lengths.",
-    correct: "a=>{const s=[...a].sort((a,b)=>a-b),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2}",
+    correct: "a=>{const s=[...a].sort((a,b)=>a-b),i=s.length>>1;if(s.length%2)return s[i];const t=s[i-1]+s[i];return Number.isFinite(t)?t/2:s[i-1]/2+s[i]/2}",
     faulty: "a=>{const s=[...a].sort(),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2}",
     examples: [
       [[[1, 10, 2]], 2],

@@ -36,3 +36,17 @@ test("Reject a changed or bypassed project dependency", () => {
     "helper unused",
   ]);
 });
+
+test("Distinguish overflow and underflow from ordinary median examples",async()=>{
+  const { boundaries }=await import("../benchmark/boundaries.ts");
+  const task=programs.find(t=>t.id==="median")!;
+  const dir=mkdtempSync(join(tmpdir(),"relay-boundary-"));
+  try{
+    const path=join(dir,"main.cjs");
+    writeFileSync(path,task.correct["main.cjs"]);
+    assert.deepEqual(boundaries(task,dir),{checks:6,failures:[]});
+    writeFileSync(path,"module.exports=a=>{const s=[...a].sort((a,b)=>a-b),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2}");
+    assert.deepEqual(verifyProgram(task,dir).failures,[]);
+    assert.deepEqual(boundaries(task,dir)?.failures,["positive overflow","negative overflow","unequal large values"]);
+  }finally{rmSync(dir,{recursive:true,force:true})}
+});
