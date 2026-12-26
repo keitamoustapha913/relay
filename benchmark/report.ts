@@ -1,3 +1,4 @@
+import { profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
 import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -6,6 +7,7 @@ import { files, verifyFiles } from "./files.ts";
 import { milestones, type Attempt } from "./milestones.ts";
 
 type RecordInfo = Omit<Attempt, "fresh" | "cached" | "output" | "requests" | "quality"> & {
+  revision?: string;
   start: number;
   approved: boolean;
 };
@@ -63,6 +65,16 @@ function report(dir: string) {
       if (!/^[a-f0-9-]{36}$/.test(info.run) || info.run + ".json" !== n) throw Error("Invalid attempt");
       return info;
     });
+  const manifest = readdirSync(dir).includes("manifest")
+    ? JSON.parse(readFileSync(join(dir, "manifest"), "utf8"))
+    : undefined;
+  if (
+    manifest &&
+    (manifest.trials !== 3 ||
+      attempts.length !== manifest.selected.length * 6 ||
+      attempts.some((a) => a.revision !== manifest.revision || a.trial > 3 || !manifest.selected.includes(a.task)))
+  )
+    throw Error("Incomplete or mixed benchmark");
   const sessions = new Map(attempts.map((a) => [join(dir, a.run), [] as string[]]));
   const dates = new Set<string>();
   for (const a of attempts)
@@ -94,14 +106,28 @@ function report(dir: string) {
     if (a.mode === "relay" && a.status === "done" && !a.approved) throw Error("Missing approval");
     const cwd = join(dir, a.run);
     const { failures, unexpected } = verifyFiles(task, cwd);
+    const timing = a.mode === "relay" ? profile(readFileSync(cwd + ".log", "utf8"), a) : undefined;
     return {
       ...a,
+      timing,
+      approvalWaitMs: timing?.approval ?? 0,
       ...usage(a, sessions.get(cwd)!),
       quality: !failures.length && !unexpected.length,
       failures,
       unexpected,
     };
   });
-  console.log(JSON.stringify({ summary: milestones(records), records }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        revision: manifest?.revision ?? "untracked pilot",
+        summary: milestones(records),
+        efficiency: efficiencyReport(records),
+        records,
+      },
+      null,
+      2,
+    ),
+  );
 }
 if (import.meta.main) report(resolve(process.argv[2]));

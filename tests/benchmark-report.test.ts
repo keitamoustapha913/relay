@@ -49,3 +49,24 @@ test("Reject unmeasured, duplicate or unmatched requests", () => {
     assert.throws(() => usage(info, sessions));
   assert.throws(() => usage({ ...info, mode: "codex" }, [session("a", "primary", "read-only")]));
 });
+
+import { profile } from "../benchmark/profile.ts";
+test("Time approval separately and count interrupted inspections without nested spans", () => {
+  const log = [
+    "planning.start",
+    "plan.read.start",
+    "plan.read.end",
+    "planning.end",
+    "approval.wait",
+    "approval.answer",
+    "worker.start",
+    "worker.end",
+    "inspection.start",
+  ]
+    .map((stage, i) => "relay-metric " + JSON.stringify({ stage, at: i * 10 }))
+    .join("\n");
+  const attempt = { start: 0, elapsedMs: 100 };
+  assert.deepEqual(profile(log, attempt), { planning: 30, approval: 10, worker: 10, inspection: 20 });
+  assert.throws(() => profile(log.replace("planning.start", "planning.unknown"), attempt));
+  assert.throws(() => profile(log, { ...attempt, elapsedMs: 50 }));
+});

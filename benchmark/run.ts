@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync, mkdtempSync, appendFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, mkdtempSync, appendFileSync, globSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { files, type FileCase } from "./files.ts";
@@ -10,7 +10,16 @@ const model = "gpt-6.3-astra",
   effort = "medium",
   permissions = "workspace-write";
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+function sourceHash() {
+  const sum = createHash("sha256");
+  for (const name of ["package-lock.json", ...globSync("src/**/*.ts", { cwd: root }).sort()]) {
+    sum.update(name + "\0" + hash(readFileSync(join(root, name), "utf8")));
+  }
+  return sum.digest("hex");
+}
+const revision = sourceHash();
 async function run(folder: string, task: FileCase, trial: number, mode: "codex" | "relay") {
+  if (sourceHash() !== revision) throw Error("Relay changed during the benchmark. Keep runs separate.");
   const run = randomUUID();
   const cwd = join(folder, run);
   mkdirSync(cwd, { mode: 0o700 });
@@ -107,6 +116,7 @@ async function run(folder: string, task: FileCase, trial: number, mode: "codex" 
     model,
     effort,
     permissions,
+    revision,
     fixtureHash: hash(JSON.stringify(task.initial)),
     promptHash: hash(task.prompt),
     start,
@@ -124,6 +134,11 @@ if (!selected.length || selected.some((id) => !files.some((f) => f.id === id)))
   throw Error("Specify task IDs from benchmark/files.ts.");
 const folder = mkdtempSync(join(tmpdir(), "relay-v1-"));
 console.log(folder);
+writeFileSync(
+  join(folder, "manifest"),
+  JSON.stringify({ revision, selected: [...new Set(selected)], trials: 3 }),
+  { flag: "wx" },
+);
 const queue = Array.from({ length: 3 }, (_, i) =>
   files.filter((t) => selected.includes(t.id)).map((task) => ({ task, trial: i + 1 })),
 ).flat();
@@ -133,4 +148,4 @@ async function worker() {
     await Promise.all([run(folder, task, trial, "codex"), run(folder, task, trial, "relay")]);
   }
 }
-await Promise.all([worker(), worker()]);
+await worker();
