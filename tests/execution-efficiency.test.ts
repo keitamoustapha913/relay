@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { correction, eligible, contextChoice, recoveryKey, gapBrief } from "../src/goals/efficiency.ts";
+import {
+  correction,
+  eligible,
+  contextChoice,
+  recoveryKey,
+  gapBrief,
+} from "../src/goals/efficiency.ts";
 import { requestGain } from "../src/goals/performance.ts";
 import { workReport } from "../src/goals/work-report.ts";
 import type { Check } from "../src/goals/verification.ts";
@@ -46,18 +52,34 @@ test("correction reconstructs only explicit unchanged fields without mutating ea
 });
 test("references cannot select arbitrary positions or hide changed fields", () => {
   const patch = correction(schema, old)!;
-  for (const retain of [0, 2, "1", -1, 3]) assert.throws(() => patch.expand({ requirements: [{ retain }] }));
-  assert.throws(() => patch.expand({ requirements: [{ retain: 1, text: "different" }] }));
+  for (const retain of [0, 2, "1", -1, 3])
+    assert.throws(() => patch.expand({ requirements: [{ retain }] }));
+  assert.throws(() =>
+    patch.expand({ requirements: [{ retain: 1, text: "different" }] }),
+  );
   assert.throws(() => patch.expand({ steps: { unchanged: false } }));
   assert.throws(() => patch.expand({ steps: { unchanged: true, extra: 1 } }));
 });
 test("compact findings retain authentic receipt requirements, edge checks and per-id versions", () => {
   const standard = { id: "A", version: 2, level: "F2" } as Check;
-  const edge = { ...standard, id: "B", challenge: { limits: [] } } as unknown as Check;
+  const edge = {
+    ...standard,
+    id: "B",
+    challenge: { limits: [] },
+  } as unknown as Check;
   const expand = workReport([standard, edge], [], true);
   const normal = { id: "A", observed: "returned the requested value" };
-  const boundary = { id: "B", observed: "no excess", attempt: "tried excess", reason: "rejected" };
-  const group = { artifact: "output", source: "@E1", confirmed: [normal, boundary] };
+  const boundary = {
+    id: "B",
+    observed: "no excess",
+    attempt: "tried excess",
+    reason: "rejected",
+  };
+  const group = {
+    artifact: "output",
+    source: "@E1",
+    confirmed: [normal, boundary],
+  };
   const result = expand([group], []);
   assert.ok(Array.isArray(result));
   assert.deepEqual(
@@ -79,17 +101,35 @@ test("compact findings retain authentic receipt requirements, edge checks and pe
     [{ ...boundary, finding: "violation" }],
   ])
     assert.throws(() => expand([{ ...group, confirmed: rows }], []));
-  for (const patch of [{ workflow: [{}] }, { level: "F3" }, { challenge: { limits: [{}] } }, { retired: true }]) {
+  for (const patch of [
+    { workflow: [{}] },
+    { level: "F3" },
+    { challenge: { limits: [{}] } },
+    { retired: true },
+  ]) {
     const run = workReport([{ ...edge, ...patch } as Check], [], true);
     assert.throws(() => run([{ ...group, confirmed: [boundary] }], []));
   }
 });
 test("routing reuses warm small histories and avoids missing, oversized or cold ones", () => {
   assert.ok(contextChoice());
-  assert.ok(contextChoice({ used: 50000, limit: 100000, input: 70000, cached: 0 }));
-  assert.equal(contextChoice({ used: 50000, limit: 100000, input: 70000, cached: 69000 }), false);
-  assert.ok(contextChoice({ used: 50000, limit: 100000, input: 70000, cached: 69000 }, 90000));
-  assert.equal(eligible({ autonomous: {}, guardKey: "protected" } as Goal), false);
+  assert.ok(
+    contextChoice({ used: 50000, limit: 100000, input: 70000, cached: 0 }),
+  );
+  assert.equal(
+    contextChoice({ used: 50000, limit: 100000, input: 70000, cached: 69000 }),
+    false,
+  );
+  assert.ok(
+    contextChoice(
+      { used: 50000, limit: 100000, input: 70000, cached: 69000 },
+      90000,
+    ),
+  );
+  assert.equal(
+    eligible({ autonomous: {}, guardKey: "protected" } as Goal),
+    false,
+  );
 });
 test("only exhausted unchanged unknowns can trigger another completion assessment", () => {
   const goal = { autonomous: { review: true, evidence: ["tested"] } } as Goal;
@@ -100,7 +140,10 @@ test("only exhausted unchanged unknowns can trigger another completion assessmen
     needed: "missing proof",
   };
   const summary = {
-    items: [gap, { status: "passed", built: "implemented", check: { id: "B" } }],
+    items: [
+      gap,
+      { status: "passed", built: "implemented", check: { id: "B" } },
+    ],
     gaps: [gap],
   } as unknown as Parameters<typeof gapBrief>[0];
   const key = recoveryKey(goal, summary);
@@ -136,10 +179,22 @@ test("request diagnostics count new and repeated observations without logging co
 
 test("correction flags unsupported behavior checks alongside other planning disagreements", async () => {
   const { capabilityAdvice } = await import("../src/goals/efficiency.ts");
-  const row = (kind: string, surfaces: string[]) => ({ parts: [{ strategy: { kind, surfaces } }] });
-  assert.equal(capabilityAdvice([row("structural", ["filesystem"]), row("functionality", ["api"])]), "");
+  const row = (kind: string, surfaces: string[]) => ({
+    parts: [{ strategy: { kind, surfaces } }],
+  });
+  assert.equal(
+    capabilityAdvice([
+      row("structural", ["filesystem"]),
+      row("functionality", ["api"]),
+    ]),
+    "",
+  );
   assert.match(
-    capabilityAdvice([{}, row("state", ["filesystem"]), row("functionality", ["structure"])]),
+    capabilityAdvice([
+      {},
+      row("state", ["filesystem"]),
+      row("functionality", ["structure"]),
+    ]),
     /positions 2, 3/,
   );
 });
@@ -158,4 +213,66 @@ test("the comparison switch preserves 5BB by default and isolates both experimen
     assert.equal(efficiency("bc"), mode === "bc" || mode === "both");
     assert.equal(efficiency("bd"), mode === "bd" || mode === "both");
   }
+});
+
+test("shared observations preserve the action and each edge explanation without implying evidence", (t) => {
+  const prior = process.env.RELAY_SHARED_OBSERVATION;
+  process.env.RELAY_SHARED_OBSERVATION = "1";
+  t.after(() => {
+    if (prior === undefined) delete process.env.RELAY_SHARED_OBSERVATION;
+    else process.env.RELAY_SHARED_OBSERVATION = prior;
+  });
+  const plain = { id: "A", version: 1, level: "F2" } as Check;
+  const edge = {
+    ...plain,
+    id: "B",
+    version: 3,
+    challenge: { limits: [] },
+  } as unknown as Check;
+  const expand = workReport([plain, edge], [], true);
+  const reason = "No second record appeared";
+  const group = {
+    artifact: "output",
+    source: "@E1",
+    attempt: "Read output",
+    observed: "One record",
+    verified: ["A", { id: "B", reason }],
+  };
+  const result = expand([group], []);
+  assert.ok(Array.isArray(result));
+  assert.deepEqual(
+    result.map((r) => r.version),
+    [1, 3],
+  );
+  assert.ok(result.every((r) => r.result === "unknown"));
+  assert.equal(result[0].observed, "Read output — One record");
+  assert.deepEqual(result[1].probe, {
+    attempt: "Read output",
+    reason,
+    measurements: [],
+    finding: "rule held",
+  });
+  for (const patch of [
+    { verified: ["A", "B"] },
+    { verified: ["A", "A"] },
+    { attempt: " " },
+    { observed: "" },
+    { result: "failed" },
+    { verified: ["A", { id: "B", reason, finding: "violation" }] },
+    { verified: ["A", { id: "B", reason: "" }] },
+  ])
+    assert.throws(() => expand([{ ...group, ...patch }], []));
+  for (const patch of [
+    { workflow: [{}] },
+    { level: "F3" },
+    { challenge: { limits: [{}] } },
+    { retired: true },
+  ])
+    assert.throws(() =>
+      workReport(
+        [plain, { ...edge, ...patch } as Check],
+        [],
+        true,
+      )([group], []),
+    );
 });

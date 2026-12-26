@@ -18,7 +18,18 @@ export const sourceGuide =
 export const compactReportGuide =
   "For listed Direct checks only, prefer {artifact,method,receipt,directIds:[...]} for the IDs you individually tested and confirmed from that exact complete result. Each ID explicitly asserts implementation, pass and (for a direct edge) the supplied attempt, rule held, reason and no measurements. Relay reconstructs these records and independently verifies them. Otherwise use ordinary groups or full records. Keep observations and reasons concise.";
 
-export function sharedSchema(fields: Record<string, unknown>, direct: string[] = [], brief = false) {
+export function groupedObservation() {
+  return process.env.RELAY_SHARED_OBSERVATION === "1" && evidenceMode("ay");
+}
+
+export const observationReportGuide =
+  "When one actual action and observation proves several successes, prefer {artifact,source,attempt,observed,verified:[id,{id,reason},...]}. Give the precise complete observation once. List each ordinary pass as its ID string and each qualitative edge as {id,reason} explaining why this same attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows, measured checks, F3, gaps, limitations, second methods and contrary results.";
+
+export function sharedSchema(
+  fields: Record<string, unknown>,
+  direct: string[] = [],
+  brief = false,
+) {
   const record = (properties: Record<string, unknown>) => ({
     type: "object",
     additionalProperties: false,
@@ -28,15 +39,39 @@ export function sharedSchema(fields: Record<string, unknown>, direct: string[] =
   const { id, observed, workflow, probe, artifact, method, receipt } = fields;
   const simple = record({ id, observed });
   const edge = record({ id, observed, attempt: observed, reason: observed });
-  const finding = record({ id, observed, ...(workflow ? { workflow } : {}), ...(probe ? { probe } : {}) });
+  const finding = record({
+    id,
+    observed,
+    ...(workflow ? { workflow } : {}),
+    ...(probe ? { probe } : {}),
+  });
   return {
     anyOf: [
+      ...(brief && groupedObservation()
+        ? [
+            record({
+              artifact,
+              source: receipt,
+              attempt: observed,
+              observed,
+              verified: {
+                type: "array",
+                minItems: 2,
+                items: { anyOf: [id, record({ id, reason: observed })] },
+              },
+            }),
+          ]
+        : []),
       ...(brief
         ? [
             record({
               artifact,
               source: receipt,
-              confirmed: { type: "array", minItems: 1, items: { anyOf: [simple, edge] } },
+              confirmed: {
+                type: "array",
+                minItems: 1,
+                items: { anyOf: [simple, edge] },
+              },
             }),
           ]
         : []),
@@ -46,14 +81,29 @@ export function sharedSchema(fields: Record<string, unknown>, direct: string[] =
               artifact,
               method,
               receipt,
-              directIds: { type: "array", minItems: 1, items: { type: "string", enum: direct } },
+              directIds: {
+                type: "array",
+                minItems: 1,
+                items: { type: "string", enum: direct },
+              },
             }),
           ]
         : []),
       ...(evidenceMode("ay")
-        ? [record({ artifact, source: receipt, passes: { type: "array", minItems: 1, items: finding } })]
+        ? [
+            record({
+              artifact,
+              source: receipt,
+              passes: { type: "array", minItems: 1, items: finding },
+            }),
+          ]
         : []),
-      record({ artifact, method, receipt, passes: { type: "array", minItems: 1, items: finding } }),
+      record({
+        artifact,
+        method,
+        receipt,
+        passes: { type: "array", minItems: 1, items: finding },
+      }),
       record(fields),
     ],
   };
@@ -62,7 +112,10 @@ export function sharedSchema(fields: Record<string, unknown>, direct: string[] =
 function capture(method: string, tools: Evidence[]) {
   // Do not guess by position, artifact name, substring or previous turns.
   const matches = tools.filter(
-    (t) => t.kind === "observed" && t.method && commandText(t.method) === commandText(method),
+    (t) =>
+      t.kind === "observed" &&
+      t.method &&
+      commandText(t.method) === commandText(method),
   );
   if (!method || matches.length !== 1) return "";
   const [tool] = matches;
@@ -78,12 +131,55 @@ function capture(method: string, tools: Evidence[]) {
   return reference(tool.text.trim()) ? "" : tool.text;
 }
 
-export function workReport(checks: Check[], direct: string[] = [], brief = false) {
-  const versions = new Map(checks.filter((c) => !c.retired).map((c) => [c.id, c.version]));
+export function workReport(
+  checks: Check[],
+  direct: string[] = [],
+  brief = false,
+) {
+  const versions = new Map(
+    checks.filter((c) => !c.retired).map((c) => [c.id, c.version]),
+  );
   return (entries: unknown, tools: Evidence[]) => {
     if (!Array.isArray(entries)) return entries;
     return entries.flatMap((group) => {
       if (!group || typeof group !== "object") return [group];
+      // Reconstruct only the worker's explicit assertions. The same receipt,
+      // per-check probe validation and independent audits still apply.
+      if (brief && groupedObservation() && "verified" in group) {
+        const { artifact, source, attempt, observed, verified } = group;
+        if (
+          !Array.isArray(verified) ||
+          verified.length < 2 ||
+          ![attempt, observed].every(
+            (v) => typeof v === "string" && v.trim(),
+          ) ||
+          Object.keys(group).some(
+            (k) =>
+              ![
+                "artifact",
+                "source",
+                "attempt",
+                "observed",
+                "verified",
+              ].includes(k),
+          )
+        )
+          throw Error("Invalid shared observation.");
+        const confirmed = verified.map((entry: unknown) => {
+          if (typeof entry === "string")
+            return { id: entry, observed: attempt + " — " + observed };
+          if (
+            !entry ||
+            typeof entry !== "object" ||
+            !("id" in entry) ||
+            !("reason" in entry) ||
+            Object.keys(entry).length !== 2
+          )
+            throw Error("Invalid shared edge.");
+          return { id: entry.id, observed, attempt, reason: entry.reason };
+        });
+        group = { artifact, source, confirmed };
+      }
       if (brief && "confirmed" in group) {
         const { confirmed, source, artifact } = group;
         if (
@@ -91,7 +187,9 @@ export function workReport(checks: Check[], direct: string[] = [], brief = false
           !confirmed.length ||
           typeof source !== "string" ||
           !source.trim() ||
-          Object.keys(group).some((k) => !["confirmed", "source", "artifact"].includes(k))
+          Object.keys(group).some(
+            (k) => !["confirmed", "source", "artifact"].includes(k),
+          )
         )
           throw Error("Invalid compact observation.");
         const seen = new Set<string>();
@@ -106,9 +204,17 @@ export function workReport(checks: Check[], direct: string[] = [], brief = false
             typeof row.observed !== "string" ||
             !row.observed.trim() ||
             Object.keys(row).some(
-              (k) => !["id", "observed", ...(check.challenge ? ["attempt", "reason"] : [])].includes(k),
+              (k) =>
+                ![
+                  "id",
+                  "observed",
+                  ...(check.challenge ? ["attempt", "reason"] : []),
+                ].includes(k),
             ) ||
-            (check.challenge && ![row.attempt, row.reason].every((v) => typeof v === "string" && v.trim()))
+            (check.challenge &&
+              ![row.attempt, row.reason].every(
+                (v) => typeof v === "string" && v.trim(),
+              ))
           )
             throw Error("Use a full report for this verification result.");
           seen.add(row.id);
@@ -116,7 +222,12 @@ export function workReport(checks: Check[], direct: string[] = [], brief = false
             id: row.id,
             observed: row.observed,
             probe: check.challenge
-              ? { attempt: row.attempt, reason: row.reason, measurements: [], finding: "rule held" }
+              ? {
+                  attempt: row.attempt,
+                  reason: row.reason,
+                  measurements: [],
+                  finding: "rule held",
+                }
               : null,
           };
         });
@@ -165,11 +276,19 @@ export function workReport(checks: Check[], direct: string[] = [], brief = false
         typeof artifact !== "string" ||
         typeof method !== "string" ||
         typeof receipt !== "string" ||
-        Object.keys(group).some((k) => !["artifact", "method", "receipt", "passes"].includes(k))
+        Object.keys(group).some(
+          (k) => !["artifact", "method", "receipt", "passes"].includes(k),
+        )
       )
         throw Error("Invalid shared verification evidence.");
-      const quote = unresolved ? "" : receipt === "" ? capture(method, tools) : receipt;
-      const matching = tools.filter((t) => t.method && commandText(t.method) === commandText(method));
+      const quote = unresolved
+        ? ""
+        : receipt === ""
+          ? capture(method, tools)
+          : receipt;
+      const matching = tools.filter(
+        (t) => t.method && commandText(t.method) === commandText(method),
+      );
       const issue = !evidenceMode("ay")
         ? "No unique complete tool output. Cite a distinctive receipt."
         : unresolved && tools.length
@@ -185,7 +304,9 @@ export function workReport(checks: Check[], direct: string[] = [], brief = false
           typeof finding !== "object" ||
           !versions.has(finding.id) ||
           typeof finding.observed !== "string" ||
-          Object.keys(finding).some((k) => !["id", "observed", "probe", "workflow"].includes(k))
+          Object.keys(finding).some(
+            (k) => !["id", "observed", "probe", "workflow"].includes(k),
+          )
         )
           throw Error("Invalid shared verification finding.");
         return {

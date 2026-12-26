@@ -6,7 +6,7 @@ import {connectedPlanner} from "./codex/planner.ts";
 import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
 import {contextMode, corrections, fullHistory, recallGuide, workingContext} from "./goals/working-context.ts";
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
-import { confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
+import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
 import { guidanceMode } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
@@ -1113,7 +1113,8 @@ relay --version        Show the installed version`);
         // Keep the native parent intact for planning and corrections. Only a
         // linked worker with its own confirmed checkpoint may reuse guidance.
         const optimize = selective && eligible(goal) && efficiency("bd");
-        const compactReports = continuous || (selective && eligible(goal) && efficiency("bc") && evidenceMode("ay") && evidenceMode("ax"));
+        const grouped = groupedObservation() && selective && eligible(goal) && evidenceMode("ax") && !continuous;
+        const compactReports = grouped || continuous || (selective && eligible(goal) && efficiency("bc") && evidenceMode("ay") && evidenceMode("ax"));
         const before = optimize ? assessment(goal.specification!) : undefined;
         const priorRecovery = before && recoveryKey(goal,before);
         const planInput = !pair && goal.autonomous ? instructions(goal, covered, continuous) : "";
@@ -1146,7 +1147,7 @@ relay --version        Show the installed version`);
           const recent=monitor.recent();
           if(recent)input.push({type:"text",text:recent});
         }
-        if (expand && compactReports) input.push({type:"text",text:confirmedGuide});
+        if (expand && compactReports) input.push({type:"text",text:grouped ? observationReportGuide : confirmedGuide});
         if (before && (goal.autonomous?.recovery || reviewing) && before.gaps.length)
           input.push({type:"text",text:gapBrief(before)});
         if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal,backend)});
