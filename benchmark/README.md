@@ -93,3 +93,19 @@ Planning took 43.3% of Relay time and used 399,974 tokens. Workers used 345,165 
 Run `node benchmark/recovery.ts` separately from timing comparisons. This starts a real paid goal in a fresh temporary directory, approves once, interrupts it after file creation, then reopens the paused session twice with ten manual compactions each. It checks the saved plan after every summary and checks the file contents, change timestamp and working directory at completion.
 
 On runtime `24e94a0` the first exercise requested “violet lantern.” but the external test expected no final period. Relay saved the text without the period, retained its plan through all 20 compactions and paused on an unresolved punctuation mismatch. This ambiguous test did not pass. With the period removed from the request, Relay passed 15/15 checks after both restarts and 20 compactions. The independent file check confirmed the original write was preserved. These were orderly app restarts and repeated summaries while paused. They do not measure crash or machine reboot recovery, sustained work during compaction, or 12/24-hour endurance.
+
+## Short confirmations with historical context
+
+The [six paired trials](history-results.json) used runtime `839450f` with `RELAY_HISTORY_REVIEW=1`, both earlier experimental options off. The shorter positive response requires an explicit citation for every item. The complete historical context stays available. Concerns still require the full response, and command journal checks use the original format.
+
+| Measure | Codex CLI | Relay | Ratio |
+| --- | ---: | ---: | ---: |
+| Correct and finished | 6/6 | 6/6 | 1.00 |
+| Requests | 17 | 55 | 3.24 |
+| Total tokens | 244,566 | 905,229 | 3.70 |
+| Fresh input | 21,558 | 353,439 | 16.39 |
+| Summed seconds | 74.82 | 809.13 | 10.81 |
+
+The inspector returned 81 short confirmations across 10 evidence requests (22,982 response characters including wrappers, about 284 per review). The previous experiment returned 70 full reviews across eight requests (31,539 characters, about 451 per review). The samples differ in size, generated plans and settings. This does not isolate a causal speedup. All three sorting trials completed, but these tests did not challenge the inspector with incorrect evidence in a live model call.
+
+Inspection took 24.7% of Relay time and used 108,745 tokens. Planning took 35.8% and used 281,614 tokens. Workers took 39.2% and used 514,870 tokens. Relative to the earlier six-success retest, absolute time fell 3.2% and tokens rose 1.2%. No efficiency milestone passed. Keep the experiment disabled by default.
