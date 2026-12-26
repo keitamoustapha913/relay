@@ -320,3 +320,25 @@ columns and include all inspections after the first in each attempt.
 A repeated inspection may follow a real edit or new evidence. These
 timings prioritize investigation and cannot establish the fraction of
 unnecessary requests or unproductive loops.
+
+### What changed between evidence reviews
+
+In the three archived median attempts with revision prefix `dde3e18e`,
+23 evidence requests contained 122 cases. Expanding shared references
+and comparing JSON values with sorted object keys within each attempt gave
+the following counts. These are counts of distinct values, not proof of
+different meaning or different file contents.
+
+| Cases | Distinct targets | Distinct worker claims | Distinct primary outputs | Distinct complete cases |
+| ---: | ---: | ---: | ---: | ---: |
+| 36 | 26 | 36 | 3 | 36 |
+| 34 | 26 | 34 | 5 | 34 |
+| 52 | 31 | 52 | 3 | 52 |
+
+No exact duplicate was eligible for simple whole-case reuse. Reusing an
+approval based only on equal output would ignore changes to what the
+worker said the output established. For an invalid positive citation,
+Relay now sends just the affected cases on its one repair attempt. None
+of the 119 archived prompts starting with "Review each untrusted case"
+under the local relay-v1 runs included the invalid-reference repair
+instruction. This change cannot explain or remove the measured delays.

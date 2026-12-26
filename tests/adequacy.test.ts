@@ -836,3 +836,22 @@ test("citation repair stays in verification and file edits do not renew a spent 
   assert.equal(check.outdated,true);
   assert.equal(check.retried,true);
 });
+
+test("citation repair sends only the affected case and preserves earlier objections", async () => {
+  const g = goal(rule("Restore all records."), rule("Preserve all files."));
+  const second = report("All 42 paths and content hashes match", "VER-0002");
+  submit(g);
+  submit(g, [tool(second.observed, "node compare.mjs")], second);
+  const prompts: string[] = [];
+  await reviewMethods(g.specification!, async (p) => {
+    prompts.push(p);
+    return prompts.length === 1 ? answer(no, { ...yes, facts: [99] }) : answer(yes);
+  }, signal);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0], /Restore all records/);
+  assert.doesNotMatch(prompts[1], /Restore all records|Recovered 32 of 32 records/);
+  assert.match(prompts[1], /Preserve all files/);
+  assert.match(prompts[1], /Invalid fact references for IDs 0\./);
+  assert.equal(assessment(g.specification!).items[1].status, "passed");
+  assert.notEqual(assessment(g.specification!).items[0].status, "passed");
+});

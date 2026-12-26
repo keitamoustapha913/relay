@@ -1182,34 +1182,37 @@ export async function evaluateMethods(
     try {
       signal.throwIfAborted();
       const s = spec.inspection;
-      const rules = batch.map(
-        ({ data }) => (JSON.parse(data).target?.rules ?? []).map((r: { id: string }) => r.id) as string[],
-      );
-      const edge = batch.some((job) => job.edge);
-      const factKeys = batch.map(({data}) => {
-        const {output, alternative} = JSON.parse(data);
-        return Object.keys({...output, ...alternative?.output}).map(Number);
-      });
-      const counts=batch.map(citationCount);
-      const multiline = batch.map(job=>[...multilineFacts(JSON.parse(job.data)).keys()]);
-      const quote = multiline.some(ids=>ids.length);
-      const quoteGuide = quote ? "Grouped fact keys by case: "+JSON.stringify(multiline)+". When citing any grouped fact, copy the decisive complete nonempty line from that actual output into quote, verbatim without outer whitespace. Compare it with the requested value before deciding. Never copy a claim as evidence. Use an empty quote if no grouped line is cited or a row is missing.\n" : "";
-      // The inspector cannot cite a second method when none was observed.
-      // Keep post-response validation independent, including for mixed batches.
-      const primaryOnly = batch.every(job => job.targets.length && job.targets.every(
-        audit => constraints.get(audit)?.alternative === false));
+      // Each request numbers its own cases, facts and shared evidence from scratch.
+      const ask = async (hint:string, selection=batch) => {
+        const body = selection===batch ? payload :
+          spec.protocol ? packet(selection,pack(selection)) : pack(selection);
+        const rules = selection.map(
+          ({ data }) => (JSON.parse(data).target?.rules ?? []).map((r: { id: string }) => r.id) as string[],
+        );
+        const edge = selection.some((job) => job.edge);
+        const factKeys = selection.map(({data}) => {
+          const {output, alternative} = JSON.parse(data);
+          return Object.keys({...output, ...alternative?.output}).map(Number);
+        });
+        const counts=selection.map(citationCount);
+        const multiline = selection.map(job=>[...multilineFacts(JSON.parse(job.data)).keys()]);
+        const quote = multiline.some(ids=>ids.length);
+        const quoteGuide = quote ? "Grouped fact keys by case: "+JSON.stringify(multiline)+". When citing any grouped fact, copy the decisive complete nonempty line from that actual output into quote, verbatim without outer whitespace. Compare it with the requested value before deciding. Never copy a claim as evidence. Use an empty quote if no grouped line is cited or a row is missing.\n" : "";
+        // The inspector cannot cite a second method when none was observed.
+        // Keep post-response validation independent, including for mixed batches.
+        const primaryOnly = selection.every(job => job.targets.length && job.targets.every(
+          audit => constraints.get(audit)?.alternative === false));
 
-      const citationGuide=spec.protocol
-        ? "Required citation counts by case ID: "+JSON.stringify(counts)+". For each supported finding, every position needs a positive key from that case. Reuse keys. Zero means missing evidence and requires an unsupported or uncertain conclusion.\n" : "";
-      const keyGuide = citationGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";
-      const ask = async (hint:string) => {
+        const citationGuide=spec.protocol
+          ? "Required citation counts by case ID: "+JSON.stringify(counts)+". For each supported finding, every position needs a positive key from that case. Reuse keys. Zero means missing evidence and requires an unsupported or uncertain conclusion.\n" : "";
+        const keyGuide = citationGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";
         signal.throwIfAborted();
         state.calls++;
         if (s) s.calls++;
         const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote);
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
-          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + hint + payload,
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + hint + body,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
           compact ? jointEligible(schema) : schema,
         );
@@ -1218,20 +1221,23 @@ export async function evaluateMethods(
         if (s) charge(s, "evidence", result);
         signal.throwIfAborted();
         const partial = reliability("ba") && spec.protocol
-          ? reviewBatch(result.response,batch.length,parseRow) : undefined;
-        const verdicts = partial?.valid ?? parse(result.response, batch.length);
-        return {partial,verdicts};
+          ? reviewBatch(result.response,selection.length,parseRow) : undefined;
+        const verdicts = partial?.valid ?? parse(result.response, selection.length);
+        return {partial,verdicts,rules};
       };
-      const {partial,verdicts}=await ask("");
+      const {partial,verdicts,rules}=await ask("");
       const checked = batch.map((job, i) => verdicts.has(i) ? checkedVerdict(verdicts.get(i)!, job, rules[i], true) : undefined);
       // Retry only invalid positive citations. Never replace a substantive objection.
       const invalid = checked.flatMap((v, i) =>
         v && (v.reason===missingFact || (spec.brief && citationGap(v.reason))) && verdicts.get(i)?.conclusion === "supported" ? [i] : []);
       if (invalid.length) {
         try {
-          const {verdicts:second} = await ask((spec.brief ? "For this repair only, replace 0 citations with [] for the entire unsupported case, never guess a key. " : "") + "Recheck the same cases. Invalid fact references for IDs " +
-          invalid.join(", ") + ". Use only integer keys of each case's output or alternative.output, never values, line numbers or case IDs. Give a concrete observed fact. For supported claims, include exactly one valid output key for EACH required entry, reusing keys as needed. If a criterion lacks evidence mark the conclusion unsupported. Keep unsupported conclusions unsupported.\n");
-          for (const i of invalid) if(second.has(i)) checked[i] = checkedVerdict(second.get(i)!, batch[i], rules[i], true);
+          const {verdicts:second} = await ask((spec.brief ? "For this repair only, replace 0 citations with [] for the entire unsupported case, never guess a key. " : "") + "Recheck only these cases. IDs restart at zero. Invalid fact references for IDs " +
+          invalid.map((_,id)=>id).join(", ") + ". Use only integer keys of each case's output or alternative.output, never values, line numbers or case IDs. Give a concrete observed fact. For supported claims, include exactly one valid output key for EACH required entry, reusing keys as needed. If a criterion lacks evidence mark the conclusion unsupported. Keep unsupported conclusions unsupported.\n", invalid.map(i=>batch[i]));
+          invalid.forEach((original,id)=>{
+            const replacement=second.get(id);
+            if(replacement) checked[original]=checkedVerdict(replacement,batch[original],rules[original],true);
+          });
         } catch {
           signal.throwIfAborted();
           // Keep the original inconclusive result and all other verdicts.
