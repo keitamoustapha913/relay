@@ -855,3 +855,29 @@ test("citation repair sends only the affected case and preserves earlier objecti
   assert.equal(assessment(g.specification!).items[1].status, "passed");
   assert.notEqual(assessment(g.specification!).items[0].status, "passed");
 });
+
+test("an ambiguous observation stays open until the same sample gets distinct proof", async () => {
+  const {observationGuide} = await import("../src/goals/observations.ts");
+  const g = goal({...rule("Respond in at most 500 ms."),logic:'["lte","latency","500","ms"]'});
+  const s = g.specification!;
+  const sample = (name:string, receipt:string) => ({
+    id:"R001",revision:1,sample:name,evidence:"Measured the actual response time.",
+    receipt,facts:JSON.stringify({latency:{value:"400",unit:"ms"}}),
+  });
+  const a = tool("First run measured 400 ms");
+  const b = tool("Second run measured 400 ms");
+  const submitCase = async (name:string, receipt:string) => {
+    const item=sample(name,receipt);
+    linkTools([item],[a,b]);
+    observe(g,[item]);
+    await reviewMethods(s,read,signal);
+  };
+  await submitCase("first","measured 400 ms");
+  assert.match(observationGuide(g),/Unverified samples.*\[\["R001","first"\]\]/);
+  await submitCase("second","Second run measured 400 ms");
+  assert.match(observationGuide(g),/Unverified samples.*\[\["R001","first"\]\]/);
+  assert.notEqual(completion(g).state,"clear");
+  await submitCase("first","First run measured 400 ms");
+  assert.doesNotMatch(observationGuide(g),/Unverified samples/);
+  assert.equal(completion(g).state,"clear");
+});

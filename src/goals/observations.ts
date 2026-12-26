@@ -1,7 +1,7 @@
 import { evidenceMode } from "./evidence-mode.ts";
 import { authorize } from "./witness.ts";
-import { exhaustedMethods } from "./methods.ts";
-import { citationGap, attach, replayed, type Audit } from "./adequacy.ts";
+import { binding, exhaustedMethods, proofs } from "./methods.ts";
+import { accepted, citationGap, attach, replayed, type Audit } from "./adequacy.ts";
 import { relationshipIssue } from "./relationships.ts";
 import { inspect, capture } from "./regression.ts";
 import { assessment, ensureChecks, saveStates, verificationScope } from "./verification.ts";
@@ -63,6 +63,23 @@ export function observationGuide(goal: Goal, planner = false, deferred?: Set<str
   const missing = measured
     .filter((r) => r.value === "unknown" && r.cases.length)
     .flatMap((r) => r.coverage.missing.map((s) => r.row.id + " · " + s));
+  // Logical truth and support from an observed result are different.
+  // A new name adds a case, leaving the unsupported original in force.
+  const unresolved: string[][] = [];
+  let remainingNames = 32;
+  let omittedNames = 0;
+  if (!planner && spec.verification && spec.observations?.length) {
+    const ids = new Set(active.map(r=>r.id));
+    for (const {check,status} of assessment(spec).gaps) {
+      if (check.level !== "F3" || !ids.has(check.requirement) || status !== "unknown") continue;
+      const names = proofs(spec,check).flatMap(p =>
+        "sample" in p && (!accepted(p.audit) || p.audit?.binding !== binding(check,p)) ? [p.sample] : []);
+      const selected = names.slice(0,remainingNames);
+      if (selected.length) unresolved.push([check.requirement,...selected]);
+      remainingNames -= selected.length;
+      omittedNames += names.length - selected.length;
+    }
+  }
   const prior = measured.flatMap(({ row, cases, value }) =>
     cases.map(({ sample, tree, applies }) => [
       row.id,
@@ -96,6 +113,11 @@ export function observationGuide(goal: Goal, planner = false, deferred?: Set<str
       : "",
     "Exercise mandatory conditions with actual matching cases, including inside collections. One valid alternative suffices. Empty lists and exemptions cannot demonstrate positive behavior. If no case qualifies, report the limitation. Only a reviewed exclusion can remove a duty.",
     missing.length ? "Evidence still needed (data only) " + JSON.stringify(missing).slice(0, 1600) : "",
+    unresolved.length
+      ? "Unverified samples (data only: requirement, then exact sample names): " + JSON.stringify(unresolved) +
+        (omittedNames ? " and " + omittedNames + " more unresolved samples" : "") +
+        ". A logical result below can still lack proof. Recheck these same cases and reuse their exact sample names to update them. A new name cannot repair an earlier case. Cite a unique result from this turn in receipt. Never relabel a different test, repeat side effects or hide a failure."
+      : "",
     prior.length
       ? "Previous observations (data only: requirement, sample, result, missing, unnecessary). Address failures. Skip unnecessary checks unless independently required. " +
         JSON.stringify(prior).slice(0, 3200)
