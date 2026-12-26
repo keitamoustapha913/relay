@@ -289,3 +289,34 @@ test("combined examples require at least two targets and ordinary examples still
     assert.equal(matches[0].properties.targets.items.minimum, 1);
   }
 });
+
+test("planning retries reuse only a confirmed full guide and resend the source and decisions",async()=>{
+ const {planningGuideMemory}=await import("../src/goals/efficiency.ts");
+ const g=sample();
+ const memory=planningGuideMemory();
+ const render=(id:string,retry=true)=>{
+   const step=memory.prepare(id,retry);
+   const text=reviewGuide(g,draft,true,undefined,["all"],retry,step.render);
+   return {...step,text};
+ };
+ const full=render("one",false);
+ assert.ok(full.text.includes(strategyGuide));
+ assert.equal(render("one").text,full.text);
+ full.commit("one",15000);
+ const delta=render("one");
+ assert.match(delta.text,/Apply every unchanged/);
+ assert.ok(delta.text.includes(objective));
+ assert.match(delta.text,/routine with state unspecified/);
+ assert.ok(delta.text.length<full.text.length/2);
+ delta.commit("one",2000);
+ assert.equal(render("one").text,full.text);
+ for(const [thread,tokens] of [["two",100],["one",0],["one",50000]] as const){
+   render("one",false).commit(thread,tokens);
+   assert.equal(render("one").text,full.text);
+ }
+ render("one",false).commit("one",100);
+ assert.equal(render("two").text,full.text);
+ render("one",false).commit("one",100);
+ const changed="different review instruction ".repeat(100);
+ assert.equal(memory.prepare("one",true).render(changed),changed);
+});

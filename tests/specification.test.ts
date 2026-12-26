@@ -1376,7 +1376,17 @@ test("readiness separates clear work, review notes and essential decisions witho
   assert.match(requirementList(g, true), /Specification readiness · Needs your answer/);
 });
 
-test("one read-only recheck repairs a missing link and replaces the whole plan before approval", async () => {
+for (const delta of [false,true]) test("one read-only recheck repairs a missing link before approval, delta="+delta, async t => {
+  const {planningMemory}=await import("../src/goals/focus.ts");
+  const old = { ...process.env };
+  t.after(()=>{
+    for(const key of ["RELAY_PLAN_DELTA","RELAY_PLAN_RETAIN"]) {
+      if(old[key]===undefined)delete process.env[key];else process.env[key]=old[key];
+    }
+  });
+  process.env.RELAY_PLAN_DELTA=delta?"1":"0";
+  process.env.RELAY_PLAN_RETAIN="1";
+  const sizes:number[]=[];
   const g = goal();
   g.objective = "Store data.\n\nExclude emails.";
   g.autonomous = { revisions: [] };
@@ -1388,11 +1398,15 @@ test("one read-only recheck repairs a missing link and replaces the whole plan b
   const add = { ...keep, inputs: [], outcome: "add", targets: [2], reason: "The privacy rule was missing." };
   let calls = 0;
   const thread = {
+    id: "planner",
     async runStreamed(input: any, options: any) {
       calls++;
+      sizes.push(input[0].text.length);
       const repaired = calls === 3;
       if (repaired) {
         assert.match(input[0].text, /Final read-only recheck/);
+        assert.equal(input[0].text.includes("Apply every unchanged review instruction"),delta);
+        assert.match(input[0].text,/Exclude emails/);
         assert.match(input[0].text, /P:P002 · Missing requirement link/);
         assert.equal(g.specification!.requirements, undefined);
       }
@@ -1413,11 +1427,14 @@ test("one read-only recheck repairs a missing link and replaces the whole plan b
       return {
         events: (async function* () {
           yield { type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } };
+          yield {type:"turn.completed",usage:{input_tokens:12000,output_tokens:1000}};
         })(),
       };
     },
   } as unknown as Thread;
-  g.autonomous.plan = await makePlan(thread, g, "workspace");
+  g.autonomous.plan = await makePlan(thread, g, "workspace",undefined,undefined,false,undefined,planningMemory());
+  if(delta)assert.ok(sizes[2]<sizes[1]/2);
+  t.diagnostic("Planning input characters: "+sizes.join(", "));
   assert.equal(calls, 3);
   assert.deepEqual(g.autonomous.plan.steps, ["Store without emails"]);
   assert.equal(g.specification!.review!.readiness?.state, "ready");

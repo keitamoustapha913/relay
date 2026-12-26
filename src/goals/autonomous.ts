@@ -1,5 +1,5 @@
 import {planningSources} from "./receipts.ts";
-import {efficiency,eligible,concisePlan,correction} from "./efficiency.ts";
+import {efficiency,eligible,concisePlan,correction,planningGuideMemory} from "./efficiency.ts";
 import {initialReview,reliability,rolesGuide} from "./reliability.ts";
 import {combinePlan,combinedGuide,combinedSchema,unpackPlan} from "./combined-plan.ts";
 import {timer} from "./performance.ts";
@@ -132,6 +132,7 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   // Stage a short local review independently of the approval document.
   // Revisions, external work and complex proposals still get the full review.
   const staged = goal.specification ? structuredClone(goal.specification) : undefined;
+  let confirmedTokens=0;
   const economical=efficiency("bc") && eligible(goal) && guidanceMode()==="progressive" && !!goal.specification;
   const concise = !!(staged && (!staged.files.length || (goal.adaptive && staged.files.every(f=>!f.original.endsWith(".txt")))) && !staged.requirements && !draft.revisions.length &&
     !draft.previous?.length && !draft.approved && goal.references.length===staged.files.length && !goal.guardKey &&
@@ -211,6 +212,7 @@ References: ${JSON.stringify(goal.references)}
 Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
   async function read(text:string,schema:object,combined=false) {
+    confirmedTokens=0;
     if(economical && "properties" in schema && (schema.properties as Record<string,unknown>).review)text+="\n"+concisePlan;
     if(efficiency("bd") && eligible(goal) && guidanceMode()==="progressive")text+=planningSources(goal);
     const finish=timer(combined?"plan.combined":"plan.read");
@@ -220,6 +222,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     let response = "";
     let usedTools = false;
     for await (const event of events) {
+      if (event.type === "turn.completed" && event.usage) confirmedTokens=event.usage.input_tokens+event.usage.output_tokens;
       if (event.type === "turn.completed" && goal.adaptive) goal.adaptive.plannerTokens+=event.usage.input_tokens+event.usage.output_tokens;
       if (event.type === "turn.failed") throw new Error(event.error.message);
       if (event.type === "error") throw new Error(event.message);
@@ -261,7 +264,8 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const draftItems = initial?.requirements;
   const reading = goal.specification && !concise && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
-  const prompt = (retry: boolean) => goal.specification ? text+"\n"+planningContext(goal)+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
+  const guides = planningGuideMemory();
+  const prompt = (retry: boolean, reuse?: (guide:string)=>string) => goal.specification ? text+"\n"+planningContext(goal)+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry,reuse)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
   const detail = planDepth(goal,draftItems,initial?.guidance,!!reading);
   if (!combine) constrainStrategy();
   const directSchema = detail === "compact" ? compactFormat() : undefined;
@@ -283,7 +287,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
         // Extended corrections must meet the same minimum strategy shape as compact plans.
         if (economical && extra) constrainStrategy();
         const repair = reuseProposal && extra ? correction(schema,proposal) : undefined;
-        const result = (compact && joined && "result" in joined ? joined.result : undefined) ?? await read(prompt(!!extra)+extra+advice+(repair?"\n"+repair.guide:"")+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),repair?.schema || compact || schema);
+        const guide = process.env.RELAY_PLAN_DELTA==="1" && reuseProposal && memory && !joined && !compact
+          ? guides.prepare(thread.id,!!extra) : undefined;
+        const result = (compact && joined && "result" in joined ? joined.result : undefined) ?? await read(prompt(!!extra,guide?.render)+extra+advice+(repair?"\n"+repair.guide:"")+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),repair?.schema || compact || schema);
+        guide?.commit(thread.id,confirmedTokens);
         if (compact && Array.isArray(result.requirements)) {
           try {
             result.requirements = result.requirements.map((row:Record<string,unknown>)=>expandDirect(goal.objective,row));

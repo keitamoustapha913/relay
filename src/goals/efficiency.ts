@@ -182,3 +182,31 @@ export function recoveryKey(goal: Goal, state: Assessment) {
     ]),
   ]);
 }
+
+// Local to a single makePlan invocation. Only the immediately preceding,
+// completed review in the same native thread can supply the unchanged guide.
+export function planningGuideMemory() {
+  let prior: { thread: string; guide: string } | undefined;
+  return {
+    prepare(thread: string | null, retry: boolean) {
+      const previous = prior;
+      prior = undefined;
+      let sent = "";
+      return {
+        render(guide: string) {
+          sent = guide;
+          if (!retry || !thread || thread !== previous?.thread || guide !== previous.guide || guide.length < 1024)
+            return guide;
+          sent = ""; // Do not chain a reference to another reference.
+          const reminder = "Apply every unchanged review instruction from the immediately preceding proposal. Recheck the original sources, authority, exceptions, dependencies, meaning, edge cases and verification for every requirement. Preserve the approved scope and permissions. If prior guidance is unavailable, report the gap in review.recheck. Do not execute.";
+          metric("plan.guide", { original: guide.length, sent: reminder.length });
+          return reminder;
+        },
+        commit(actual: string | null, tokens: number) {
+          if (sent && thread && thread === actual && Number.isSafeInteger(tokens) && tokens > 0 && tokens <= 48000)
+            prior = {thread,guide:sent};
+        }
+      };
+    }
+  };
+}
