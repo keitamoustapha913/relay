@@ -70,3 +70,20 @@ test("Time approval separately and count interrupted inspections without nested 
   assert.throws(() => profile(log.replace("planning.start", "planning.unknown"), attempt));
   assert.throws(() => profile(log, { ...attempt, elapsedMs: 50 }));
 });
+
+import { completionCounts } from "../benchmark/profile.ts";
+test("Count only complete final recorded checks, separate from independent quality", () => {
+  const marker = "Completion checks passed · All recorded mandatory checks passed.";
+  const row = "Built 2/2 (100%) · Checks passed 7/7 (100%) · 0 failed · 0 blocked";
+  const complete = row + "\n" + marker;
+  assert.deepEqual(completionCounts(complete), { requirements: 2, checks: 7 });
+  for (const partial of [
+    row,
+    marker,
+    complete.replace("7/7", "0/0"),
+    complete.replace("7/7", "6/7"),
+    complete.replace("0 blocked", "1 blocked"),
+    complete.replace("2/2", "1/2"),
+  ])
+    assert.equal(completionCounts(partial), undefined);
+});

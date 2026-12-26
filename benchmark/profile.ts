@@ -64,3 +64,31 @@ export function efficiencyReport(rows: (Attempt & { timing?: ReturnType<typeof p
     inspectionPercent: share("inspection"),
   };
 }
+
+// Report what Relay claimed separately from the external outcome. A claim
+// without complete counts cannot establish 100% recorded coverage.
+export function completionCounts(log: string) {
+  const marker = "Completion checks passed · All recorded mandatory checks passed.";
+  const end = log.lastIndexOf(marker);
+  if (end < 0) return;
+  const row = [
+    ...log
+      .slice(0, end)
+      .matchAll(
+        /^Built (\d+)\/(\d+) \([^)]*\) · Checks passed (\d+)\/(\d+) \([^)]*\) · (\d+) failed · (\d+) blocked\r?$/gm,
+      ),
+  ].at(-1);
+  if (!row) return;
+  const [built, requirements, passed, checks, failed, blocked] = row.slice(1).map(Number);
+  if (
+    ![built, requirements, passed, checks, failed, blocked].every(Number.isSafeInteger) ||
+    !requirements ||
+    !checks ||
+    built !== requirements ||
+    passed !== checks ||
+    failed ||
+    blocked
+  )
+    return;
+  return { requirements, checks };
+}

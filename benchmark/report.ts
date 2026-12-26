@@ -1,4 +1,4 @@
-import { profile, efficiencyReport } from "./profile.ts";
+import { completionCounts, profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
 import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -106,9 +106,16 @@ function report(dir: string) {
     if (a.mode === "relay" && a.status === "done" && !a.approved) throw Error("Missing approval");
     const cwd = join(dir, a.run);
     const { failures, unexpected } = verifyTask(task, cwd);
-    const timing = a.mode === "relay" ? profile(readFileSync(cwd + ".log", "utf8"), a) : undefined;
+    const log = readFileSync(cwd + ".log", "utf8");
+    const timing = a.mode === "relay" ? profile(log, a) : undefined;
+    const completion = a.mode === "relay" && a.status === "done" ? completionCounts(log) : undefined;
+    if (a.mode === "relay" && a.status === "done" && !completion)
+      throw Error("Completion lacks final recorded check totals for " + a.run);
     return {
       ...a,
+      category: task.category,
+      complexity: task.complexity,
+      completion,
       timing,
       approvalWaitMs: timing?.approval ?? 0,
       ...usage(a, sessions.get(cwd)!),
@@ -122,6 +129,23 @@ function report(dir: string) {
       {
         revision: manifest?.revision ?? "untracked pilot",
         summary: milestones(records),
+        byTask: Object.fromEntries(
+          [...new Set(records.map((r) => r.task))].map((id) => {
+            const subset = records.filter((r) => r.task === id);
+            const ratios = milestones(subset);
+            const limit = new Map([
+              ["simple", 1.25],
+              ["small", 1.35],
+              ["medium", 1.5],
+              ["large", 1.75],
+              ["complex", 2],
+            ]).get(subset[0].complexity);
+            return [
+              id,
+              { ...ratios, limit, withinCostLimit: !!limit && ratios.tokens <= limit && ratios.time <= limit },
+            ];
+          }),
+        ),
         efficiency: efficiencyReport(records),
         records,
       },
