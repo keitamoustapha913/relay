@@ -428,3 +428,17 @@ test("literal program statements do not count as separate shell commands", () =>
     assert.ok(trace(name+body+"' && "+'echo ok;'.repeat(20)).gaps.some(g=>g.includes("Long command")));
   }
 });
+
+test("Codex double-quoted shell rendering preserves inline code and file dependencies", () => {
+  const project={files:new Map([["main.cjs","module.exports = 2"]]),stamps:new Map(),limited:false};
+  const body='const n=require("./main.cjs");'+'console.assert(n===2);'.repeat(22);
+  const wrapped=(value:string)=>"/bin/bash -lc "+JSON.stringify("node -e '"+value+"'");
+  const trace=(method:string)=>traceMethod(project,{method,output:"ok"});
+  const one=trace(wrapped(body));
+  assert.deepEqual(one.gaps,[]);
+  assert.equal(one.inputs[0][0],"main.cjs");
+  assert.ok(!one.plainRead);
+  assert.ok(trace(wrapped(body.replace("main.cjs","missing.cjs"))).gaps.length);
+  for(const raw of [wrapped(body+"$var"),wrapped(body+"`date`"),wrapped(body)+" && echo ok",wrapped(body).slice(0,-2)])
+    assert.ok(trace(raw).gaps.some(g=>g.includes("Long command")));
+});

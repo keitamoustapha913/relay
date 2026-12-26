@@ -3,6 +3,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, join, relative, isAbsolute, normalize } from "node:path";
 import { digest, safeText, type Snapshot } from "./evidence.ts";
+import { commandText } from "./routine.ts";
 import { safeFile } from "../adaptive/schedule.ts";
 
 export type Reading = {
@@ -144,9 +145,15 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
     // A single literal program argument is not a chain of shell commands.
     // Keep the entire method for semantic review. Decline shell interpreters,
     // substitution, appended commands and ambiguous quoting.
-    const literalShell = reading.method === command ||
+    // Codex may render a single literal argument in double quotes, with
+    // escaped inner quotes. Only decode wrappers accepted by the receipt
+    // parser. Do not treat arbitrary double-quoted shell input as literal.
+    const decoded = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c "/.test(reading.method)
+      ? commandText(reading.method) : reading.method;
+    const literalShell = decoded !== reading.method || reading.method === command ||
       /^(?:\S*\/)?(?:bash|sh|zsh)\s+-[lc]+\s+'(?:[^']|'\\'')*'$/.test(reading.method);
-    const inline = literalShell && depth===0 && line.length <= 1600 && line.match(
+    const program = decoded !== reading.method ? decoded : line;
+    const inline = literalShell && depth===0 && program.length <= 1600 && program.match(
       /^(?:node(?:js)?[ \t]+(?:-e|-p|--eval)|python(?:\d+(?:\.\d+)?)?[ \t]+-c|(?:ruby|perl)[ \t]+-e)[ \t]+'([^']+)'[ \t]*$/,
     );
     if (inline) {
