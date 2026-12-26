@@ -4,7 +4,7 @@ import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { sourceExcerpt } from "./review-error.ts";
 import {performanceMode,groupReviews} from "./performance.ts";
 import { enabled } from "./optimizations.ts";
-import { factBook, factGuide, confirmedFields, expandVerdict } from "./observed-facts.ts";
+import { factBook, factGuide, historyEligible, historyGuide, confirmedFields, expandVerdict } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
 import { core } from "./contracts.ts";
 import { ruleFor, localProbe } from "./local-rules.ts";
@@ -349,7 +349,7 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, concise=false) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, concise=false, history=false) {
   const { id, ...rest } = fields;
   const citations={
     ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
@@ -373,7 +373,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: num
     properties: {
       reviews: {
         type: "array",
-        items: concise ? {anyOf:[confirmedFields(properties), full]} : full,
+        items: concise || history ? {anyOf:[confirmedFields(properties,history), full]} : full,
       },
     },
   };
@@ -648,7 +648,7 @@ export async function evaluateMethods(
     audit.confidence = v.basis === "alternative" || v.basis === "both" ? "high" : "supported";
     if (!accepted(audit)) audit.confidence = "limited";
   }
-  type Job = { edge: boolean; key: string; family: string; data: string; targets: Audit[] };
+  type Job = { journal: boolean; edge: boolean; key: string; family: string; data: string; targets: Audit[] };
   const jobs = new Map<string, Job>();
   const literal = literalFile(spec, project);
   const sealed = spec.protocol?.seal && spec.protocol.seal === core(spec);
@@ -1117,7 +1117,7 @@ export async function evaluateMethods(
       state.reused++;
       continue;
     }
-    jobs.set(key, { edge, data, key, family: pattern, targets: [audit] });
+    jobs.set(key, { journal: !!journalRead, edge, data, key, family: pattern, targets: [audit] });
   }
   const pending = [...jobs.values()];
   const queue = factsFor && spec.protocol && performanceMode("av") && pending.length>1
@@ -1145,6 +1145,10 @@ export async function evaluateMethods(
       payload = next;
       batch.push(queue.shift()!);
     }
+    // Change the reply format only. Keep the original grouping, history,
+    // independent discovery and retry policy for these cases.
+    const shortHistory = process.env.RELAY_HISTORY_REVIEW==="1" && !repair && !!factsFor &&
+      !!spec.protocol && !parallelReview && batch.every(job=>!job.journal && historyEligible(job.data));
     let received = false;
     try {
       signal.throwIfAborted();
@@ -1167,17 +1171,17 @@ export async function evaluateMethods(
         if (s) s.calls++;
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
-          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + (compact ? factGuide : "") + keyGuide + hint + payload,
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + (compact ? factGuide : shortHistory ? historyGuide : "") + keyGuide + hint + payload,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-          reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,compact),
+          reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,compact,shortHistory),
         );
         received = true;
         state.tokens += result.tokens;
         if (s) charge(s, "evidence", result);
         signal.throwIfAborted();
         const partial = reliability("ba") && spec.protocol
-          ? reviewBatch(result.response,batch.length,(row,i)=>parseRow(row,compact ? batch[i].data : undefined)) : undefined;
-        const verdicts = partial?.valid ?? parse(result.response, batch.length, compact ? batch : undefined);
+          ? reviewBatch(result.response,batch.length,(row,i)=>parseRow(row,compact || shortHistory ? batch[i].data : undefined)) : undefined;
+        const verdicts = partial?.valid ?? parse(result.response, batch.length, compact || shortHistory ? batch : undefined);
         return {partial,verdicts};
       };
       const {partial,verdicts}=await ask("");

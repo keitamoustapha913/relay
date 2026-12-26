@@ -117,3 +117,24 @@ test("linked structural proposals preserve scope evidence, source excerpts and c
   if(old===undefined)delete process.env.RELAY_LINKED_PLAN;else process.env.RELAY_LINKED_PLAN=old;
  }
 });
+
+test("history confirmations keep every citation and refuse missing or competing evidence", async()=>{
+  const {historyEligible,historyGuide}=await import("../src/goals/observed-facts.ts");
+  const {jointInspection}=await import("../src/goals/joint-inspection.ts");
+  const input={recentTools:["prior result"],target:{test:{depth:2,required:["name","content"]}},output:{1:"ok"}};
+  const data=JSON.stringify(input);
+  const row={confirmed:"met_relevant_adequate_complete",id:0,basis:"primary",citations:[1,1],
+    facts:[1],observed:"Both properties present",reason:"Full read"};
+  assert.equal(historyEligible(data),true);
+  assert.equal(expandVerdict(row,data).outcome,"met");
+  for(const patch of [{basis:"both"},{citations:{allFrom:1}},{citations:[1]},{concern:"conflict"}])
+    assert.throws(()=>expandVerdict({...row,...patch},data));
+  for(const patch of [{alternative:{}},{gaps:["missing"]},{target:{...input.target,priorFailure:"bad"}},{target:{test:{...input.target.test,depth:3}}}]){
+    const changed=JSON.stringify({...input,...patch});
+    assert.equal(historyEligible(changed),false);
+    assert.throws(()=>expandVerdict(row,changed));
+  }
+  const joint=jointInspection(async p=>({response:p,tokens:1}),"discovery",{});
+  const schema={properties:{reviews:{items:{anyOf:[{}]}}}};
+  assert.equal((await joint.evidence(historyGuide,new AbortController().signal,schema)).response,historyGuide);
+});

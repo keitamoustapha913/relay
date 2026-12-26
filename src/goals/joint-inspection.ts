@@ -1,3 +1,4 @@
+import { historyGuide } from "./observed-facts.ts";
 import type { Inspector } from "./inspection.ts";
 import { metric } from "./performance.ts";
 
@@ -10,7 +11,7 @@ export function jointInspection(read: Inspector, discovery: string, schema: obje
     // Only the low-depth, single-method protocol offers compact confirmations.
     const options = (reviewSchema as { properties?: { reviews?: { items?: { anyOf?: unknown[] } } } })?.properties
       ?.reviews?.items?.anyOf;
-    if (attempted || !options?.length || prompt.length + discovery.length > 18000)
+    if (attempted || prompt.includes(historyGuide) || !options?.length || prompt.length + discovery.length > 18000)
       return read(prompt, signal, reviewSchema);
     attempted = true;
     const result = await read(
