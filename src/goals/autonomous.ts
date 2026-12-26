@@ -267,6 +267,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const directSchema = detail === "compact" ? compactFormat() : undefined;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
   function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
+  // Only proposals from this planning call qualify. Keep the full source,
+  // current instructions and a fresh review even on the abbreviated reply.
+  const reuseProposal = economical || (process.env.RELAY_PLAN_RETAIN==="1" &&
+    eligible(goal) && guidanceMode()==="progressive" && !!staged && !joined);
   let proposal:unknown;
 
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = concise
@@ -278,7 +282,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
         const advice = extra && combine ? "\nSpell out significant formatting differences in words. Example descriptions are compared with whitespace collapsed." : extra || detail === "extended" ? "" : "\n"+planningAdvice+(compact ? "\n"+(linkedPlanning()?linkedAdvice:directAdvice) : "");
         // Extended corrections must meet the same minimum strategy shape as compact plans.
         if (economical && extra) constrainStrategy();
-        const repair = economical && extra ? correction(schema,proposal) : undefined;
+        const repair = reuseProposal && extra ? correction(schema,proposal) : undefined;
         const result = (compact && joined && "result" in joined ? joined.result : undefined) ?? await read(prompt(!!extra)+extra+advice+(repair?"\n"+repair.guide:"")+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),repair?.schema || compact || schema);
         if (compact && Array.isArray(result.requirements)) {
           try {
@@ -288,9 +292,9 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
             result.requirements = undefined;
           }
         }
-        if(repair)return {...repair.expand(result),needs:result.needs??result.review?.questions};
-        if(economical)proposal=structuredClone(result);
-        return {...result, needs: result.needs ?? result.review?.questions};
+        const full=repair ? repair.expand(result) : result;
+        if(reuseProposal)proposal=structuredClone(full);
+        return {...full, needs: full.needs ?? full.review?.questions};
       },
         ()=>feed?.start("Rechecking the original wording before approval","Planner"),signal,plannerCritic())
     : await read(prompt(false),schema);

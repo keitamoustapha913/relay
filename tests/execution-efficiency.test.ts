@@ -283,3 +283,21 @@ test("shared observations preserve the action and each edge explanation without 
       )([group], []),
     );
 });
+
+test("a second repair retains the revised requirement and requires a fresh review", () => {
+  const first = correction(schema, old)!.expand({
+    requirements: [{retain:1},{text:"retain originals"}],
+    review:{resolved:["corrected scope"]},
+    steps:["read","write"],
+    stepTargets:[[1],[2]],
+  });
+  const second=correction(schema, first)!.expand({
+    requirements:[{text:"save locally"},{retain:2}],
+    steps:{unchanged:true},
+    stepTargets:{unchanged:true},
+    review:{resolved:["confirmed both corrections"]},
+  });
+  assert.equal(second.requirements[1].text,"retain originals");
+  assert.deepEqual(second.steps,["read","write"]);
+  assert.deepEqual(second.review.resolved,["confirmed both corrections"]);
+});
