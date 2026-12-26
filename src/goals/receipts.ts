@@ -43,6 +43,17 @@ export function resolve(value: string, tools: Evidence[], method?: string) {
     return;
   return hit;
 }
+// Translate an exact fragment to the existing one-turn event capability.
+// A match never certifies the claim. The reviewer gets the complete result.
+export function quotedResult(source:string, tools:Evidence[]){
+  const quote=source.slice("@output:".length).trim();
+  if(!source.startsWith("@output:") || quote.length<8 || quote.length>800)return;
+  const hits=tools.filter(t=>t.kind==="observed" && t.text.includes(quote));
+  if(hits.length!==1)return;
+  const item=hits[0], id=names.get(item);
+  if(!id?.startsWith("@E") || resolve(id,tools)!==item)return;
+  return id;
+}
 export function bindComparison(target: object, t: Evidence) {
   const pair = comparisons.get(t);
   if (pair) comparisons.set(target, pair);
@@ -60,7 +71,9 @@ export function receiptGuide(goal: Goal, backend: Backend) {
       f.copy && eligible(f.original) ? ["@F" + (i + 1) + "=" + eligible(f.original)] : [],
     ) ?? [];
   return (
-    (backend === "agents"
+    (backend === "codex" && process.env.RELAY_OUTPUT_QUOTE==="1" && evidenceMode("ay")
+      ? "For shared verification source prefer @output: followed by a distinctive exact 8–800 character fragment of successful output from this turn. Include no secrets. Relay uses the complete matching event. For full receipt fields quote actual output without that prefix or use @method with the exact unique command. Use a number such as @E1 only when certain of the command order. Never guess tool numbers. Silent success shows exit 0 only. Keep failures visible."
+      : backend === "agents"
       ? "For each current verification check, use the exact displayed Relay receipt ID (ref-...) from a successful command in this turn. If none is displayed, quote the exact output. Report each check with its ID and version separately from plan evidence."
       : "For receipt use @method with the exact unique command, or @E1, @E2 etc. in completion order counting ALL commands and tool calls this turn, even listings. Cite successful complete results only. Silent success shows exit 0 only. Keep failures visible.") +
     (files.length

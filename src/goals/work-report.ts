@@ -1,5 +1,5 @@
 import { evidenceMode } from "./evidence-mode.ts";
-import { reference, resolve } from "./receipts.ts";
+import { reference, resolve, quotedResult } from "./receipts.ts";
 import { localProbe } from "./local-rules.ts";
 import { commandText } from "./routine.ts";
 import type { Evidence } from "./evidence.ts";
@@ -278,13 +278,15 @@ export function workReport(
         const { source, ...rest } = group;
         if (typeof source !== "string" || "method" in rest || "receipt" in rest)
           throw Error("Invalid result reference.");
-        const ref = reference(source);
-        const t = ref ? resolve(source, tools) : undefined;
+        const quoted=process.env.RELAY_OUTPUT_QUOTE==="1" && source.startsWith("@output:");
+        const key=quoted ? quotedResult(source,tools) : source;
+        const ref = quoted || reference(source);
+        const t = ref && key ? resolve(key, tools) : undefined;
         unresolved = ref && !t;
         group = {
           ...rest,
           method: ref ? t?.method || "Unavailable tool result" : source,
-          receipt: ref && t ? source : "",
+          receipt: ref && t ? key : "",
         };
       }
       const { artifact, method, receipt, passes } = group;

@@ -307,3 +307,31 @@ test("workspace comparison requires complete independent inventories and tracks 
  assert.equal(workspaceComparison(hidden),undefined);
  assert.equal(compareWorkspace(hidden),undefined);
 });
+
+test("exact output fragments link to one complete witnessed event, never a partial or competing match",t=>{
+ const old=process.env.RELAY_OUTPUT_QUOTE;
+ process.env.RELAY_OUTPUT_QUOTE="1";
+ t.after(()=>{if(old===undefined)delete process.env.RELAY_OUTPUT_QUOTE;else process.env.RELAY_OUTPUT_QUOTE=old});
+ if(!evidenceMode("ax")||!evidenceMode("ay"))return;
+ const event=(n:number,command:string,aggregatedOutput:string)=>{
+  const item=toolEvidence({type:"commandExecution",cwd:root,command,aggregatedOutput,status:"completed",exitCode:0},"workspace-write")!;
+  nameResult(item,n);
+  return item;
+ };
+ const run=event(5,"node test.js","12 examples passed\n1 error found");
+ const other=event(7,"cat file.txt","file contents");
+ const expand=workReport([{id:"a",version:2} as Check]);
+ const get=(source:string,tools:Evidence[])=>{
+  const result=expand([{artifact:"main.js",source,passes:[{id:"a",observed:"examples checked"}]}],tools);
+  assert.ok(Array.isArray(result));
+  return result[0];
+ };
+ const source="@output:12 examples passed";
+ const report=get(source,[other,run]);
+ assert.equal(report.receipt,"@E5");
+ assert.equal(resolve(report.receipt,[other,run])?.text,"12 examples passed\n1 error found");
+ for(const tools of [[other],[{...run}],[run,event(6,"node other.js","12 examples passed")],[run,event(6,"node test.js","failed again")],[run,event(6,"node other.js","12 examples passed"+"x".repeat(1700))]])
+   assert.equal(get(source,tools).result,"unknown");
+ for(const invalid of ["@output:passed","@output:12 EXAMPLES passed","@output:@E5"])
+   assert.equal(get(invalid,[run]).result,"unknown");
+});
