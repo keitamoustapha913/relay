@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { prepare, verifyReviewed, reviewed } from "../benchmark/review.ts";
 import { tasks } from "../benchmark/tasks.ts";
 test("Every category has five distinct tasks and rubric coverage", () => {
-  assert.equal(tasks.length, 45);
+  assert.equal(tasks.length, 50);
   for (const category of new Set(tasks.map((t) => t.category)))
     assert.equal(tasks.filter((t) => t.category === category).length, 5);
   for (const t of reviewed) assert.ok(t.criteria.length >= 3);

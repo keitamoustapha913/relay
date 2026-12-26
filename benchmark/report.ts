@@ -1,3 +1,4 @@
+import type { StreamRecord } from "./streams.ts";
 import { completionCounts, profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
 import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
@@ -7,6 +8,7 @@ import { tasks, verifyTask } from "./tasks.ts";
 import { milestones, type Attempt } from "./milestones.ts";
 
 type RecordInfo = Omit<Attempt, "fresh" | "cached" | "output" | "requests" | "quality"> & {
+  stream?: StreamRecord;
   revision?: string;
   start: number;
   approved: boolean;
@@ -99,13 +101,19 @@ function report(dir: string) {
       sessions.get(cwd)?.push(data);
     }
   const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const streamHashes = new Map<string, string>();
   const records = attempts.map((a) => {
     const task = tasks.find((t) => t.id === a.task);
     if (!task || hash(task.prompt) !== a.promptHash || hash(JSON.stringify(task.initial)) !== a.fixtureHash)
       throw Error("Task changed");
     if (a.mode === "relay" && a.status === "done" && !a.approved) throw Error("Missing approval");
     const cwd = join(dir, a.run);
-    const { failures, unexpected } = verifyTask(task, cwd);
+    const { failures, unexpected } = verifyTask(task, cwd, a.stream, a.elapsedMs);
+    if (a.stream) {
+      if (streamHashes.has(a.task) && streamHashes.get(a.task) !== a.stream.hash)
+        throw Error("Stream inputs differ");
+      streamHashes.set(a.task, a.stream.hash);
+    }
     const log = readFileSync(cwd + ".log", "utf8");
     const timing = a.mode === "relay" ? profile(log, a) : undefined;
     const completion = a.mode === "relay" && a.status === "done" ? completionCounts(log) : undefined;

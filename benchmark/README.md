@@ -1,6 +1,6 @@
 # Relay Benchmark 1.0 development trials
 
-[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 45 tasks covering nine categories. It cannot certify the release.
+[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 50 tasks covering ten categories. It cannot certify the release.
 
 Run from the Relay checkout with Node 24, dependencies installed, Python 3 for independent JSON comparisons and a signed-in Codex CLI. The first command makes paid or quota-consuming requests. It prints a private temporary directory. Substitute that path in the second command.
 
@@ -20,10 +20,13 @@ node benchmark/report.ts /tmp/relay-v1-EXAMPLE
 | Frontend | tasks, catalog, budget, quiz, planner |
 | Research and writing | incident, migration, comparison, release-notes, audit |
 | Complex specifications | exports, release, membership, inventory, quota |
+| Long-running goals | balance, peaks, crossings, rolling, streak |
 
 For program trials, use Linux with Bubblewrap and unprivileged user namespaces available. The evaluator runs each generated module in its own sandbox with no external network, no inherited credentials or writable host directories, and a 3.5 second limit. The benchmark fails if the sandbox is unavailable. The regular unit suite skips sandbox-dependent tests on unsupported hosts.
 
-The runner accepts only fixed fixtures. It creates a fresh directory per attempt and sends a single approval to Relay when a plan is ready. It never answers clarification questions. Each pair runs concurrently. The elapsed time includes service delays and excludes the measured approval wait. A timeout ends a run after 550 seconds. Use this limit only for short tasks.
+The runner accepts only fixed fixtures. It creates a fresh directory per attempt and sends a single approval to Relay when a plan is ready. It never answers clarification questions. Each pair runs concurrently. The elapsed time includes service delays and excludes the measured approval wait. Short tasks time out after 550 seconds. The five stream tasks allow 40 minutes each.
+
+Stream tasks use a producer outside the model workspaces. It releases one signed reading every minute from minute 5 through minute 34. Both systems receive identical values for all three trials. The observer checks each output prefix 55 seconds after each release and checks the final files separately. The simulated-clock tests exercise the observer only. These tasks do not replace the required 12-hour and 24-hour endurance runs. All 50 development definitions are public, so reserve independently chosen hidden tasks for final evaluation.
 
 The report needs the original workspaces and local Codex session logs. It checks recorded model settings, counts native response records, includes read-only Luna inspections in Relay's totals and separates cached input from new input. The planning and inspection timers measure entire stages. Inspection includes genuine testing and cannot be equated to verification administration. Milestones cover section 7 only. A failed or paused run remains in the denominator even if it produced a correct file.
 

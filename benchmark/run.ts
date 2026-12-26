@@ -1,3 +1,4 @@
+import { observe, readings, streamTimeout } from "./streams.ts";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync, mkdtempSync, appendFileSync, globSync, readFileSync } from "node:fs";
@@ -18,6 +19,7 @@ function sourceHash() {
   return sum.digest("hex");
 }
 const revision = sourceHash();
+const feeds = new Map<string, number[]>();
 async function run(folder: string, task: Task, trial: number, mode: "codex" | "relay") {
   if (sourceHash() !== revision) throw Error("Relay changed during the benchmark. Keep runs separate.");
   const run = randomUUID();
@@ -27,6 +29,8 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
   const log = cwd + ".log";
   const relay = mode === "relay";
   const start = Date.now();
+  if (task.category === "long" && !feeds.has(task.id)) feeds.set(task.id, readings());
+  const endStream = task.category === "long" ? observe(task, cwd, feeds.get(task.id)!, start) : undefined;
   const child = spawn(
     relay ? process.execPath : join(root, "node_modules/.bin/codex"),
     relay
@@ -75,10 +79,13 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
     if (relay) child.stdin.end("/exit\n");
     force = setTimeout(terminate, 5000);
   }
-  const limit = setTimeout(() => {
-    finish("timeout");
-    terminate();
-  }, 550000);
+  const limit = setTimeout(
+    () => {
+      finish("timeout");
+      terminate();
+    },
+    endStream ? streamTimeout : 550000,
+  );
   child.stdin.on("error", () => {});
   child.stderr.on("data", (b) => appendFileSync(log, b, { mode: 0o600 }));
   child.stdout.setEncoding("utf8");
@@ -109,6 +116,7 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
     clearTimeout(force);
   }
   const attempt = {
+    stream: endStream?.(),
     run,
     task: task.id,
     trial,
