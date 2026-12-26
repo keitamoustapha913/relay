@@ -140,3 +140,14 @@ test("separate later inspections and interrupted work without double counting", 
   assert.throws(() => inspectionRounds(log.replace("evidence.end", "discovery.end"), attempt));
   assert.throws(() => inspectionRounds(log.replace("inspection.start", "other.start"), attempt));
 });
+
+test("snapshot diagnostics separate mixed calls, new turns and independent readers",async()=>{
+ const {planningReads}=await import("../benchmark/planning-reads.ts");
+ const [turn,usage]=session("a","primary","read-only").split("\n");
+ const path="/home/example/.codex/terminal-goals/specifications/12345678-1234-1234-1234-123456789abc/F1.js";
+ const tool=(cmd:string)=>JSON.stringify({type:"response_item",payload:{type:"custom_tool_call",name:"exec",input:"text((await tools.exec_command({cmd:'"+cmd+"'})).output)"}});
+ const read=tool("cat "+path);
+ const mixed=tool("cat "+path+" main.js");
+ const result=planningReads([[turn,read,usage,mixed,usage,read,tool("pwd"),usage,read,turn,usage].join("\n"),[turn,read,usage].join("\n"),session("b"),session("c","gpt-6-luna","read-only","low")]);
+ assert.deepEqual(result,{requests:5,tokens:60,mentions:4,only:2,repeated:1,onlyTokens:24,onlyFresh:10,onlyOutput:4});
+});

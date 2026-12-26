@@ -408,3 +408,20 @@ recorded four directory names matching setup and cleanup with zero file
 events. Editing the existing target recorded its name. Creating and
 removing a second file increased the withheld file-name count to one.
 The matching directory pattern remained visible in all three samples.
+
+### Planning requests for saved originals
+
+[15 archived median attempts](planning-reads.json) had 95 primary read-only
+requests and 1,756,018 tokens. The counts match each archived planner total.
+Among them 33 requests issued a tool call mentioning a saved source path.
+28 issued only a single literal command to read a snapshot, including
+13 repeats within an attempt across planning sessions. Those 28 requests
+accounted for 389,334 tokens, of which 386,755 were fresh input.
+
+The report recognizes only simple Codex exec wrappers around a literal
+cat command. It never runs the recorded input. This measures the request
+that issued the command. Its full cost is not the possible savings, since
+each independent reader still needs its own opening request and must see
+the original. A useful comparison would supply small, safe, digest-checked
+originals directly to both readers and measure the follow-up requests,
+with unchanged access to the saved copy and live project.

@@ -1,3 +1,4 @@
+import {planningReads} from "./planning-reads.ts";
 import { boundaries } from "./boundaries.ts";
 import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
@@ -158,6 +159,7 @@ function report(dir: string) {
       completion,
       timing,
       inspections: timing ? inspectionRounds(log, a) : undefined,
+      planningReads: timing ? planningReads(sessions.get(cwd)!) : undefined,
       approvalWaitMs: timing?.approval ?? 0,
       ...measured,
       quality: !failures.length && !unexpected.length && !extra?.failures.length,
