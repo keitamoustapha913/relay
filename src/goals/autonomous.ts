@@ -93,9 +93,12 @@ export function planSchemaForWork(steps?:number) {
 // filenames into prompts or infer that access or external inputs are available.
 function planningContext(goal: Goal) {
   let context = "";
+  if (goal.specification?.files?.length) {
+    context += " Preserve explicit rules and constants in supplied specifications. For input data, state the transformation and check it against the original input. Label derived values as examples for that snapshot, never as fixed requirements. Keep chosen tools separate from required outcomes.";
+  }
   if (inlineSource(goal)) {
     checkOriginal(goal);
-    context =
+    context +=
       "The tagged request is the complete saved source P. Compare directly with that text. No external specification to reopen.";
     if (!/\d/.test(goal.objective))
       context += " No literal digits. Keep written quantities verbatim in checks. Use groups=[] for them.";
