@@ -43,16 +43,19 @@ export function fullHistory(history: Message[], goal: Goal) {
 // model output. Publish a new dictionary only after a successful checkpoint.
 export function workingContext() {
   let prior: string | undefined,
+    approved: { text: string; id: number } | undefined,
     lines = new Set<string>(),
     known = new Map<string, number>(),
     serial = 0;
   return {
     reset() {
       prior = undefined;
+      approved = undefined;
       lines.clear();
       known.clear();
     },
-    prepare(input: UserInput[], key: string | undefined, firstGuide: number, enabled: boolean) {
+    prepare(input: UserInput[], key: string | undefined, firstGuide: number, enabled: boolean, criteria = "") {
+      let current: typeof approved;
       const same = !!key && key === prior;
       const next = new Set<string>(),
         refs = new Map<string, number>();
@@ -63,6 +66,27 @@ export function workingContext() {
       const packet = input.map((item, index) => {
         if (item.type !== "text") return item;
         original += item.text.length;
+        const originalLines = item.text.split("\n");
+        for (const line of originalLines) {
+          next.add(line);
+          if (same && lines.has(line)) repeated += line.length;
+        }
+        // The last pre-guide item is the application-generated plan. Only
+        // reference its unique, complete, immutable verification section.
+        const offset = enabled && index === firstGuide - 1 && criteria.length >= 512
+          ? item.text.indexOf(criteria) : -1;
+        if (offset >= 0 && item.text.lastIndexOf(criteria) === offset) {
+          const reuse = same && approved?.text === criteria ? approved : undefined;
+          current = reuse ?? { text: criteria, id: ++serial };
+          const label = "Approved checks C" + current.id;
+          const replacement = reuse
+            ? label + " unchanged. Apply every earlier criterion. Request the full handoff if unavailable."
+            : "[" + label + "]\n" + criteria;
+          if (reuse) reused += criteria.length;
+          const text = item.text.slice(0,offset) + replacement + item.text.slice(offset+criteria.length);
+          sent += text.length;
+          return { ...item, text };
+        }
         const chunks: string[] = [];
         let pending: number[] = [];
         function flush() {
@@ -70,9 +94,7 @@ export function workingContext() {
             chunks.push("Apply unchanged earlier guidance " + pending.map((id) => "G" + id).join(", ") + ".");
           pending = [];
         }
-        for (const line of item.text.split("\n")) {
-          next.add(line);
-          if (same && lines.has(line)) repeated += line.length;
+        for (const line of originalLines) {
           if (enabled && index >= firstGuide && line.length >= 160) {
             const id = same ? known.get(line) : undefined;
             if (id !== undefined) {
@@ -102,6 +124,7 @@ export function workingContext() {
         stats,
         commit(id: string) {
           prior = id;
+          approved = current;
           lines = next;
           known = refs;
         },

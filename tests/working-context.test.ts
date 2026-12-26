@@ -146,3 +146,24 @@ test("a resumed worker receives requested context in the same turn and flags nat
   assert.equal(result.compacted, true);
   await assert.rejects(run("reject"), /Could not deliver/);
 });
+
+test("only the exact approved verification section survives a confirmed same-session checkpoint",()=>{
+  const memory=workingContext();
+  const block=rule.repeat(4);
+  const send=(id?:string, criteria=block, plan="before\n"+criteria+"\nafter")=>
+    memory.prepare([text(block),text(plan)],id,2,true,criteria);
+  const initial=send();
+  assert.equal(send("worker").stats.reused,0);
+  initial.commit("worker");
+  const next=send("worker");
+  assert.equal(next.stats.reused,block.length);
+  assert.deepEqual(next.packet[0],text(block));
+  assert.deepEqual(next.packet[1],text("before\nApproved checks C1 unchanged. Apply every earlier criterion. Request the full handoff if unavailable.\nafter"));
+  next.commit("worker");
+  assert.equal(send("worker").stats.reused,block.length);
+  assert.equal(send("worker",block+"!").stats.reused,0);
+  assert.equal(send("other").stats.reused,0);
+  assert.equal(send("worker",block,block+block).stats.reused,0);
+  memory.reset();
+  assert.equal(send("worker").stats.reused,0);
+});

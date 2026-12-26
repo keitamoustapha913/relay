@@ -1,7 +1,7 @@
 import {performanceMode} from "./performance.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { sharedSchema } from "./work-report.ts";
-import { checkContext, workerChecks } from "./work-context.ts";
+import { checkContext, workerChecks, sharedProofs } from "./work-context.ts";
 import { guidanceMode, verificationInstructions } from "./guidance.ts";
 import { methodForRule, ruleFor, localProbe } from "./local-rules.ts";
 import { caseLines } from "./adjudication.ts";
@@ -998,9 +998,11 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
     status !== "passed" && required ? targets(c) : null,
     needed || report?.limitation || report?.observed.slice(0, 200),
   ]);
-  const compactWorker = process.env.RELAY_WORKER_TABLE==="1" && !planner && !full &&
+  const compactWorker = !planner && !full &&
     guidanceMode()==="progressive" && !!goal.autonomous?.approved && !goal.pair && !goal.adaptive;
-  const context = compactWorker ? workerChecks(items) : checkContext(items, full || guidanceMode() === "original");
+  const context = compactWorker && process.env.RELAY_SHARED_PROOFS==="1" ? sharedProofs(items)
+    : compactWorker && process.env.RELAY_WORKER_TABLE==="1" ? workerChecks(items)
+    : checkContext(items, full || guidanceMode() === "original");
   const open = selected.filter(i => i.status !== "passed");
   const focused = evidenceMode("ay") && !planner && !full && guidanceMode()==="progressive" &&
     !!goal.autonomous?.recovery && !spec.integrityIssue && !scan?.issues.length && !scan?.limited &&

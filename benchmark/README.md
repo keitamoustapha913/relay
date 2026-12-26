@@ -190,3 +190,16 @@ The subsequent `RELAY_OUTPUT_QUOTE=1` experiment allows shared source fields to 
 All Relay runs timed out at 550 seconds, so the 28.99× measured time ratio excludes any time needed to finish. Token usage rose from 17.52× to 21.05× relative to the respective CLI runs, with no change in request count. These three pairs cannot isolate the effect of output references. Keep the option off by default.
 
 Workers consumed 2,281,096 tokens, including 2,016,823 cached input tokens. Planning used 384,587 tokens and inspection used 144,504. The first run included five command-chain objections. The second spent 201 seconds planning and saved no verification reports before timeout. The third lacked evidence for historical file operations. Subsequent changes to literal command tracing and optional workspace event observation are covered by local tests only. File notifications can miss changes and cannot prove an exclusive edit history.
+
+## Reusing approved checks in follow-up turns
+
+The experimental setting `RELAY_SHARED_PROOFS=1` uses compact string references only within proof fields when they save space. It also labels an exact approved verification section for reuse after a successful checkpoint in the same worker session. Changed sections, resets, ambiguous matches and session switches require full text again. The saved plan and on-demand full handoff stay complete.
+
+Offline replay used worker prompts from the three exact-output debugging runs above. It reconstructed the check rows from their existing dictionaries and compared decoded results with every original row. The plan simulation extracted verification sections between the two generated headings and assumed successful checkpoints between consecutive prompts within the same native worker session.
+
+| Input | Previous characters | Experimental characters | Reduction |
+| --- | ---: | ---: | ---: |
+| 148 check entries across 10 tables, including repeats | 96,067 | 82,820 | 13.8% |
+| 10 plan handoffs, five identical sections reused | 220,894 | 140,731 | 36.3% |
+
+These are separate text measurements. Runtime resets may reduce reuse. The replay does not measure native context processing, tokens, model comprehension, completion or elapsed time. The option remains off by default.
