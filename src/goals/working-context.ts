@@ -54,7 +54,7 @@ export function workingContext() {
       lines.clear();
       known.clear();
     },
-    prepare(input: UserInput[], key: string | undefined, firstGuide: number, enabled: boolean, criteria = "") {
+    prepare(input: UserInput[], key: string | undefined, firstGuide: number, enabled: boolean, criteria = "", liveHeader = "") {
       let current: typeof approved;
       const same = !!key && key === prior;
       const next = new Set<string>(),
@@ -73,6 +73,23 @@ export function workingContext() {
         }
         // The last pre-guide item is the application-generated plan. Only
         // reference its unique, complete, immutable verification section.
+        if (enabled && index === firstGuide - 1 && liveHeader && criteria.length >= 512) {
+          // A fresh worker received the equivalent complete live table instead
+          // of the display copy. Label the table without changing source text.
+          const start = item.text.indexOf(liveHeader);
+          if (start >= 0 && start === item.text.lastIndexOf(liveHeader) &&
+              criteria.startsWith(liveHeader + "\n\n") && !item.text.includes(criteria)) {
+            current = { text: criteria, id: ++serial };
+            const end = start + liveHeader.length;
+            const text = item.text.slice(0,end) +
+              "\n[Approved checks C" + current.id + "] All current checks in the verification guide below represent these approved criteria." +
+              item.text.slice(end);
+            sent += text.length;
+            return { ...item, text };
+          }
+          sent += item.text.length;
+          return item;
+        }
         const offset = enabled && index === firstGuide - 1 && criteria.length >= 512
           ? item.text.indexOf(criteria) : -1;
         if (offset >= 0 && item.text.lastIndexOf(criteria) === offset) {

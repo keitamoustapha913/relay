@@ -167,3 +167,29 @@ test("only the exact approved verification section survives a confirmed same-ses
   memory.reset();
   assert.equal(send("worker").stats.reused,0);
 });
+
+test("a confirmed live table can supply the approved criteria on the first follow-up", () => {
+  const memory = workingContext();
+  const header = "## How I will check the work";
+  const criteria = header + "\n\n" + rule.repeat(4);
+  const initial = (plan = header) =>
+    memory.prepare([text(plan), text("VER-0001 complete live check")], undefined, 1, true, criteria, header);
+  const retry = (id = "worker", block = criteria) =>
+    memory.prepare([text("new instruction"), text(block), text("VER-0001 unresolved")], id, 2, true, block);
+  const sent = initial();
+  assert.match(JSON.stringify(sent.packet), /Approved checks C1/);
+  assert.equal(retry().stats.reused, 0);
+  sent.commit("worker");
+  const next = retry();
+  assert.equal(next.stats.reused, criteria.length);
+  assert.deepEqual(next.packet[0], text("new instruction"));
+  assert.deepEqual(next.packet[2], text("VER-0001 unresolved"));
+  assert.equal(retry("other").stats.reused, 0);
+  assert.equal(retry("worker", criteria + " revised").stats.reused, 0);
+  memory.reset();
+  assert.equal(retry().stats.reused, 0);
+  for (const ambiguous of [header + header, "missing", criteria]) {
+    initial(ambiguous).commit("worker");
+    assert.equal(retry().stats.reused, 0);
+  }
+});

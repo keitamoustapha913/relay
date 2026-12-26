@@ -342,3 +342,28 @@ Relay now sends just the affected cases on its one repair attempt. None
 of the 119 archived prompts starting with "Review each untrusted case"
 under the local relay-v1 runs included the invalid-reference repair
 instruction. This change cannot explain or remove the measured delays.
+
+### First follow-up after a complete live handoff
+
+Under `RELAY_SHARED_PROOFS=1`, a fresh worker receiving all the approved
+criteria as live checks can now reference them on its first follow-up.
+Previously only a full display copy initialized this reference. The live
+table must cover the approved plan, every offered ID must be in the guide,
+and the normal uncompacted same-worker checkpoint must succeed. Changed
+criteria and missing checkpoints require the full display copy. Current
+verification findings and the full handoff on demand remain available.
+
+Offline sizing replay using the first two saved worker messages per median
+attempt at revision prefix `dde3e18e`. Given a confirmed checkpoint,
+the working-context formatter replaces the prior display label and
+criteria section. Other text is held fixed, including earlier guidance
+references. The initial label adds 107 characters per attempt.
+
+| First follow-up | Archived characters | Replay characters |
+| --- | ---: | ---: |
+| 1 | 58,905 | 35,867 |
+| 2 | 56,772 | 40,355 |
+| 3 | 62,997 | 45,508 |
+
+The three follow-ups shrink by 30.6% together. This isolates text size.
+It does not measure total native input, cache hits, correctness or time.

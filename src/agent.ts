@@ -1210,9 +1210,14 @@ relay --version        Show the installed version`);
             : withObservations(goal,goal.autonomous ? (offer ? withReview(work) : work) : goal.specification ? defaultGoalSchema : checkpointSchema);
           if (delta && !privateTurn && worker) context=readContext(worker);
           if (fresh || messages.pending.length || (!privateTurn && (!context || lowContext()))) working.reset();
-          const criteria = delta && selective && planInput && !covered && process.env.RELAY_SHARED_PROOFS==="1"
+          const criteria = delta && selective && planInput && process.env.RELAY_SHARED_PROOFS==="1"
             ? planLines(goal.specification).join("\n\n") : "";
-          const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta, criteria);
+          // coversPlan establishes that the complete live table represents the
+          // approved checks. A later turn can reference that table only after
+          // the normal same-worker, uncompacted checkpoint is committed.
+          const liveHeader = criteria && covered && offer && offer.every(c=>guide.includes(c.id))
+            ? planLines(goal.specification,false).join("\n\n") : "";
+          const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta, covered && !liveHeader ? "" : criteria, liveHeader);
           let actual:string|undefined;
           const detail=()=>[
             verificationGuide(goal, planning, undefined, true),
