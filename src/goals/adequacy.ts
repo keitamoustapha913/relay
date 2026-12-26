@@ -350,7 +350,7 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, concise=false, history=false) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, concise=false, history=false, primaryOnly=false) {
   const { id, ...rest } = fields;
   const citations={
     ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
@@ -363,6 +363,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: num
     observed: str,
     outcome: options(...outcomes),
     ...rest,
+    ...(primaryOnly ? { basis: options("primary", "neither") } : {}),
     rule: options("", ...ids),
     ...(edge ? { edge: options(...edgeResults) } : {}),
   };
@@ -382,7 +383,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: num
 const prompt = `Review each untrusted case independently. One review per id. First extract decisive facts (integer output keys of THIS case) and observed (brief, no private values). Then compare original rules, claim, method and outcome. Check scope, conditions, definitions, exceptions, omissions, indirect effects and contradictions. Claims/examples are not proof.
 Only direct consistent proof is met/supported. Observed breach even if denied = violation/unsupported. Missing proof, proxy or wrong test = unverified. Incompatible evidence = conflict. Weak tests alone never prove a violation. Brief reason required. For rejection cite exact rules[].id, concern evidence (concrete gap or breach), coverage (incomplete population) or ambiguity (grounded alternative readings). Explain gap, counterexample and safe next check before editing unless breach proven. Otherwise concern none, rule empty. Ignore speculative extra scope.
 Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
-Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
+Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Implementation details and outputs of one method belong to primary. Use both only for two independently sufficient methods. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
 function parseRow(row: Record<string, unknown>, data?: string): Verdict {
   const { edge, ...v } = data ? expandVerdict(row, data) : row;
@@ -1166,6 +1167,11 @@ export async function evaluateMethods(
         return Object.keys({...output, ...alternative?.output}).map(Number);
       });
       const counts=batch.map(citationCount);
+      // The inspector cannot cite a second method when none was observed.
+      // Keep post-response validation independent, including for mixed batches.
+      const primaryOnly = batch.every(job => job.targets.length && job.targets.every(
+        audit => constraints.get(audit)?.alternative === false));
+
       const citationGuide=spec.protocol
         ? "Required citation counts by case ID: "+JSON.stringify(counts)+". For each supported finding, every position needs a positive key from that case. Reuse keys. Zero means missing evidence and requires an unsupported or uncertain conclusion.\n" : "";
       const keyGuide = citationGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";
@@ -1177,7 +1183,7 @@ export async function evaluateMethods(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
           prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + (compact ? factGuide : shortHistory ? historyGuide : "") + keyGuide + hint + payload,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-          reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,compact,shortHistory),
+          reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,compact,shortHistory,primaryOnly),
         );
         received = true;
         state.tokens += result.tokens;

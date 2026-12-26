@@ -213,8 +213,9 @@ test("a missing method needs a distinct successful alternative; a repeated scrip
   let seen = "";
   await reviewMethods(
     g.specification!,
-    async (p) => {
+    async (p, _signal, schema) => {
       seen = p;
+      assert.match(JSON.stringify(schema), /"basis":\{"type":"string","enum":\["primary","alternative","both","neither"\]/);
       return respond({ basis: "alternative", reason: "The original guide lists both contacts." });
     },
     signal,
@@ -247,7 +248,12 @@ test("assumptions and unsupported confidence cannot be overruled by a positive c
   ]) {
     const g = make();
     submit(g, [command("node check.js")]);
-    await reviewMethods(g.specification!, async () => respond(v), signal, snapshot(root));
+    let schemaText = "";
+    await reviewMethods(g.specification!, async (_p, _signal, schema) => {
+      schemaText = JSON.stringify(schema);
+      return respond(v);
+    }, signal, snapshot(root));
+    assert.match(schemaText, /"basis":\{"type":"string","enum":\["primary","neither"\]/);
     assert.equal(completion(g).state, "checks");
     assert.equal(audit(g).confidence, "limited");
   }
