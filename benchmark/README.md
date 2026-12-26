@@ -456,3 +456,24 @@ their original sample names, up to 32 at a time. Separately, setting
 small verified original sources in eligible progressive autonomous runs.
 The second reader receives no draft. This also applies to the existing
 5BD efficiency option. Neither change was in the live comparison above.
+
+### Restricted file edit probe
+
+Run `node benchmark/scoped-edit.ts` on Linux with system Python 3 and
+Codex workspace sandbox support. Add `--live` for one read-only Astra
+medium worker with a dynamic edit tool. The experiment preselects one
+existing top-level text file and its original digest. The tool takes
+replacement text only and runs a fixed writer under workspace permissions.
+Before writing it checks the open file identity, link count and digest.
+It writes in place, verifies the result and attempts restoration on ordinary
+write failures. A crash during writing or a simultaneous external editor
+can still damage or change the file. This is not a general filesystem audit.
+
+The local sandbox rejected a direct named profile with a single writable
+file because its setup attempted to create metadata beneath that file.
+The alternative probe passed. A standalone read-only shell could not
+modify the sibling. The live worker updated the target once and the
+external check confirmed both files and the final newline. The saved
+session showed four requests, 54,563 tokens and read-only access. Worker
+time was 13.764 seconds excluding the preliminary denial probe. This
+exercises tool delivery only, outside the full autonomous workflow.

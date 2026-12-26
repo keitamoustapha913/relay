@@ -66,7 +66,7 @@ export const tools=[
     inputSchema:{type:"object",properties:{text:{type:"string"}},required:["text"],additionalProperties:false}}
 ] as const;
 export const codexGuardTools=tools.map(t=>({...t,type:"function"}));
-export type Protection={key:string;guide:()=>string;call:(name:string,args:any,signal:AbortSignal)=>Promise<string>};
+export type Protection={tools?:object[];key:string;guide:()=>string;call:(name:string,args:any,signal:AbortSignal)=>Promise<string>};
 
 // Explicit host configuration only. No project-discovered executable or model-selected path.
 export function protection(home:string,backend:Backend,run:string,path=process.env.RELAY_GUARD):Protection|undefined{

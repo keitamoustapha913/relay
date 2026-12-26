@@ -52,6 +52,9 @@ export async function goalTurn(
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
   outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(), detail?: () => string,
 ) {
+  const boundEditor=messages.guard?.tools;
+  if(boundEditor && (!messages.protected || options.sandboxMode!=="read-only" || options.approvalPolicy!=="never" || folder))
+    throw Error("A scoped editor requires read-only commands without extra roots.");
   const guidance = guidanceDelivery(detail);
   let response = "";
   let compacted=false, since=0;
@@ -92,7 +95,7 @@ export async function goalTurn(
       }else if (id === 1) {
         send(threadId ? "thread/resume" : "thread/start", 2, {
           ...(threadId ? { threadId, excludeTurns: true } : { threadSource: pairMode === "isolated" ? "terminal_builder" : "terminal_harness" }),
-          ...(!threadId&&messages.protected?{dynamicTools:codexGuardTools}:{}),
+          ...(!threadId&&messages.protected?{dynamicTools:boundEditor??codexGuardTools}:{}),
           cwd, model: options.model, sandbox: options.sandboxMode,
           approvalPolicy: options.approvalPolicy,
           config: {
@@ -105,6 +108,8 @@ export async function goalTurn(
           },
         });
       } else if (id === 2) {
+        if(boundEditor && (result.sandbox?.type!=="readOnly" || result.sandbox.networkAccess || result.approvalPolicy!=="never"))
+          throw Error("Could not confirm read-only worker access.");
         threadId = result.thread.id;
         started(result.thread.id);
         if (signal.aborted) break;
