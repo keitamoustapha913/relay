@@ -21,7 +21,7 @@ import type { Specification } from "./specification.ts";
 import { scoped } from "./scope.ts";
 import { eligibleRows, hasScopes, identity, type Discovery } from "./discovery.ts";
 import { assessment, recordDiscoveries, verificationScope, invalidateChecks } from "./verification.ts";
-import { countMismatch, lineCounts, commandResult, digest, difference, snapshot, type Evidence, type Snapshot } from "./evidence.ts";
+import { projectDelta, countMismatch, lineCounts, commandResult, digest, difference, snapshot, type Evidence, type Snapshot } from "./evidence.ts";
 import { linkBuilder } from "../codex/usage.ts";
 
 export type Inspection = {
@@ -29,6 +29,7 @@ export type Inspection = {
   ledgerIssue?: string;
   countIssue?:ReturnType<typeof countMismatch>;
   initialIds?: number[];
+  parallelBaseline?: [string,string][];
   interruptedLoops?: [number,number][];
   corroboratedEffects?: number[];
   batchRuns?: {id:number;state:string;exit?:number;startedAt?:number;observedUntil?:number}[];
@@ -287,10 +288,12 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     }
     const initialLedger = ledgerFacts(spec, snap);
     const absentLedger = !snap.limited && ![...snap.files.keys()].some(path => path.endsWith(".jsonl"));
+    const files: [string,string][] = [...snap.files].map(([path,value]) => [path,digest(value)]);
     spec.inspection = {
+      parallelBaseline: goal.adaptive && !snap.limited && files.length <= 64 ? files : undefined,
       initialIds: initialLedger?.ids ?? (spec.brief && absentLedger ? [] : undefined),
       ...(originals.length ? { originals } : {}),
-      files: [...snap.files].map(([path, value]) => [path, digest(value)]),
+      files,
       rules: digest(JSON.stringify(rulesFor(spec))),
       touched: [],
       seen: [],
@@ -466,13 +469,14 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
     const receipts = ledger && now.files.get(ledger);
     const context = JSON.stringify({
       final, ledgerRead,
+      projectDelta: history?.some(h=>h.worker) ? projectDelta(s.parallelBaseline, now, goal.objective, history) : undefined,
       ...(history?.length && {lineCounts:sources.flatMap(e=>{
         const text=now.files.get(e.artifact);
         const counts=text && text.length<=1600 && lineCounts(text);
         return counts ? [[e.artifact, counts]] : [];
       })}),
       ...(history?.length && {recentTools:history,
-        scope:"Historical tool observations only. An exit describes the tool, not individual subcommands. Changed files may be partial. Check current evidence against each requirement. Repeated commands alone are not duplicate effects."}),
+        scope:"Historical tool observations only. Strategy is the actual execution mode. Worker intervals describe isolated execution and published lists all edits from each worker. Overlap of workers does not imply overlapping commands. An exit describes the tool, not individual subcommands. Tool change lists may be partial. For net file scope use projectDelta when present. Worker published lists are the full private copy content differences at publication. Check current evidence against each requirement. Repeated commands alone are not duplicate effects."}),
       ...(ledger && receipts && receipts.length <= 4000
         ? { currentLedger: { artifact: ledger, text: receipts } } : {}),
       rules,

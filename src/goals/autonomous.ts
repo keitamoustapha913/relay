@@ -126,15 +126,16 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
     return localPlan(goal);
   }
   const forced=goal.adaptive ? preference(goal) : undefined;
-  const short=depth==="short";
   // Stage a short local review independently of the approval document.
   // Revisions, external work and complex proposals still get the full review.
   const staged = goal.specification ? structuredClone(goal.specification) : undefined;
   const economical=efficiency("bc") && eligible(goal) && guidanceMode()==="progressive" && !!goal.specification;
-  const concise = !!(staged && !staged.files.length && !staged.requirements && !draft.revisions.length &&
-    !draft.previous?.length && !draft.approved && !goal.references.length && !goal.guardKey &&
+  const concise = !!(staged && (!staged.files.length || (goal.adaptive && staged.files.every(f=>!f.original.endsWith(".txt")))) && !staged.requirements && !draft.revisions.length &&
+    !draft.previous?.length && !draft.approved && goal.references.length===staged.files.length && !goal.guardKey &&
     /\b(?:test|tests|build|lint|check|verify)\b/i.test(goal.objective) &&
-    await briefReview({...goal,specification:staged,autonomous:undefined,pair:undefined,adaptive:undefined},read,signal));
+    await briefReview({...goal,specification:staged,autonomous:undefined,pair:undefined},read,signal));
+  // A reviewed local check needs only one source of truth for steps and jobs.
+  const short=depth==="short" || (concise && !!depth && !!staged?.files.length);
   const positions = concise ? staged!.requirements!.map((_,i)=>i+1) : undefined;
   const targets = {type:"array",items:{type:"array",items:{type:"integer",...(positions && {enum:positions})}}};
   const fields={
@@ -259,7 +260,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
   const prompt = (retry: boolean) => goal.specification ? text+"\n"+planningContext(goal)+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
   const detail = planDepth(goal,draftItems,initial?.guidance,!!reading);
-  if (detail !== "extended" && !combine) constrainStrategy();
+  if (!combine) constrainStrategy();
   const directSchema = detail === "compact" ? compactFormat() : undefined;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
   function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
@@ -267,7 +268,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
 
   const {requirements,review,...plan}: Plan & {requirements?: unknown;review:Review} = concise
     ? await read(text+"\nReviewed requirements in order: "+JSON.stringify(staged!.requirements!.map(r=>r.text))+
-        "\nReturn one stepTargets list per step or scheduled job with one-based requirement numbers. For a small local task use one or two steps. Inspect relevant scripts and files read-only before defining unfamiliar terms. For event counts inspect the source labels first. Count each named event across all attempts, including interrupted ones. Do not substitute a baseline or a delta for a named event count. Unless a format is specified, label the values in request order. Include all deliverables in the plan. Avoid splitting one repeated operation across multiple steps. Verify existing results without repeating successful work. The temporary planning sandbox does not limit the builder. Assess permissionGap against execution access only. For schedules the first job must have after=[], never [0] or a self dependency. Keep needs empty unless essential input is missing.",schema)
+        "\nReturn one stepTargets list per step or scheduled job with one-based requirement numbers. For a small local task use one or two steps. Keep a single repeated operation, its stopping condition and final counts together in one job. For independent parallel work give each builder its own job with after=[], its own output files and its own verification. For shared requirements include a final read-only integration job with after=[1,2], files=[] to check published outputs and Relay worker records. Map shared checks to that job. Reuse valid evidence. Inspect relevant scripts and files read-only before defining unfamiliar terms. For event counts inspect the source labels first. Count each named event across all attempts, including interrupted ones. Do not substitute a baseline or a delta for a named event count. Unless a format is specified, label the values in request order. Include all deliverables in the plan. Avoid splitting one repeated operation across multiple steps. Verify existing results without repeating successful work. The temporary planning sandbox does not limit the builder. Assess permissionGap against execution access only. For schedules the first job must have after=[], never [0] or a self dependency. Keep needs empty unless essential input is missing.",schema)
     : goal.specification
     ? await finalReview({...goal,specification:staged},draftItems,reading,async extra=>{
         const compact = !extra && directSchema;
@@ -306,6 +307,16 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
           properties:{stepTargets:{...targets,minItems:count,maxItems:count}}});
       plan.stepTargets=mapping.stepTargets;
     }
+    // Independent workers cannot verify sibling outputs until publication.
+    // Include a joint read in the original approval if the planner omitted it.
+    const jobs=plan.schedule?.jobs;
+    if(concise && forced==="parallel" && canSplit && jobs?.length===2 &&
+        jobs.every(job=>!job.after.length && job.files.length) && plan.stepTargets?.length===2){
+      const brief="Review the published files and worker records together. Check the original requirements, scope and timing using existing results without repeating successful work.";
+      jobs.push({brief,after:[1,2],files:[]});
+      plan.steps.push(brief);
+      plan.stepTargets.push(positions!);
+    }
     if ((plan.stepTargets || concise) && !reviewBlocked(staged.review)) {
       plan.stepRules = mapSteps(staged,plan.stepTargets!,plan.steps.length,plan.schedule);
       plan.stepRoots = plan.stepTargets!.map(group=>group.map(n=>staged.requirements![n-1].id));
@@ -318,7 +329,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     // by preserving full serial order, never by relaxing a parallel schedule.
     if (concise && plan.schedule.strategy==="solo" && plan.schedule.jobs.some((j,i)=>j.after.some(n=>n<1||n>i)))
       plan.schedule.jobs.forEach((job,i)=>{job.after=Array.from({length:i},(_,n)=>n+1);});
-    plan.schedule.depth=depth;
+    plan.schedule.depth=short ? "short" : depth;
     applyThreshold(plan.schedule,plan.estimates,forced);
     if (!plan.needs.length) {
       validate(plan.schedule,plan.steps.length,canSplit && (plan.schedule.strategy!=="parallel" || canCopy()));

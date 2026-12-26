@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync, existsSync } from "node:fs";
@@ -87,6 +88,10 @@ test("builders see private copies and may only return their own outputs", (t) =>
     b.close();
   });
   assert.equal(existsSync(join(a.cwd, ".env")), false);
+  const inputHash=createHash("sha256").update("original").digest("hex");
+  assert.ok(a.matchesInput("one",inputHash));
+  assert.ok(!a.matchesInput("two",inputHash));
+  assert.ok(!a.matchesInput("one","wrong"));
   writeFileSync(join(a.cwd, "one"), "A");
   writeFileSync(join(b.cwd, "two"), "B");
   assert.equal(readFileSync(join(b.cwd, "one"), "utf8"), "original");
@@ -299,4 +304,61 @@ test("paused edits stay private and require the same project, assignment and all
   assert.equal(readFileSync(join(changed.cwd, "one.ts"), "utf8"), "newer");
   draft.clear();
   assert.equal(existsSync(path), false);
+});
+
+test("coverage of an unchanged verification script requires exact execution on current published bytes",async()=>{
+  const {verifiedArtifacts}=await import("../src/goals/artifact-review.ts");
+  const check={tool:"node check-x.js",inputDigest:"input",exact:true,exit:0};
+  const worker={checks:[check],published:["x.js"],sha256:{"x.js":"out"}};
+  const scan={limited:true,files:[["check-x.js","input"],["x.js","out"]],touched:[],issues:[]};
+  const objective="Verify with node check-x.js.";
+  const goal={objective,adaptive:{parallelBatches:[[worker]]},specification:{brief:true,inspection:scan,
+    files:[{original:join(process.cwd(),"check-x.js"),copy:"F1.js",digest:"input"}],
+    requirements:[{match:"exact",source:"P",quote:objective,id:"R001"}]}};
+  const covered=()=>verifiedArtifacts(goal as unknown as Parameters<typeof verifiedArtifacts>[0],
+    {items:[{}],gaps:[]} as unknown as Parameters<typeof verifiedArtifacts>[1]).has("F1");
+  assert.ok(covered());
+  check.exit=1;
+  assert.ok(!covered());
+  check.exit=0;
+  scan.files[1][1]="changed";
+  assert.ok(!covered());
+  scan.files[1][1]="out";
+  scan.files[0][1]="changed";
+  assert.ok(!covered());
+});
+
+test("integration reads survive tool compaction and receipts stay bound to the combined project",async t=>{
+  const {reviewFiles,rememberIntegration,currentBatches}=await import("../src/adaptive/verification.ts");
+  const {digest}=await import("../src/goals/evidence.ts");
+  const root=mkdtempSync(join(tmpdir(),"relay-review-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  writeFileSync(join(root,"result.js"),"exports.answer=42");
+  writeFileSync(join(root,"check.js"),"check()");
+  const inputs:[string,string][]=[["check.js",digest("check()")]];
+  const batches:Parameters<typeof reviewFiles>[1]=[[{steps:[1],copy:"builder",started:1,finished:2,published:["result.js"],
+    sha256:{"result.js":digest("exports.answer=42")},checks:[]}]];
+  const copy=projectCopy(root);
+  t.after(copy.close);
+  const check={tool:"node check.js",exact:true as const,exit:0 as const,wallMs:700};
+  assert.deepEqual(reviewFiles(copy.cwd,batches,inputs).map(r=>r.text).sort(),["check()","exports.answer=42"]);
+  rememberIntegration(batches,copy,inputs,[],[2],3);
+  assert.equal(batches.length,1);
+  rememberIntegration(batches,copy,inputs,[check],[2],3);
+  const restored=currentBatches(JSON.parse(JSON.stringify(batches)),copy);
+  assert.deepEqual(restored[0][0].checks,[]);
+  assert.deepEqual(restored[1][0].verifiedOutputs,["result.js"]);
+  assert.deepEqual(restored[1][0].checks,[{...check,inputDigest:inputs[0][1]}]);
+  writeFileSync(join(copy.cwd,"result.js"),"edited");
+  assert.deepEqual(reviewFiles(copy.cwd,batches,inputs).map(r=>r.file),["check.js"]);
+  rememberIntegration(batches,copy,inputs,[check],[2],4);
+  assert.equal(batches.length,2);
+  for(const name of ["check.js","result.js"]){
+    const original=readFileSync(join(root,name));
+    writeFileSync(join(root,name),"changed");
+    const next=projectCopy(root);
+    t.after(next.close);
+    assert.equal(currentBatches(restored,next).length,1);
+    writeFileSync(join(root,name),original);
+  }
 });

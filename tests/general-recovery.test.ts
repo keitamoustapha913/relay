@@ -357,3 +357,134 @@ test("an explicitly named stopping label can have zero occurrences after interru
   assert.equal(countHint(task.replace("two successes","two successes and no errors"),rows),"");
   assert.equal(countHint(task,new Map([["events.txt",{other:2}]])),"");
 });
+
+test("Codex exec envelope does not compete with its nested interrupted command",t=>{
+  const {home,root}=setup(t);
+  const log=journal(home,"nested","codex",root);
+  const capture=log.turn(signal,"Run npm test until events.txt shows two passes",root,{workflow:"prompt"});
+  capture({type:"tool_call",id:"wrapper",tool:"exec"},false);
+  capture(item,false);
+  writeFileSync(join(root,"events.txt"),"start\n");
+  capture.close();
+  const run=log.progress.recent.find(a=>a.label==="npm test");
+  assert.equal(run?.state,"interrupted");
+  assert.equal(run?.changes?.[0].file,"events.txt");
+});
+
+test("incomplete generated strategies enter the review repair path",async()=>{
+  const {strategy}=await import("../src/goals/contracts.ts");
+  const {ReviewValidationError}=await import("../src/goals/review-error.ts");
+  assert.throws(()=>strategy({} as never),ReviewValidationError);
+});
+
+test("review sees published worker intervals without inventing tool exits",t=>{
+  const {home,root}=setup(t);
+  const log=journal(home,"published","agents",root);
+  const [worker]=reviewHistory(log.progress,[[{copy:"private",steps:[1],started:10,finished:20,published:["x.js"]}]]);
+  assert.equal(worker.strategy,"parallel");
+  assert.equal(worker.startedAt,10);
+  assert.equal(worker.endedAt,20);
+  assert.equal(worker.exit,undefined);
+  assert.equal(worker.exact,undefined);
+  assert.deepEqual(reviewHistory(log.progress),[]);
+});
+
+test("pair review flags a baseline substituted for a whole-file total",async t=>{
+  const {root}=setup(t);
+  const {countHint,pairEvidence,snapshot,fileCounts}=await import("../src/goals/evidence.ts");
+  const task="Run until events.txt shows two successes, then save the queued and success counts in totals.txt.";
+  writeFileSync(join(root,"events.txt"),"queued\nqueued\nqueued\nsuccess\nqueued\nsuccess\n");
+  writeFileSync(join(root,"totals.txt"),"2\n2\n");
+  assert.match(countHint(task,fileCounts(root,task)),/count\(lines equal to "queued"\)/);
+  assert.match(pairEvidence(task,snapshot(root),["totals.txt"]),/Expected queued=4, success=2/);
+});
+
+test("private command timing stays scoped to the published worker and time interval",t=>{
+  const {home,root}=setup(t);
+  const copy=join(home,"copy");
+  mkdirSync(copy);
+  const log=journal(home,"work","codex",root);
+  const started=Date.now();
+  const turn=log.turn(signal,"Verify with node test-x.js",copy,{assignment:[1],strategy:"parallel"});
+  const command={...item,command:"/bin/bash -lc 'node test-x.js'"};
+  turn(command,false);
+  turn({...command,status:"completed",exit_code:0},true);
+  turn.close();
+  const worker={copy:"worker",steps:[1],started,finished:Date.now(),published:["x.js"]};
+  const rows=reviewHistory(log.progress,[[worker,{...worker,steps:[2]},{...worker,finished:started-1}]]);
+  assert.deepEqual(rows.flatMap(r=>r.commands??[]).map(c=>[c.tool,c.exact,c.exit]),[["node test-x.js",true,0]]);
+});
+
+test("a shell edit cannot turn an interrupted test into a successful test",async t=>{
+  const {interruptedTestGap}=await import("../src/runtime/journal.ts");
+  const {home,root}=setup(t);
+  const task="Run npm test until events.txt shows two successes, then save the queued and success counts in totals.txt.";
+  const log=journal(home,"attempt","agents",root);
+  const turn=log.turn(signal,task);
+  turn(item,false);
+  writeFileSync(join(root,"events.txt"),"queued\n");
+  turn.close();
+  const next=journal(home,"attempt","codex",root);
+  const capture=next.turn(signal,task);
+  const edit={...item,id:"edit",command:"printf success >> events.txt"};
+  capture(edit,false);
+  writeFileSync(join(root,"events.txt"),"queued\nsuccess\nsuccess\n");
+  capture({...edit,exit_code:0,status:"completed"},true);
+  assert.match(interruptedTestGap(task,next.progress)??"",/no successful npm test/i);
+  assert.equal(interruptedTestGap("Read events.txt",next.progress),undefined);
+  capture(item,false);
+  capture({...item,exit_code:0,status:"completed"},true);
+  assert.equal(interruptedTestGap(task,next.progress),undefined);
+});
+
+test("timed isolated checks retain the requested invocation and measured duration only for direct launches",t=>{
+  const {home,root}=setup(t);
+  const copy=join(home,"copy");
+  mkdirSync(copy);
+  const log=journal(home,"timed","codex",root);
+  const turn=log.turn(signal,"Verify with node test-x.js.",copy,{assignment:[1],strategy:"parallel"});
+  for(const [id,command] of ["time -p node test-x.js","TIMEFORMAT='Elapsed %3R seconds'\ntime node test-x.js","/usr/bin/time -f '%e' node test-x.js","time node test-x.js; true","time node test-x.js --skip","echo node test-x.js"].entries()){
+    const start={...item,id:String(id),command};
+    turn(start,false);
+    const done={...start,status:"completed" as const,exit_code:0,durationMs:11920,aggregated_output:"PASS\nreal 12.04\nuser 0.02\nsys 0.00\n"};
+    turn(done,true);
+  }
+  turn.close();
+  assert.deepEqual(turn.checks.map(c=>[c.tool,c.elapsedMs,c.wallMs]),[["node test-x.js",11920,12040],["node test-x.js",11920,undefined],["node test-x.js",11920,undefined]]);
+});
+
+test("timer attribution unwraps SDK shell quoting and argv but rejects changed working directories",t=>{
+  const {home,root}=setup(t);
+  const cwd=join(home,"copy");
+  mkdirSync(cwd);
+  const log=journal(home,"wrap","agents",root);
+  const turn=log.turn(signal,"Verify with node test-x.js.",cwd,{assignment:[1],strategy:"parallel"});
+  const commands=[
+    {command:"/bin/bash -lc 'time -p node test-x.js'"},
+    {command:"cd "+cwd+" && time -p node test-x.js"},
+    {command:"foreground",argv:["/usr/bin/time","-p","node","test-x.js"]},
+    {command:"cd /tmp && time -p node test-x.js"},
+    {command:"foreground",argv:["/usr/bin/time","-p","node test-x.js",""]},
+    {command:"/bin/bash -lc 'time -p node test-x.js || true'"},
+  ];
+  for(const [index,spec] of commands.entries()){
+    const command={...item,...spec,id:String(index)};
+    turn(command,false);
+    turn({...command,status:"completed",exit_code:0,aggregated_output:"real 12.02\nuser 0.02\nsys 0.01"},true);
+  }
+  turn.close();
+  assert.deepEqual(turn.checks.map(c=>c.wallMs),[12020,12020,12020]);
+});
+
+test("Agents measures the entire foreground check independently of worker lifetime",t=>{
+  const {home,root}=setup(t);
+  const cwd=join(home,"copy");
+  mkdirSync(cwd);
+  const turn=journal(home,"foreground","agents",root).turn(signal,"Verify with node test-x.js.",cwd,{assignment:[1],strategy:"parallel"});
+  const command={...item,command:"foreground",argv:["node","test-x.js"]};
+  turn(command,false);
+  const done={...command,status:"completed" as const,exit_code:0,durationMs:12255,aggregated_output:"PASS"};
+  turn(done,true);
+  turn.close();
+  assert.deepEqual(turn.checks.map(c=>[c.wallMs,c.elapsedMs]),[[12255,undefined]]);
+});

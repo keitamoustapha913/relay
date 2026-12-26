@@ -13,7 +13,6 @@ export function verifiedArtifacts(goal: Goal, summary: ReturnType<typeof assessm
   const covered = new Set<string>();
   if (
     !scan ||
-    scan.limited ||
     scan.pending ||
     scan.issues.length ||
     spec.integrityIssue ||
@@ -26,7 +25,7 @@ export function verifiedArtifacts(goal: Goal, summary: ReturnType<typeof assessm
     if (!f.copy || !f.digest) continue;
     const id = "F" + (i + 1),
       file = relative(process.cwd(), f.original);
-    if (!file || !scan.touched.includes(file) || !spec.requirements) continue;
+    if (!file || !spec.requirements) continue;
     const named = new RegExp(
       String.raw`(?:^|[^\w./-])${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\w/-]|\.\w)`,
     );
@@ -38,6 +37,18 @@ export function verifiedArtifacts(goal: Goal, summary: ReturnType<typeof assessm
     if (!owners.size) continue;
     const citations = spec.requirements.filter((r) => r.source.split("@")[0] === id);
     if (citations.some((r) => r.match !== "exact")) continue;
+    // A named verifier is an unchanged input, not an edited work product.
+    // Require the approved bytes, a successful exact run and current outputs.
+    const files=new Map(scan.files);
+    if (spec.brief && !citations.length && files.get(file)===f.digest &&
+        goal.adaptive?.parallelBatches?.some(batch=>batch.some(worker=>
+          (worker.verifiedOutputs ?? worker.published).length && (worker.verifiedOutputs ?? worker.published).every(path=>worker.sha256?.[path] && files.get(path)===worker.sha256[path]) &&
+          worker.checks?.some(c=>c.exact && c.exit===0 && c.inputDigest===f.digest &&
+            c.tool.split(" ")[1]===file && goal.objective.includes(c.tool))))) {
+      covered.add(id);
+      continue;
+    }
+    if (scan.limited || !scan.touched.includes(file)) continue;
     const watch = spec.regression?.watches.find((w) => w.file === file);
     if (!watch || watch.digest === "missing") continue;
     const hash = scan.files.find(([path]) => path === file)?.[1];

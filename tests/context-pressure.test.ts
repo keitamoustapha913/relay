@@ -76,3 +76,39 @@ test("native recovery waits for the interrupted turn to finish and leaves the go
     ContextStall);
   assert.equal(signal.aborted,false);
 });
+
+test("native compaction restores each private check once without consuming user messages",async t=>{
+  const {mkdtempSync,writeFileSync,rmSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const {join}=await import("node:path");
+  const {goalTurn}=await import("../src/goals/goal-turn.ts");
+  const home=mkdtempSync(join(tmpdir(),"relay-check-"));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const cli=join(home,"events.mjs");
+  writeFileSync(cli,`
+    import {createInterface} from "node:readline";
+    const emit=o=>console.log(JSON.stringify(o));
+    const event=(method,params)=>emit({method,params:{threadId:"worker",...params}});
+    for await(const line of createInterface({input:process.stdin})){
+      const {id,method,params}=JSON.parse(line);
+      if(id===1)emit({id,result:{}});
+      if(id===2)emit({id,result:{thread:{id:"worker"}}});
+      if(id===3){
+        emit({id,result:{turn:{id:"active"}}});
+        event("item/completed",{item:{type:"contextCompaction"}});
+        event("thread/compacted",{});
+      }
+      if(method==="turn/steer"){
+        emit({id,result:{}});
+        event("item/completed",{item:{type:"agentMessage",text:params.input[0].text}});
+        event("turn/completed",{turn:{status:"completed"}});
+      }
+    }
+  `);
+  const result=await goalTurn(cli,null,{},undefined,[],AbortSignal.timeout(3000),
+    {workerChecks:[{tool:"node test.js",exact:true,exit:0,wallMs:12034}],pending:[],draft:"",chat:[],notice:""},
+    ()=>{},()=>{},undefined,"isolated",home);
+  assert.match(result.response,/node test.js.*12034/);
+  assert.equal(result.included,0);
+  assert.deepEqual(result.unsent,[]);
+});
