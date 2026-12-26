@@ -446,3 +446,47 @@ test("kernel observations distinguish directory cycles, restored edits and withh
   renameSync(dir+"-moved",dir);
   assert.equal((await sample()).kernelEvents,undefined);
 });
+
+test("both planning sessions see the preserved source, without sharing drafts or trusting the live file", async t => {
+  const { planningInput } = await import("../src/goals/planning-input.ts");
+  const { independentReading } = await import("../src/goals/independent.ts");
+  const file = join(root, "example.cjs");
+  writeFileSync(file, "module.exports = 123456;");
+  const goal: Goal = {
+    objective: "Review the exported value.",
+    references: [file],
+    autonomous: { revisions: [] },
+    status: "continue", step: 0,
+  };
+  preserve(goal);
+  writeFileSync(file, "module.exports = 987654;");
+  const prior = process.env.RELAY_PLAN_SOURCES;
+  t.after(() => {
+    if (prior === undefined) delete process.env.RELAY_PLAN_SOURCES;
+    else process.env.RELAY_PLAN_SOURCES = prior;
+  });
+  process.env.RELAY_PLAN_SOURCES = "0";
+  assert.doesNotMatch(JSON.stringify(planningInput(goal,"first")), /123456/);
+  process.env.RELAY_PLAN_SOURCES = "1";
+  const first = JSON.stringify(planningInput(goal,"first"));
+  assert.match(first,/module.exports = 123456/);
+  assert.doesNotMatch(first,/987654/);
+  const draft = {text:"PRIVATE_DRAFT",quote:"exported value",source:"P"};
+  let second = "";
+  const result = await independentReading(goal, Array(6).fill(draft), "parent", {
+    home: root, options: {}, start() {},
+    open: () => ({ id:null, async runStreamed(input:unknown) {
+      second = JSON.stringify(input);
+      async function* events() {
+        yield {type:"item.completed",item:{type:"agent_message",text:JSON.stringify({requirements:[{...draft,text:"Separate"}]})}};
+      }
+      return {events:events()};
+    }} as unknown as import("../src/execution/workflows.ts").SessionThread),
+  });
+  assert.equal(result?.second[0].text, "Separate");
+  assert.match(second,/module.exports = 123456/);
+  assert.doesNotMatch(second,/PRIVATE_DRAFT|987654/);
+  assert.ok(second.includes(sourcePath(goal.specification!,goal.specification!.files[0])));
+  writeFileSync(sourcePath(goal.specification!,goal.specification!.files[0]),"altered");
+  assert.throws(()=>planningInput(goal,"retry"), /changed/);
+});

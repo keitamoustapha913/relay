@@ -1,5 +1,5 @@
 import type {nativeTurnUsage} from "../codex/turn-usage.ts";
-import {planningSources} from "./receipts.ts";
+import {planningInput} from "./planning-input.ts";
 import {efficiency,eligible,concisePlan,correction,planningGuideMemory} from "./efficiency.ts";
 import {initialReview,reliability,rolesGuide} from "./reliability.ts";
 import {combinePlan,combinedGuide,combinedSchema,unpackPlan} from "./combined-plan.ts";
@@ -32,7 +32,7 @@ import { opendirSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SessionThread as Thread } from "../execution/workflows.ts";
 import {checkpointSchema} from "./checkpoint-schema.ts";
-import { directory, referenceInputs, type Goal } from "./goal.ts";
+import { directory, type Goal } from "./goal.ts";
 
 export type Plan = {
   stepTargets?: number[][];
@@ -215,11 +215,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   async function read(text:string,schema:object,combined=false) {
     confirmedTokens=0;
     if(economical && "properties" in schema && (schema.properties as Record<string,unknown>).review)text+="\n"+concisePlan;
-    if(efficiency("bd") && eligible(goal) && guidanceMode()==="progressive")text+=planningSources(goal);
     const finish=timer(combined?"plan.combined":"plan.read");
     if (reliability("az") && "properties" in schema && (schema.properties as Record<string,unknown>).review)
       text += "\n"+rolesGuide+(fresh?" Initial review. Always return review.changes=[] even for A and B draft IDs.":"");
-    const {events} = await thread.runStreamed([{ type: "text", text }, ...referenceInputs(goal)], { outputSchema: schema, signal });
+    const {events} = await thread.runStreamed(planningInput(goal,text), { outputSchema: schema, signal });
     let response = "";
     let usedTools = false;
     for await (const event of events) {

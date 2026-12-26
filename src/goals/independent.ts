@@ -1,7 +1,8 @@
+import { planningInput } from "./planning-input.ts";
 import { candidates } from "./reconciliation.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { linkBuilder } from "../codex/usage.ts";
-import { referenceInputs, type Goal } from "./goal.ts";
+import { type Goal } from "./goal.ts";
 import { draftSchema, revisions } from "./meaning.ts";
 import { locateItems, indexes } from "./specification.ts";
 import { readingPrompt } from "./coverage.ts";
@@ -62,7 +63,7 @@ export async function independentReading(
   const text =
     readingPrompt(goal) +
     "\nRead independently. Start with prohibitions, exceptions, boundaries, design constraints and observable results, then check the full request for required actions. Use only supplied sources. Do not look up prior conversations, plans, reviews or other agents' work.";
-  const { events } = await fresh.runStreamed([{ type: "text", text }, ...referenceInputs(goal)], {
+  const { events } = await fresh.runStreamed(planningInput(goal,text), {
     outputSchema: draftSchema,
     signal,
   });
