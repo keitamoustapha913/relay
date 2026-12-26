@@ -157,3 +157,19 @@ An offline replay of the first debugging trial's 12 strategy review packets reco
 | Summed seconds | 55.52 | 1,650.10 |
 
 All Relay attempts hit the 550-second limit. Time is therefore censored. Relay used 15.58 times the tokens, 8.67 times the requests and 29.72 times the measured time. Workers accounted for 1,628,823 tokens, including 1,398,997 cached input tokens. A saved first-run response used the short format for two workflow checks. Replaying it through the decoder reproduced the rejection. A second attempt had difficulty linking receipts and repeatedly reported only one of 27 checks passed. Do not treat correct outputs as proof of autonomous success. The later schema restriction on eligible IDs was tested locally after this campaign and has no live results here.
+
+## Debugging with workspace comparison
+
+[Three paired trials](median-context.json) ran on `c619f3b` with the previous debugging retest options plus `RELAY_RECEIPT_CONTEXT=1` and the corrected short-report schema. The later exact output quote option was absent.
+
+| Measure | CLI | Relay |
+| --- | ---: | ---: |
+| Correct outputs on nine external examples | 3/3 | 3/3 |
+| Finished autonomously | 3/3 | 0/3 |
+| Requests | 9 | 88 |
+| Total tokens | 131,802 | 2,308,730 |
+| Summed seconds | 53.71 | 1,565.10 |
+
+Two runs paused and one timed out. No unavailable-receipt notices fired. A successful command can still be the wrong evidence for a claim. In the first trial the inspector received workspace differences but identified a listing and source inspection cited for runtime behavior. The options increased overall tokens relative to the preceding live debugging retest and remain disabled by default.
+
+The subsequent `RELAY_OUTPUT_QUOTE=1` experiment allows shared source fields to identify one authenticated tool event using a distinctive exact output fragment. Ambiguity, incomplete results, later conflicting executions and missing evidence cannot establish a match. The complete event, including any contrary lines, goes through the ordinary assessment. This option has local tests only.
