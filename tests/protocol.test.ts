@@ -1107,3 +1107,23 @@ test("planning explains which verification surfaces can exercise behavior",async
   assert.deepEqual(names,Object.keys(profiles).filter(k=>(profiles[k as keyof typeof profiles] as string[]).includes("interact")));
   assert.match(capabilityGuide,/fixed result/);
 });
+
+test("a retried blocked report with an uncertain independent verdict cannot restart an exhausted review", async () => {
+  const { exhaustedBlockers } = await import("../src/goals/observations.ts");
+  const blocked = {status:"blocked", check:{}};
+  const uncertain = {
+    status:"unknown", check:{retried:true},
+    report:{result:"blocked", limitation:"The original event log was not recorded."},
+  };
+  assert.equal(exhaustedBlockers([blocked, uncertain]), true);
+  assert.equal(uncertain.status,"unknown");
+  assert.equal(exhaustedBlockers([]), false);
+  for (const other of [
+    {...uncertain,check:{}},
+    {...uncertain,check:{retried:true,outdated:true}},
+    {...uncertain,report:undefined},
+    {...uncertain,report:{result:"blocked",limitation:" "}},
+    {...uncertain,report:{...uncertain.report,result:"passed"}},
+    ...["pending","outdated","failed","in progress"].map(status=>({...uncertain,status})),
+  ]) assert.equal(exhaustedBlockers([blocked,uncertain,other]),false);
+});

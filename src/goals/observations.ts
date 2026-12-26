@@ -235,6 +235,20 @@ export function checks(spec: Specification, id?: string, details = false) {
   }
   return lines;
 }
+// A worker can report a missing resource even when the independent
+// assessment remains uncertain. Never change that verdict or waive a check.
+// Only send exhausted gaps back to the normal completion gate.
+export function exhaustedBlockers(gaps: readonly {
+  status: string;
+  check: { retried?: boolean; outdated?: unknown };
+  report?: { result: string; limitation: string };
+}[]) {
+  return gaps.length > 0 && gaps.every(({ status, check, report }) =>
+    status === "blocked" ||
+    (status === "unknown" && check.retried && !check.outdated &&
+      report?.result === "blocked" && !!report.limitation.trim()));
+}
+
 // An empty recovery checkpoint must not restart the same verification cycle.
 // Use the normal completion gate, never turn a worker checkpoint into a pass.
 export function spentRecovery(goal: Goal, report: Record<string, unknown>, tools: number, reviewing = false) {
@@ -257,7 +271,7 @@ export function spentRecovery(goal: Goal, report: Record<string, unknown>, tools
   if (!gaps.length) return false;
   // A second "blocked" report after final review cannot repair an unavailable
   // inspector. Still leave any independent, actionable checks running.
-  if (reviewing && report.status === "blocked" && gaps.every((i) => i.status === "blocked")) return true;
+  if (reviewing && report.status === "blocked" && exhaustedBlockers(gaps)) return true;
   if (
     tools ||
     !Array.isArray(report.verification) ||
