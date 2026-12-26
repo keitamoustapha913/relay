@@ -173,3 +173,20 @@ All Relay attempts hit the 550-second limit. Time is therefore censored. Relay u
 Two runs paused and one timed out. No unavailable-receipt notices fired. A successful command can still be the wrong evidence for a claim. In the first trial the inspector received workspace differences but identified a listing and source inspection cited for runtime behavior. The options increased overall tokens relative to the preceding live debugging retest and remain disabled by default.
 
 The subsequent `RELAY_OUTPUT_QUOTE=1` experiment allows shared source fields to identify one authenticated tool event using a distinctive exact output fragment. Ambiguity, incomplete results, later conflicting executions and missing evidence cannot establish a match. The complete event, including any contrary lines, goes through the ordinary assessment. This option has local tests only.
+
+## Debugging with exact output references
+
+[Three paired trials](median-quotes.json) on b10bec9 used the workspace comparison settings above plus RELAY_OUTPUT_QUOTE=1. Each pair used the same median debugging task. These are development repeats, not a held-out evaluation.
+
+| Measure | CLI | Relay |
+| --- | ---: | ---: |
+| Correct deliverables | 3/3 | 3/3 |
+| Finished autonomously | 3/3 | 0/3 |
+| Requests | 9 | 88 |
+| Total tokens | 133,469 | 2,810,187 |
+| Fresh input | 13,510 | 491,903 |
+| Summed seconds | 56.92 | 1,650.12 |
+
+All Relay runs timed out at 550 seconds, so the 28.99× measured time ratio excludes any time needed to finish. Token usage rose from 17.52× to 21.05× relative to the respective CLI runs, with no change in request count. These three pairs cannot isolate the effect of output references. Keep the option off by default.
+
+Workers consumed 2,281,096 tokens, including 2,016,823 cached input tokens. Planning used 384,587 tokens and inspection used 144,504. The first run included five command-chain objections. The second spent 201 seconds planning and saved no verification reports before timeout. The third lacked evidence for historical file operations. Subsequent changes to literal command tracing and optional workspace event observation are covered by local tests only. File notifications can miss changes and cannot prove an exclusive edit history.
