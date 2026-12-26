@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 type Example = [args: unknown[], expected: unknown];
-type Category = "programming" | "debugging" | "existing";
+type Category = "programming" | "debugging" | "existing" | "complex";
 type Definition = {
   id: string;
   category: Category;
@@ -17,6 +17,108 @@ type Definition = {
   helper?: string;
 };
 const definitions: Definition[] = [
+  {
+    id: "exports",
+    category: "complex",
+    request:
+      "Implement decide(sizeMB, privateData, authorized, offline) returning a string. Deny private exports without authorization even offline. Queue all other offline exports regardless of size. Run remaining exports exceeding 10 MB in the background, except private exports always run in the background when online and authorized. Use exactly deny, queue, background or foreground.",
+    correct: "(s,p,a,o)=>p&&!a?'deny':o?'queue':s>10||p?'background':'foreground'",
+    faulty: "(s,p,a,o)=>o?'queue':p&&!a?'deny':s>10||p?'background':'foreground'",
+    examples: [
+      [[10, false, false, false], "foreground"],
+      [[10.01, false, true, false], "background"],
+      [[1, true, true, false], "background"],
+      [[1, true, false, true], "deny"],
+      [[20, true, true, true], "queue"],
+      [[1, false, false, true], "queue"],
+      [[2, true, false, false], "deny"],
+    ],
+  },
+  {
+    id: "release",
+    category: "complex",
+    request:
+      "Implement release(paidAt, shippedAt, cancelled, prepaid) returning a boolean. Inputs are integer timestamps or null and two flags. A cancelled order is never valid. Shipment must be recorded. Payment must be strictly before shipment. Prepaid orders may omit payment, but if recorded it must follow the same timing rule. Zero is a valid timestamp.",
+    correct: "(p,s,c,a)=>!c&&s!==null&&(p===null?a:p<s)",
+    faulty: "(p,s,c,a)=>!c&&s!==null&&(a||p!==null&&p<s)",
+    examples: [
+      [[0, 1, false, false], true],
+      [[1, 1, false, false], false],
+      [[2, 1, false, true], false],
+      [[null, 1, false, true], true],
+      [[null, 1, false, false], false],
+      [[0, null, false, true], false],
+      [[0, 2, true, true], false],
+      [[null, 0, false, true], true],
+    ],
+  },
+  {
+    id: "membership",
+    category: "complex",
+    request:
+      "Implement eligible(roles, suspended, invited, verified) returning a boolean. Suspended accounts always fail. Otherwise membership requires verification and either an invitation or a sponsor role. A staff role waives only the invitation or sponsor requirement. A guest role cancels the staff waiver, without disqualifying invited or sponsored users. Roles are lowercase strings in an array.",
+    correct: "(r,s,i,v)=>!s&&v&&(i||r.includes('sponsor')||r.includes('staff')&&!r.includes('guest'))",
+    faulty: "(r,s,i,v)=>!s&&v&&(i||r.includes('sponsor')||r.includes('staff'))",
+    examples: [
+      [[[], false, false, true], false],
+      [[[], false, true, true], true],
+      [[["staff"], false, false, false], false],
+      [[["staff"], false, false, true], true],
+      [[["staff", "guest"], false, false, true], false],
+      [[["guest", "staff"], false, true, true], true],
+      [[["sponsor", "guest"], false, false, true], true],
+      [[["staff", "sponsor"], true, true, true], false],
+    ],
+  },
+  {
+    id: "inventory",
+    category: "complex",
+    request:
+      "Implement audit(rows) on an array of {id,admin,archived,password,second} objects with boolean flags. Return IDs of every active administrative row missing either a password or a second factor. Archived rows are exempt unless id is root, which always needs both factors regardless of flags. Preserve first violation order, list each ID once and do not let an earlier compliant row hide later violations.",
+    correct:
+      "a=>[...new Set(a.filter(x=>(x.id==='root'||x.admin&&!x.archived)&&(!x.password||!x.second)).map(x=>x.id))]",
+    faulty:
+      "a=>[...new Set(a.filter(x=>(x.id==='root'||x.admin&&!x.archived)&&(!x.password&&!x.second)).map(x=>x.id))]",
+    examples: [
+      [[[]], []],
+      [
+        [
+          [
+            { id: "ok", admin: true, archived: false, password: true, second: true },
+            { id: "b", admin: true, archived: false, password: false, second: true },
+            { id: "root", admin: false, archived: true, password: true, second: false },
+            { id: "ok", admin: true, archived: false, password: true, second: false },
+            { id: "b", admin: true, archived: false, password: false, second: false },
+            { id: "old", admin: true, archived: true, password: false, second: false },
+            { id: "user", admin: false, archived: false, password: false, second: false },
+          ],
+        ],
+        ["b", "root", "ok"],
+      ],
+      [[[{ id: "root", admin: true, archived: true, password: true, second: true }]], []],
+    ],
+  },
+  {
+    id: "quota",
+    category: "complex",
+    request:
+      "Implement charge(units, member, priority) in integer cents for nonnegative integer units. First 3 units are free. The next 5 cost 20 each. Additional units cost 30 each. Members receive 25 percent off usage, rounded to the nearest cent with halves up on the discounted total. Priority adds 25 cents after discount even for zero units. Cap the final charge at 200 cents.",
+    correct:
+      "(n,m,p)=>Math.min(200,Math.round((Math.min(5,Math.max(0,n-3))*20+Math.max(0,n-8)*30)*(m?.75:1))+(p?25:0))",
+    faulty:
+      "(n,m,p)=>Math.min(200,Math.round((Math.min(5,Math.max(0,n-3))*20+Math.max(0,n-8)*30+(p?25:0))*(m?.75:1)))",
+    examples: [
+      [[0, true, true], 25],
+      [[3, false, false], 0],
+      [[4, false, false], 20],
+      [[8, false, false], 100],
+      [[9, true, false], 98],
+      [[9, true, true], 123],
+      [[11, false, true], 200],
+      [[30, true, false], 200],
+    ],
+  },
+
   {
     id: "chunks",
     category: "programming",
@@ -276,14 +378,14 @@ export const programs = definitions.map((d) => {
   return {
     id: d.id,
     category: d.category,
-    complexity: d.helper ? "medium" : "small",
+    complexity: d.category === "complex" ? "complex" : d.helper ? "medium" : "small",
     prompt:
       d.request +
       " " +
-      (d.category === "programming" ? "Create" : "Edit") +
+      (["complex", "programming"].includes(d.category) ? "Create" : "Edit") +
       " only main.cjs. Export the synchronous function directly using module.exports. Do not mutate inputs. Use no external packages." +
       (d.helper ? " Continue using helper.cjs unchanged." : ""),
-    initial: d.category === "programming" ? {} : files(d.original ?? d.faulty),
+    initial: ["complex", "programming"].includes(d.category) ? {} : files(d.original ?? d.faulty),
     correct: files(d.correct),
     faulty: files(d.faulty),
     examples: d.examples,

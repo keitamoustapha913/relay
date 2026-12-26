@@ -1,6 +1,6 @@
 # Relay Benchmark 1.0 development trials
 
-[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 40 tasks covering eight categories. It cannot certify the release.
+[Acceptance targets](../docs/RELAY_FINAL_TARGET_v1.0.md) specify 50 tasks, a hidden subset, three trials each, a separate defect suite and endurance tests. This development set has 45 tasks covering nine categories. It cannot certify the release.
 
 Run from the Relay checkout with Node 24, dependencies installed, Python 3 for independent JSON comparisons and a signed-in Codex CLI. The first command makes paid or quota-consuming requests. It prints a private temporary directory. Substitute that path in the second command.
 
@@ -19,6 +19,7 @@ node benchmark/report.ts /tmp/relay-v1-EXAMPLE
 | Backend | lookup, counter, search, sum, routing |
 | Frontend | tasks, catalog, budget, quiz, planner |
 | Research and writing | incident, migration, comparison, release-notes, audit |
+| Complex specifications | exports, release, membership, inventory, quota |
 
 For program trials, use Linux with Bubblewrap and unprivileged user namespaces available. The evaluator runs each generated module in its own sandbox with no external network, no inherited credentials or writable host directories, and a 3.5 second limit. The benchmark fails if the sandbox is unavailable. The regular unit suite skips sandbox-dependent tests on unsupported hosts.
 
