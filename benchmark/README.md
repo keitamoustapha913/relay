@@ -73,3 +73,17 @@ The optional `RELAY_LINKED_PLAN=1` setting uses a shorter structural proposal fo
 Run `node benchmark/defects.ts` with Node 24, cat and curl. Fifty pairs cover plain files, JSON, CSV, command output and local HTTP endpoints. Each pair uses a controlled reviewed requirement, a correct implementation and a deliberately incorrect implementation. The harness executes real commands, then submits a pass claim even for the faulty version. Relay's evidence capture, requirement tracking, method review and completion checks determine the result. A hold or unknown verdict is not counted as defect detection.
 
 Before correcting the short-output trace, 48 of 50 defects produced explicit failures, two were inconclusive and one correct file was blocked. After the fix, all 50 defects were explicitly rejected and all 50 controls cleared, without model requests. This measures the local verification path with prepared requirements. It cannot establish extraction quality, qualitative judgments, resistance to every fabricated report or full autonomous task success.
+
+## Compact worker and linked planning comparison
+
+The [six paired trials](table-results.json) used runtime `ea6dfb7` with `RELAY_WORKER_TABLE=1` and `RELAY_LINKED_PLAN=1`. Same tasks and schedule as the version-locked retest. See [assessment notes](assessment.md) for missing evidence and scoring.
+
+| Measure | Codex CLI | Relay | Ratio |
+| --- | ---: | ---: | ---: |
+| Correct and finished | 6/6 | 5/6 | |
+| Requests | 17 | 51 | 3.00 |
+| Total tokens | 245,136 | 842,391 | 3.44 |
+| Fresh input | 21,652 | 308,946 | 14.27 |
+| Summed seconds | 75.36 | 811.37 | 10.77 |
+
+Planning took 43.3% of Relay time and used 399,974 tokens. Workers used 345,165 tokens and inspection used 97,252. All five workers received the proof table. All three guide plans used the linked format. The final sorting trial stopped before approval because review flagged snapshot-specific output values as unsupported requirements. The work never reached implementation or inspection. That makes lower absolute worker cost misleading. No incorrect completion was observed, but both the completion rate and relative time worsened compared with the retest. Keep both options disabled by default. This comparison does not isolate either option. It predates the short file evidence fix and the additional guidance on choosing compatible verification methods.
