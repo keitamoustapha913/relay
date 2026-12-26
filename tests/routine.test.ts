@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { digest, snapshot, toolEvidence } from "../src/goals/evidence.ts";
-import { identicalReads, metadataOnly, repeatGuard, routine } from "../src/goals/routine.ts";
+import { commandText, identicalReads, metadataOnly, repeatGuard, routine } from "../src/goals/routine.ts";
 
 const root = mkdtempSync(join(tmpdir(), "relay-observation-"));
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -160,4 +160,26 @@ test("unsafe sequences, hidden secrets and truncated output cannot become proof"
   ])
     assert.equal(event("check", text), undefined);
   assert.ok(event("check", "\x1b[32m" + "X".repeat(1601)).incomplete);
+});
+
+import { workReport } from "../src/goals/work-report.ts";
+import type { Check } from "../src/goals/verification.ts";
+
+test("double-quoted Codex wrappers link only one complete successful observation", () => {
+  const cmd = String.raw`python3 -c 'print("one\ntwo")'`;
+  const wrapped = String.raw`/bin/bash -lc "python3 -c 'print(\"one\\ntwo\")'"`;
+  assert.equal(commandText(wrapped), cmd);
+  const expand = workReport([{ id: "VER-0001", version: 1 } as Check]);
+  const report = [{ source: cmd, artifact: "stdout", passes: [{ id: "VER-0001", observed: "two lines" }] }];
+  const output = event(wrapped, "one\ntwo\n");
+  const first = (tools: typeof output[]) => {
+    const rows = expand(report, tools);
+    assert.ok(Array.isArray(rows));
+    return rows[0];
+  };
+  assert.equal(first([output]).receipt, "one\ntwo");
+  assert.equal(first([output, output]).result, "unknown");
+  assert.equal(first([event(wrapped, "one\ntwo\n", 1)]).result, "unknown");
+  for (const raw of ['/bin/bash -lc "cat $FILE"', '/bin/bash -lc "cat a" && "cat b"', '/bin/sh -c "cat `pwd`"'])
+    assert.equal(commandText(raw), raw);
 });

@@ -5,7 +5,12 @@ import { commandResult, digest, type Evidence, type Snapshot } from "./evidence.
 // Recognize a single shell-wrapped command as data. Never evaluate shell text.
 export function commandText(raw: string) {
   const match = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c '(.*)'$/s.exec(raw);
-  if (!match) return raw;
+  if (!match) {
+    // Codex uses double quotes when the command itself contains single quotes.
+    // Accept one literal argument only. Reject expansions and trailing shell syntax.
+    const literal = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c "((?:[^"\\$`]|\\["\\$`])*)"$/.exec(raw);
+    return literal ? literal[1].replace(/\\(["\\$`])/g, "$1") : raw;
+  }
   return match[1].replaceAll(`'"'"'`, "'").replaceAll("'\\''", "'");
 }
 const direct = /^(?:cat|wc -[cl]+|stat -c %[as]) (?:-- )?[\w][\w./-]*$/;
