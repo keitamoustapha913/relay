@@ -18,9 +18,12 @@ const binding = (kind?: Meaning["kind"]) => kind === "required" || kind === "con
 function strength(raw: string, shouldBinds = false): Strength | "mixed" | undefined {
   const text = normalize(raw).replace(/\bmay (?=\d{1,4}\b)/g, "");
   if (illustrative.test(text) || convention.test(text) || text.endsWith("?")) return;
+  // An adjective inside a noun phrase describes the object. It does
+  // not grant permission to skip the action governing that object.
+  const clause = text.replace(/\b(an|the|each|every|any|this|that) optional (?=[\p{L}\p{N}])/gu, "$1 ");
   const found = new Set<Strength>();
-  for (const [word] of text.matchAll(
-    /\b(?:must not|shall not|must never|shall never|mustn't|must|shall|never|may not|may|should not|should|optional|not mandatory|mandatory|not required|is required|are required|is forbidden|is prohibited)\b/g,
+  for (const [word] of clause.matchAll(
+    /\b(?:must not|shall not|must never|shall never|mustn't|must|shall|never|may not|may|should not|should|not optional|optional|not mandatory|mandatory|not required|is required|are required|is forbidden|is prohibited)\b/g,
   )) {
     switch (word) {
       case "must not":
@@ -51,8 +54,6 @@ function strength(raw: string, shouldBinds = false): Strength | "mixed" | undefi
         found.add("required");
     }
   }
-  // An optional field can still have mandatory restrictions.
-  if (found.size > 1 && /\boptional [\w-]+/.test(text)) found.delete("optional");
   return found.size > 1 ? "mixed" : found.values().next().value;
 }
 

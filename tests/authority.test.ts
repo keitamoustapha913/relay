@@ -278,6 +278,10 @@ test("valid authority categories and truly nonbinding requests remain usable", (
     ["Export is not required.", "optional", 0],
     ["For example, users must sign in.", "example", 0],
     ["Users must fill in the optional field when applicable.", "required", 1],
+    ["Extend the function with an optional second argument.", "required", 1],
+    ["An optional field is required for archived records.", "constraint", 1],
+    ["Adding an optional second argument is optional.", "optional", 0],
+    ["Adding a second argument is not optional.", "required", 1],
   ] as const) {
     const g = request(text);
     applyReview(g, [item(text, kind)], review());
@@ -395,4 +399,18 @@ test("mixed strengths require distinct quotations and location hints select the 
     review(),
   );
   assert.equal(completion(repeated).state, "checks");
+});
+
+test("an optional input does not make neighboring constraints optional", () => {
+  const change = "Extend the existing label function with an optional second argument for the prefix";
+  const invariant = "keeping current callers and trimming behavior working";
+  const g = request(change + ", " + invariant + ".");
+  applyReview(g, [item(change, "required"), item(invariant, "constraint")], review());
+  assert.equal(assessment(g.specification!).required.length, 2);
+  assert.equal(completion(g).state, "checks");
+  for (const text of ["Adding a second argument is not optional.", "Users must support an optional attachment."]) {
+    const bad = request(text);
+    applyReview(bad, [item(text, "optional")], review());
+    assert.equal(completion(bad).state, "hold");
+  }
 });
