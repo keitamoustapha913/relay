@@ -143,3 +143,17 @@ Every sorting run included the verified request-time input in a direct inspectio
 The report now separates each role's first request per native session, first request of later turns and follow-ups inside the same turn. Cached input is measured independently. Reprocessing does not by itself establish unnecessary work. In a retrospective reading of the earlier shared-observation trials, within-turn worker follow-ups used 318,973 tokens including 305,310 cached inputs.
 
 An offline replay of the first debugging trial's 12 strategy review packets reconstructed all 112 checks, reducing their serialized data from 136,540 to 66,887 characters including the decoding guide. This excludes the separate owner list, fixed instructions and model session overhead. `RELAY_STRATEGY_PACKET=1` enables that format and a bounded list of other review owners. `RELAY_PLAN_RETAIN=1` allows explicit retention of unchanged rows during repair while preserving the complete review. Both options default to off.
+
+## Debugging retest
+
+[Three paired median trials](median-retest.json) on runtime `fe182ae` enabled shared worker observations, strategy packets and explicit plan retention. All three reached implementation. Planning took 139–144 seconds. No plan corrections were logged, so this run does not demonstrate the benefit of retention.
+
+| Measure | CLI | Relay |
+| --- | ---: | ---: |
+| Passed original examples and six boundary probes | 3/3 | 3/3 |
+| Finished autonomously | 3/3 | 0/3 |
+| Requests | 9 | 78 |
+| Total tokens | 133,826 | 2,085,328 |
+| Summed seconds | 55.52 | 1,650.10 |
+
+All Relay attempts hit the 550-second limit. Time is therefore censored. Relay used 15.58 times the tokens, 8.67 times the requests and 29.72 times the measured time. Workers accounted for 1,628,823 tokens, including 1,398,997 cached input tokens. A saved first-run response used the short format for two workflow checks. Replaying it through the decoder reproduced the rejection. A second attempt had difficulty linking receipts and repeatedly reported only one of 27 checks passed. Do not treat correct outputs as proof of autonomous success. The later schema restriction on eligible IDs was tested locally after this campaign and has no live results here.
