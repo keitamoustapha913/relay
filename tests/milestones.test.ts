@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { milestones, type Attempt } from "../benchmark/milestones.ts";
+const relay: Attempt = {
+  run: "a",
+  task: "sample",
+  trial: 1,
+  mode: "relay",
+  model: "m",
+  effort: "medium",
+  permissions: "workspace",
+  fixtureHash: "a".repeat(64),
+  promptHash: "b".repeat(64),
+  elapsedMs: 2000,
+  approvalWaitMs: 500,
+  fresh: 60,
+  cached: 80,
+  output: 10,
+  requests: 3,
+  quality: true,
+  status: "done",
+};
+const codex: Attempt = {
+  ...relay,
+  run: "b",
+  mode: "codex",
+  elapsedMs: 1000,
+  approvalWaitMs: 0,
+  cached: 30,
+  requests: 2,
+};
+test("include cached tokens and exclude only approval waiting at exact milestone boundaries", () => {
+  assert.equal(milestones([relay, codex]).reached, 4);
+  assert.equal(milestones([{ ...relay, cached: 81 }, codex]).reached, 3);
+  assert.equal(
+    milestones([{ ...relay, approvalWaitMs: 499 }, codex]).reached,
+    3,
+  );
+});
+test("no missing controls, duplicate trials or changed inputs", () => {
+  assert.throws(() => milestones([relay]));
+  assert.throws(() => milestones([relay, codex, { ...relay, run: "c" }]));
+  for (const key of [
+    "model",
+    "effort",
+    "permissions",
+    "fixtureHash",
+    "promptHash",
+  ])
+    assert.throws(() =>
+      milestones([relay, { ...codex, [key]: "f".repeat(64) }]),
+    );
+});
+test("false acceptance vetoes every milestone even at 99 percent correct", () => {
+  const runs = Array.from({ length: 100 }, (_, i) =>
+    [relay, codex].map((r) => ({ ...r, run: r.run + i, trial: i + 1 })),
+  ).flat();
+  runs[0].quality = false;
+  assert.equal(milestones(runs).reached, 0);
+  runs[0].status = "preapproval";
+  assert.equal(milestones(runs).planningFailures, 1);
+  assert.equal(milestones(runs).reached, 4);
+});
