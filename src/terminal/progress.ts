@@ -1,3 +1,4 @@
+import {line as requirementLine} from "../goals/continuous.ts";
 import {assessment,counts as verificationCounts} from "../goals/verification.ts";
 import {stepContext,explain} from "../goals/governing.ts";
 import { parseVisual, renderVisual } from "./visual.ts";
@@ -256,7 +257,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const goalLines = board ? [] : wrap(goalTitle(goal), width, height >= 22 ? 2 : 1);
     goalLines.forEach(line => put(bold(line)));
     put(accent(stageLabel));
-    if(checks?.items.length&&height>=18&&!messages.fullChat)put(accent(width>=68?verificationCounts(checks):
+    if(checks?.items.length&&height>=18&&!messages.fullChat)put(accent(goal.continuous?.rows.length?clip(requirementLine(goal.continuous),width):width>=68?verificationCounts(checks):
       "Built "+checks.built+"/"+checks.required.length+" · Checks "+checks.passed+"/"+checks.items.length+" · Failed "+checks.failed));
     if(checks&&height>=21&&!messages.fullChat){
       const stale=checks.gaps.filter(i=>i.status==="outdated").length;

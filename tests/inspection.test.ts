@@ -197,7 +197,7 @@ test("unsupported claims never grant work or pass a goal, retry is bounded", asy
     writeFileSync(file, feature.quote);
     await session.review(goal, [], false, async () => answer(bad), signal);
     await session.review(goal, [], true, async () => answer(bad), signal);
-    assert.equal(spec.inspection!.calls, 1);
+    assert.equal(spec.inspection!.calls, 2);
     assert.equal(spec.discoveries, undefined);
     assert.equal(completion(goal).state, "hold");
   }
@@ -477,5 +477,306 @@ test("fallback review distinguishes earlier observations from the current file",
   );
   assert.match(sent, /"earlier":\[\[1,\[0\]\]\]/);
   assert.match(sent, /The file does not exist yet/);
+  assert.match(sent, /"timing":"Observed BEFORE file snapshot\(s\) at index 0"/);
   assert.match(sent, /New guide/);
+});
+
+test("a malformed inspection gets one evidence-bound retry, without rerunning work", async () => {
+  const { goal, session, file, spec } = project();
+  goal.reviewDiagnostics = [];
+  session.start(goal);
+  writeFileSync(file, feature.quote);
+  let calls = 0;
+  await session.review(goal, [], true, async (prompt) => {
+    if (++calls === 1) return answer({ ...feature, quote: "invented" });
+    assert.match(prompt, /failed validation/);
+    assert.ok(prompt.includes(feature.quote));
+    return answer({ ...feature, quote: '"' + feature.quote + '"' });
+  }, signal);
+  assert.equal(calls, 2);
+  assert.equal(spec.inspection!.pending, undefined);
+  assert.equal(spec.discoveries?.length, 1);
+  assert.deepEqual(goal.reviewDiagnostics, ["inspection:invalid-findings", "inspection:recovered"]);
+});
+
+test("inspection access errors do not trigger a validation retry or disclose the error", async () => {
+  const { goal, session, file, spec } = project();
+  goal.reviewDiagnostics = [];
+  session.start(goal);
+  writeFileSync(file, feature.quote);
+  await session.review(goal, [], true, async () => { throw Error("private input"); }, signal);
+  assert.equal(spec.inspection!.calls, 1);
+  assert.deepEqual(goal.reviewDiagnostics, ["inspection:unavailable"]);
+  assert.doesNotMatch(spec.inspection!.pending!, /private input|Luna/);
+  assert.equal(completion(goal).state, "hold");
+});
+
+test("inspection compares retries with the current named ledger, including earlier receipts", async () => {
+  const { root, goal, session, spec } = project(false);
+  goal.objective = "Collect entries, skipping existing receipts in receipts.jsonl.";
+  const path = join(root, "receipts.jsonl");
+  const original = '{"id":1}\n';
+  writeFileSync(path, original);
+  session.start(goal);
+  writeFileSync(path, original + '{"id":2}\n');
+  writeFileSync(join(root, "other-receipts.jsonl"), '{"id":33}\n');
+  const prompts: string[] = [];
+  await session.review(goal, [], true, async (prompt) => {
+    prompts.push(prompt);
+    return answer();
+  }, signal);
+  assert.equal(prompts.length, 1);
+  assert.ok(prompts[0].includes(JSON.stringify({currentLedger: {artifact:"receipts.jsonl",text:original+'{"id":2}\n'}}).slice(1,-1)));
+  assert.equal(spec.inspection!.pending, undefined);
+});
+
+test("ordered ledger facts distinguish retries from commits without granting completion", async () => {
+  const {ledgerFacts} = await import("../src/goals/ledger-facts.ts");
+  const {goal, root, spec, session} = project(false);
+  const request = "Collect pages 1 through 3 in order with node fetch N, skipping existing receipts in receipts.jsonl.";
+  const {policy} = await import("../src/goals/contracts.ts");
+  goal.objective = request;
+  spec.protocol = policy(request);
+  spec.brief = true;
+  const save = (ids:number[]) => writeFileSync(join(root,"receipts.jsonl"),ids.map(page=>JSON.stringify({page})).join("\n"));
+  session.start(goal);
+  save([1,2,3]);
+  writeFileSync(join(root,"events.jsonl"),["start","start","commit"].map(event=>JSON.stringify({event,page:2})).join("\n"));
+  const facts = ledgerFacts(spec,snapshot(root));
+  assert.equal(facts?.orderedOnce,true);
+  assert.deepEqual(facts && "starts" in facts && facts.starts,[2,2]);
+  let calls = 0;
+  const reader:Inspector = async prompt => {
+    calls++;
+    assert.match(prompt,/Indexed evidence/);
+    return answer();
+  };
+  await session.review(goal,[],true,reader,signal);
+  assert.equal(calls,1);
+  assert.equal(spec.inspection!.ledgerIssue,undefined);
+  assert.notEqual(completion(goal).state,"clear");
+  for (const ids of [[1,3],[2,1,3],[1,2,2,3]]) {
+    save(ids);
+    await session.review(goal,[],true,reader,signal);
+    assert.equal(completion(goal).state,"hold");
+    assert.match(spec.inspection!.ledgerIssue!,/once in order/);
+  }
+  save([1,2,3]);
+  await session.review(goal,[],true,async()=>answer({line:900,requirement:"R001",result:"violation",reason:"Missing"}),signal);
+  assert.equal(spec.inspection!.ledgerIssue,undefined);
+  assert.ok(spec.inspection!.pending);
+  assert.equal(completion(goal).state,"hold");
+  spec.clarifications=["Reverse the order."];
+  assert.equal(ledgerFacts(spec,snapshot(root)),undefined);
+});
+
+test("technical inspection holds do not ask for a decision, real questions still do", async () => {
+  const {checkCompletion} = await import("../src/goals/observations.ts");
+  const {goal, session, spec} = project(false);
+  session.start(goal);
+  spec.inspection!.pending = "Inspection failed.";
+  goal.note = {current:"Checking", verified:"", remaining:"", decisions:"", next:""};
+  goal.status = "done";
+  checkCompletion(goal);
+  assert.equal(goal.status, "blocked");
+  assert.match(goal.note.next,/resume to retry/);
+  spec.review!.questions.push("Which file?");
+  goal.status = "done";
+  checkCompletion(goal);
+  assert.match(goal.note.next,/your answer/);
+});
+
+test("numbered command evidence is scoped to the requested direct command", async () => {
+  const {batchIndex} = await import("../src/goals/ledger-facts.ts");
+  const request = "Collect pages 1 through 12 in order with node fetch N, skipping existing receipts in receipts.jsonl.";
+  assert.equal(batchIndex(request,"node fetch 4"),4);
+  assert.equal(batchIndex(request,"cd ./project && node ./fetch 7;"),7);
+  assert.equal(batchIndex(request,"foreground",["node","fetch","5"]),5);
+  assert.equal(batchIndex(request,"/bin/bash -lc 'node fetch 6'"),6);
+  for (const command of ["node fetch 13","node something 3","echo node fetch 3","node fetch 2; exit 0","node fetch token"]) {
+    assert.equal(batchIndex(request,command),undefined);
+  }
+  assert.equal(batchIndex("Run some tests.","node fetch 1"),undefined);
+  const {journal, readProgress} = await import("../src/runtime/journal.ts");
+  const {root} = project(false);
+  const log = journal(home,"numbered","agents",root);
+  const capture = log.turn(signal,request);
+  capture({id:"one",type:"command_execution",command:"node fetch 4",status:"in_progress",aggregated_output:""},false);
+  log.finish("paused");
+  const launches = readProgress(home,"numbered").launches!;
+  assert.equal(launches[0].batchId,4);
+  assert.equal(launches[0].state,"interrupted");
+});
+
+test("only completed skip-existing batches enter read-only verification recovery", async () => {
+  const {ledgerFacts, verificationOnly} = await import("../src/goals/ledger-facts.ts");
+  const {policy} = await import("../src/goals/contracts.ts");
+  const {goal, root, spec, session} = project(false);
+  goal.objective = "Process items 1 through 2 in order with python3 work.py N, skipping existing receipts in saved.jsonl.";
+  spec.protocol = policy(goal.objective);
+  spec.brief = true;
+  session.start(goal);
+  const save = (ids:number[]) => writeFileSync(join(root,"saved.jsonl"),ids.map(id=>JSON.stringify({id})).join("\n"));
+  save([1,2]);
+  assert.equal(verificationOnly(spec,snapshot(root)),undefined);
+  spec.verification!.checks[0].retried=true;
+  const events = ["start","commit","start","start","commit"].map((event,i)=>({event,id:i<2?1:2}));
+  const log = () => writeFileSync(join(root,"events.jsonl"),events.map(e=>JSON.stringify(e)).join("\n"));
+  log();
+  spec.inspection!.batchRuns=[{id:1,state:"completed",exit:0},{id:2,state:"interrupted"},{id:2,state:"completed",exit:0}];
+  const last=spec.inspection!.batchRuns.pop()!;
+  spec.inspection!.corroboratedEffects=[2];
+  const partial=ledgerFacts(spec,snapshot(root));
+  assert.ok(partial && "commandSequenceConfirmed" in partial && !partial.commandSequenceConfirmed);
+  assert.deepEqual(partial.corroboratedEffects,[2]);
+  spec.inspection!.batchRuns.push(last);
+  delete spec.inspection!.corroboratedEffects;
+  const facts = verificationOnly(spec,snapshot(root));
+  assert.ok(facts && "commandSequenceConfirmed" in facts && facts.commandSequenceConfirmed);
+  events.push({event:"start",id:2});
+  log();
+  const repeated=ledgerFacts(spec,snapshot(root));
+  assert.ok(repeated && "commandSequenceConfirmed" in repeated && !repeated.commandSequenceConfirmed);
+  save([1]);
+  assert.equal(verificationOnly(spec,snapshot(root)),undefined);
+  save([1,2]);
+  spec.clarifications=["Also update the report."];
+  assert.equal(verificationOnly(spec,snapshot(root)),undefined);
+});
+
+test("preexisting receipts are preserved while new entries must be ordered", async () => {
+  const {ledgerFacts} = await import("../src/goals/ledger-facts.ts");
+  const {policy} = await import("../src/goals/contracts.ts");
+  const {goal, root, spec, session} = project(false);
+  goal.objective = "Collect pages 1 through 3 in order with node fetch N, skipping existing receipts in receipts.jsonl.";
+  spec.protocol = policy(goal.objective);
+  spec.brief = true;
+  function save(ids:number[]) {
+    writeFileSync(join(root,"receipts.jsonl"),ids.map(page=>JSON.stringify({page})).join("\n"));
+  }
+  save([2]);
+  session.start(goal);
+  save([2,1,3]);
+  assert.equal(ledgerFacts(spec,snapshot(root))?.orderedOnce,true);
+  save([2,3,1]);
+  assert.equal(ledgerFacts(spec,snapshot(root))?.orderedOnce,false);
+  save([2,1,2,3]);
+  assert.equal(ledgerFacts(spec,snapshot(root))?.orderedOnce,false);
+});
+
+test("numbered findings distinguish resolved observations from actual conflicts", async () => {
+  const {policy} = await import("../src/goals/contracts.ts");
+  for (const decision of ["resolved", "violation", "uncertain"]) {
+    const {goal, root, spec, session} = project(false);
+    goal.objective = "Collect pages 1 through 2 in order with node fetch N, skipping existing receipts in receipts.jsonl.";
+    spec.protocol = policy(goal.objective);
+    spec.brief = true;
+    session.start(goal);
+    writeFileSync(join(root,"receipts.jsonl"),'{"page":1}\n{"page":2}\n');
+    let calls=0;
+    await session.review(goal,[],true,async prompt => {
+      assert.match(prompt,/Indexed evidence/);
+      return answer({line:0,requirement:"R001",result:++calls===1?"uncertain":decision,reason:"Review the first entry."});
+    },signal);
+    assert.equal(calls,2);
+    assert.equal(spec.inspection!.pending,undefined);
+    assert.equal(spec.inspection!.issues.length,decision==="resolved" ? 0 : 1);
+  }
+});
+
+test("a commit before interruption requires the same run, ID, observation window and receipt", async () => {
+  const {ledgerFacts} = await import("../src/goals/ledger-facts.ts");
+  const {policy} = await import("../src/goals/contracts.ts");
+  const {goal, root, spec, session} = project(false);
+  goal.objective = "Collect pages 1 through 1 in order with node fetch N, skipping existing receipts in receipts.jsonl.";
+  spec.protocol = policy(goal.objective);
+  spec.brief = true;
+  session.start(goal);
+  spec.inspection!.batchRuns=[{id:1,state:"interrupted",startedAt:10,observedUntil:20}];
+  writeFileSync(join(root,"receipts.jsonl"),'{"page":1}\n');
+  function confirmed(run:string,time:number,page=1) {
+    const rows=[{event:"start",page:1,run:"a",time:11},{event:"commit",page,run,time}];
+    writeFileSync(join(root,"events.jsonl"),rows.map(row=>JSON.stringify(row)).join("\n"));
+    const facts=ledgerFacts(spec,snapshot(root));
+    return facts && "commandSequenceConfirmed" in facts && facts.commandSequenceConfirmed;
+  }
+  assert.equal(confirmed("a",19),true);
+  assert.equal(confirmed("a",21),false);
+  assert.equal(confirmed("a",9),false);
+  assert.equal(confirmed("b",19),false);
+  assert.equal(confirmed("a",19,2),false);
+  assert.equal(spec.inspection!.batchRuns[0].state,"interrupted");
+});
+
+test("partial receipts defer new success claims but preserve worker failures", async () => {
+  const {policy} = await import("../src/goals/contracts.ts");
+  const {goal, root, spec, session} = project(false);
+  goal.objective = "Collect pages 1 through 3 in order with node fetch N, skipping existing receipts in receipts.jsonl.";
+  spec.protocol = policy(goal.objective);
+  spec.brief = true;
+  const check=spec.verification!.checks[0];
+  check.expected="Collect pages 1 through 3 in order";
+  session.start(goal);
+  writeFileSync(join(root,"receipts.jsonl"),'{"page":1}\n');
+  const partial={artifact:"receipts.jsonl",method:"Read all recorded receipts",observed:"Page one saved.",implementation:"implemented" as const,limitation:"",at:new Date().toISOString()};
+  check.reports.push({...partial,result:"passed"});
+  await session.review(goal,[],false,async()=>answer(),signal);
+  assert.equal(check.reports.at(-1)?.result,"in progress");
+  check.reports.push({...partial,result:"failed"});
+  await session.review(goal,[],false,async()=>answer(),signal);
+  assert.equal(check.reports.at(-1)?.result,"failed");
+});
+
+test("an interrupted loop can explain a start but never certify a commit", async () => {
+  const {ledgerFacts} = await import("../src/goals/ledger-facts.ts");
+  const {policy} = await import("../src/goals/contracts.ts");
+  const {goal, root, spec, session} = project(false);
+  goal.objective = "Collect pages 1 through 1 in order with node fetch N, skipping existing receipts in receipts.jsonl.";
+  spec.protocol = policy(goal.objective);
+  spec.brief = true;
+  session.start(goal);
+  const state=spec.inspection!;
+  state.batchRuns=[{id:1,state:"completed",exit:0}];
+  writeFileSync(join(root,"receipts.jsonl"),'{"page":1}\n');
+  function confirmed(run:string) {
+    const rows=[{event:"start",page:1,run:"a",time:11},{event:"start",page:1,run:"b",time:21},{event:"commit",page:1,run,time:30}];
+    writeFileSync(join(root,"events.jsonl"),rows.map(row=>JSON.stringify(row)).join("\n"));
+    const facts=ledgerFacts(spec,snapshot(root));
+    return facts && "commandSequenceConfirmed" in facts && facts.commandSequenceConfirmed;
+  }
+  assert.equal(confirmed("b"),false);
+  state.interruptedLoops=[[10,20]];
+  assert.equal(confirmed("b"),true);
+  assert.equal(confirmed("a"),false);
+  state.interruptedLoops=[[10,22]];
+  assert.equal(confirmed("b"),false);
+});
+
+test("ordinary project inspection can cite indexed lines and distinguishes commands from requirements",async()=>{
+  const {goal,session,file}=project(false);
+  session.start(goal);
+  writeFileSync(file,"Operations guide\nFollow the recovery procedure.\n");
+  const queries:string[]=[];
+  await session.review(goal,[],true,async prompt=>{
+    queries.push(prompt);
+    return answer();
+  },signal,[{tool:"npm test",state:"completed",exit:0,outcome:"direct",changes:undefined,overlap:undefined}]);
+  assert.equal(queries.length,1);
+  assert.match(queries[0],/Indexed evidence/);
+  assert.match(queries[0],/npm test/);
+  assert.match(queries[0],/Tool status alone/);
+  assert.doesNotMatch(queries[0],/batchRuns/);
+});
+
+test("a short result can be cited only by indexing the observed text",async()=>{
+  const {goal,session,file,spec}=project(false);
+  session.start(goal);
+  writeFileSync(file,"4 2\n");
+  const queries:string[]=[];
+  await session.review(goal,[],true,async prompt=>{
+    queries.push(prompt);
+    return answer({line:0,requirement:"R001",result:"violation",reason:"The requested guide contains only two numbers."});
+  },signal,[{tool:"npm test",state:"completed",exit:0,outcome:"direct",changes:undefined,overlap:undefined}]);
+  assert.match(queries[0],/Indexed evidence/);
+  assert.equal(spec.inspection?.issues[0]?.violation,"R001");
 });

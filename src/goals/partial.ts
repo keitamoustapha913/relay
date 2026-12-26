@@ -125,7 +125,7 @@ export function resumeReview(goal: Goal) {
   delete draft.recovery;
   goal.step = 0;
   if (goal.pair) {
-    const { planner, builder, optimized } = goal.pair;
-    goal.pair = { planner, builder, optimized };
+    const { planner, builder, optimized, backend } = goal.pair;
+    goal.pair = { planner, builder, optimized, backend };
   }
 }

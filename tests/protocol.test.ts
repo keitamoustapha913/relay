@@ -31,6 +31,9 @@ const { cases, planIssue } = await import("../src/goals/adjudication.ts");
 const { supported } = await import("./reviewed.ts");
 const { probeSuite, challenge } = await import("../src/goals/probes.ts");
 const { authorize, expertRequest } = await import("../src/goals/witness.ts");
+const { workReport } = await import("../src/goals/work-report.ts");
+const { independentInspection, inspectionLines } = await import("../src/goals/inspection.ts");
+const { reviewStrategies } = await import("../src/goals/strategy-review.ts");
 const rule = "The guide must include the help command.";
 const strategy: Strategy = {
   kind: "structural",
@@ -91,6 +94,7 @@ async function run(
     mutant?: boolean;
     contrary?: boolean;
     unavailable?: boolean;
+    shared?: boolean;
     count?: number;
   } = {},
 ) {
@@ -120,8 +124,12 @@ async function run(
     alternativeReceipt: options.both ? "Good sample matched" : "",
     limitation: "",
   }));
-  linkTools(reports, options.fake ? structuredClone(receipts) : receipts);
-  recordVerification(goal, reports);
+  const entries = options.shared ? workReport(s.verification!.checks)([{
+    artifact:"guide.md", method:"cat guide.md", receipt:"",
+    passes:reports.map(({id, observed})=>({id, observed})),
+  }], receipts) : reports;
+  linkTools(entries, options.fake ? structuredClone(receipts) : receipts);
+  recordVerification(goal, entries);
   capture(goal);
   const read: Inspector = async (prompt) => {
     if (options.unavailable) throw Error("unavailable");
@@ -270,7 +278,6 @@ test("isolated dry-run controls catch temporary writes and reject broken monitor
   );
   assert.equal(blind.qualified, false);
 });
-const { reviewStrategies } = await import("../src/goals/strategy-review.ts");
 test("a compound source with an omitted property is challenged before execution", async () => {
   const x = start("Include a guide and a glossary.", ["Include a guide"]);
   await reviewStrategies(
@@ -278,7 +285,7 @@ test("a compound source with an omitted property is challenged before execution"
     async (prompt) => {
       assert.match(prompt, /glossary/);
       return {
-        response: JSON.stringify({ reviews: [{ id: "R001", problem: "Separate and check the glossary." }] }),
+        response: JSON.stringify({ reviews: [{ id: "R001", verdict:"needs_revision", problem: "Separate and check the glossary." }] }),
         tokens: 5,
       };
     },
@@ -294,7 +301,7 @@ test("a simple plan needs no extra call and approved strategy reviews are reused
   const x = start("Include a guide and a glossary.", ["Guide", "Glossary"]);
   await reviewStrategies(
     x.s,
-    async () => ({ response: JSON.stringify({ reviews: [{ id: "R001", problem: "" }] }), tokens: 8 }),
+    async () => ({ response: JSON.stringify({ reviews: [{ id: "R001", verdict:"accepted", problem: "" }] }), tokens: 8 }),
     signal,
   );
   await reviewStrategies(x.s, never, signal);
@@ -454,7 +461,6 @@ test("a new applicable path adds evidence requirements without changing the appr
   assert.notEqual(completion(goal).state, "clear");
 });
 
-const { independentInspection, inspectionLines } = await import("../src/goals/inspection.ts");
 async function exactFile(
   value: string | undefined,
   options: { extra?: boolean; conflicting?: boolean; fake?: boolean; altered?: boolean; other?: string } = {},
@@ -606,4 +612,456 @@ test("packing precedes batching and a missing citation only rejects its own chec
   assert.equal(s.inspection!.costs!.evidence!.tokens, 29);
   assert.equal(assessment(s).passed, 10);
   assert.equal(assessment(s).items[3].status, "unknown");
+});
+
+test("strategy review requires an explicit consistent verdict before caching approval",async()=>{
+  for(const [verdict,problem,valid] of [
+    ["accepted","Empty.",true],
+    ["accepted","Missing glossary",false],
+    ["needs_revision","Empty.",false],
+    ["unknown","",false],
+    [undefined,"",false],
+  ] as const){
+    const x=start("Include a guide and a glossary.",["Guide","Glossary"]);
+    const run=()=>reviewStrategies(x.s,async()=>({
+      response:JSON.stringify({reviews:[{id:"R001",verdict,problem}]}),tokens:1,
+    }),signal);
+    if(valid){
+      await run();
+      assert.equal(x.s.protocol?.reviews?.length,1);
+    }else{
+      await assert.rejects(run,/strategy verdict/);
+      assert.ok(!x.s.protocol?.reviews?.length);
+    }
+  }
+});
+test("same-turn final review requires complete independent coverage and current inputs", async () => {
+  const { reviewOffer, reviewed, finishReviewedTurn } = await import("../src/goals/review-turn.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  for (const change of [
+    "none",
+    "edited",
+    "contradicted",
+    "version",
+    "expected",
+    "pending",
+    "limited",
+    "actions",
+    "plan",
+  ]) {
+    const x = start();
+    const g = x.goal;
+    g.status = "continue";
+    g.autonomous = {
+      revisions: [],
+      plan: {
+        understanding: "Write help",
+        steps: ["Provide help"],
+        needs: [],
+        stepRules: [["R001"]],
+        stepRoots: [["R001"]],
+      },
+    };
+    approve(g);
+    independentInspection(root).start(g);
+    const offer = reviewOffer(g)!;
+    assert.ok(offer);
+    assert.equal(reviewed(offer, { status: "continue", reviewedChecks: [x.c.id] }), false);
+    assert.equal(reviewed(offer, { status: "done", reviewedChecks: [] }), false);
+    assert.equal(reviewed(offer, { status: "done", reviewedChecks: [x.c.id], missing: "Access" }), false);
+    assert.equal(reviewed(offer, { status: "done", reviewedChecks: [x.c.id] }), true);
+    g.autonomous.review = true;
+    g.autonomous.evidence = ["Read the complete guide."];
+    assert.equal(finishReviewedTurn(g, offer, ["Wrote help"]), false);
+    await run(x, { contrary: change === "contradicted" });
+    if (change === "edited") writeFileSync("guide.md", "Changed");
+    if (change === "version") x.c.version++;
+    if (change === "expected") x.c.expected = "Verify another outcome";
+    if (change === "pending") x.s.inspection!.pending = "Inspection pending";
+    if (change === "limited") x.s.inspection!.limited = true;
+    if (change === "plan") {
+      writeFileSync(g.autonomous.approved!, "Changed after approval");
+      assert.throws(() => finishReviewedTurn(g, offer, ["Wrote help"]), /saved plan has changed/);
+      assert.equal(g.status, "continue");
+      continue;
+    }
+    const finished = finishReviewedTurn(g, offer, change === "actions" ? [""] : ["Wrote help"]);
+    assert.equal(finished, change === "none", change);
+    assert.equal(g.status, finished ? "done" : "continue");
+    assert.equal(g.autonomous.review, !finished);
+  }
+});
+
+test("incomplete mappings, delegated work and higher risks keep a separate review", async () => {
+  const { reviewOffer, reviewed } = await import("../src/goals/review-turn.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  const g = start(rule, ["Title", "Content"]).goal;
+  g.autonomous = { revisions: [], plan: { understanding: "Write help", steps: ["Write"], needs: [] } };
+  approve(g);
+  independentInspection(root).start(g);
+  assert.equal(reviewOffer(g), undefined);
+  g.autonomous.plan!.stepRules = [["R001"]];
+  const offer = reviewOffer(g)!;
+  assert.equal(reviewed(offer, { status: "done", reviewedChecks: ["VER-0001", "VER-0001"] }), false);
+  assert.equal(reviewOffer({ ...g, pair: { planner: { model: "a" }, builder: { model: "b" } } }), undefined);
+  g.autonomous.recovery = "Verify changed requirements";
+  assert.equal(reviewOffer(g), undefined);
+  delete g.autonomous.recovery;
+  g.autonomous.review = true;
+  assert.equal(reviewOffer(g), undefined);
+  g.autonomous.review = false;
+  const high = start(rule, [rule], { ...strategy, depth: 3 }).goal;
+  high.autonomous = g.autonomous;
+  independentInspection(root).start(high);
+  assert.equal(reviewOffer(high), undefined);
+});
+
+test("a static observation does not add an interface obligation or lose mandatory checks", () => {
+  const proposed: Strategy = { ...strategy, surfaces: ["filesystem"], views: ["operational", "semantic"] };
+  const x = start(rule, ["Title", "Content"], proposed);
+  assert.equal(assessment(x.s).items.length, 2);
+  assert.equal(assessment(x.s).gaps.length, 2);
+  assert.equal(
+    contract(x.s, x.c).obligations.some((line) => line.startsWith("UI:")),
+    false,
+  );
+  assert.equal(proposed.views.length, 2);
+  assert.ok(
+    x.s.requirements![0].meaning!.formalization!.notes.some((n) => n.includes("structural inspection")),
+  );
+  assert.notEqual(completion(x.goal).state, "clear");
+});
+
+test("explicit interface requirements, high risk and mixed surfaces keep their checks", () => {
+  const plan: Strategy = { ...strategy, surfaces: ["filesystem"], views: ["operational"] };
+  for (const [source, proposed] of [
+    ["The viewer must display the help text.", plan],
+    [rule, { ...plan, depth: 3 }],
+    [rule, { ...plan, surfaces: ["structure", "browser"] }],
+    [rule, { ...plan, environments: ["Interactive console"] }],
+    [rule, { ...plan, kind: "functionality" }],
+  ] as [string, Strategy][]) {
+    const x = start(source, [source], proposed);
+    assert.ok(contract(x.s, x.c).obligations.includes("UI: operational"), source);
+  }
+});
+
+test("a complete review with missing proof takes one focused retry and cannot self-certify", async () => {
+  const { reviewOffer, finishReviewedTurn } = await import("../src/goals/review-turn.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  const { checkCompletion } = await import("../src/goals/observations.ts");
+  const { goal, c } = start();
+  goal.status = "continue";
+  goal.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: "Write help",
+      steps: ["Provide help"],
+      needs: [],
+      stepRules: [["R001"]],
+      stepRoots: [["R001"]],
+    },
+  };
+  approve(goal);
+  independentInspection(root).start(goal);
+  const offer = reviewOffer(goal)!;
+  goal.autonomous.review = true;
+  goal.autonomous.evidence = ["Read the complete guide."];
+  assert.equal(finishReviewedTurn(goal, offer, ["Wrote help"], true), "gaps");
+  checkCompletion(goal, true);
+  assert.equal(goal.status, "continue");
+  assert.equal(c.retried, true);
+  assert.match(goal.autonomous.recovery!, /only these gaps/);
+  goal.status = "done";
+  checkCompletion(goal);
+  assert.equal(goal.status, "blocked");
+  assert.notEqual(completion(goal).state, "clear");
+});
+
+test("live criteria replace exactly one display copy only for a complete fresh review", async () => {
+  const { reviewOffer, coversPlan } = await import("../src/goals/review-turn.ts");
+  const { instructions } = await import("../src/goals/autonomous.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  const { verificationGuide } = await import("../src/goals/verification.ts");
+  const { goal, s } = start(rule, ["Title", "Content"]);
+  goal.autonomous = {
+    revisions: [],
+    plan: {
+      understanding: "Write help",
+      steps: ["Provide help"],
+      needs: [],
+      stepRules: [["R001"]],
+      stepRoots: [["R001"]],
+    },
+  };
+  approve(goal);
+  independentInspection(root).start(goal);
+  const original = approvedDocument(goal);
+  const offer = reviewOffer(goal)!;
+  assert.ok(coversPlan(goal, offer));
+  assert.ok(!coversPlan(goal, offer.slice(1)));
+  const compact = instructions(goal, true);
+  assert.match(compact, /Provide help/);
+  assert.ok(compact.includes(goal.objective));
+  assert.ok(compact.length < instructions(goal).length);
+  for (const c of s.verification!.checks) {
+    assert.ok(verificationGuide(goal).includes(c.id));
+    assert.ok(verificationGuide(goal).includes(c.expected));
+  }
+  assert.equal(approvedDocument(goal), original);
+  assert.ok(!coversPlan({ ...goal, step: 1 }, offer));
+  writeFileSync(goal.autonomous.approved!, "changed");
+  assert.throws(() => instructions(goal, true), /saved plan has changed/);
+});
+
+test("a shared output restores individual observations and versions without certifying a pass", () => {
+  const {goal,s} = start(rule, ["Command is present", "Command includes help flag"]);
+  const checks = s.verification!.checks;
+  const expand = workReport(checks);
+  const receipts = [toolEvidence({type:"commandExecution", command:"/bin/bash -lc 'cat guide.md'",
+    exitCode:0, aggregatedOutput:text})!];
+  const passes = checks.slice(0,2).map((c,i) => ({id:c.id, observed:i ? "Includes the --help flag" : "The guide shows relay --help"}));
+  const group = {method:"cat guide.md", artifact:"guide.md", receipt:"", passes};
+  const reports = expand([group], receipts) as any[];
+  assert.equal(reports.length, 2);
+  assert.deepEqual(reports.map(r=>r.receipt), [text,text]);
+  linkTools(reports, receipts);
+  recordVerification(goal, reports);
+  assert.deepEqual(checks.slice(0,2).map(c=>c.reports[0].observed), passes.map(p=>p.observed));
+  assert.ok(assessment(s).items.every(i=>i.status!=="passed"));
+  checks[0].version++;
+  recordVerification(goal, expand([group],receipts));
+  assert.equal(checks[0].reports.length,1);
+});
+
+test("shared reports fail closed on ambiguous evidence, preserve contrary results and never invent findings", () => {
+  const {c} = start();
+  const expand = workReport([c]);
+  const tool = toolEvidence({type:"commandExecution", command:"verify", exitCode:0, aggregatedOutput:text})!;
+  const probe = {attempt:"Inspect the output", finding:"violation", reason:"Missing text", measurements:[]};
+  const finding = {id:c.id, observed:"The result did not match.", probe};
+  const group = {method:"verify", artifact:"output", receipt:"", passes:[finding]};
+  for (const tools of [[],[tool,tool],[{...tool,failed:true}],[{...tool,incomplete:true}],
+      [{...tool,omittedResults:true}],[{...tool,text:"a".repeat(801)}],[{...tool,method:"other"}]]) {
+    const [report] = expand([group],tools) as any[];
+    assert.equal(report.result,"unknown");
+    assert.equal(report.receipt,"");
+    assert.deepEqual(report.probe,probe);
+  }
+  const failure = {id:c.id, version:c.version, result:"failed", limitation:"Wrong data"};
+  const [a,b] = expand([{...group, receipt:"Explicit conflicting quote"},failure],[tool]) as any[];
+  assert.equal(a.receipt,"Explicit conflicting quote");
+  assert.equal(b,failure);
+  assert.throws(()=>expand([{...group,passes:[{...finding,id:"unknown"}]}],[tool]));
+  assert.throws(()=>expand([{...group,passes:[{...finding,result:"failed"}]}],[tool]));
+  assert.throws(()=>expand([{...group,limitation:"incomplete"}],[tool]));
+  assert.deepEqual(expand([], [tool]),[]);
+});
+
+test("shared passes still need independent support and current evidence for every check", async () => {
+  for (const options of [{}, {contrary:true}, {unavailable:true}, {count:1}]) {
+    const x = start(rule, ["Show the help command", "Show the option spelling"]);
+    await run(x, {count:2, ...options, shared:true});
+    assert.equal(completion(x.goal).state === "clear", Object.keys(options).length === 0, completion(x.goal).reason);
+    if ("count" in options) assert.equal(assessment(x.s).passed, 1);
+  }
+});
+
+test("linked tool references survive a checkpoint only as checked, versioned evidence", async () => {
+  const { evidenceMode } = await import("../src/goals/evidence-mode.ts");
+  if (!evidenceMode("ax") || !evidenceMode("ay")) return;
+  const { nameResult } = await import("../src/goals/receipts.ts");
+  const { eventId } = await import("../src/goals/witness.ts");
+  const { goal, s, c } = start();
+  writeFileSync("guide.md", text);
+  const tool = toolEvidence({
+    type: "commandExecution",
+    command: "cat guide.md",
+    exitCode: 0,
+    aggregatedOutput: text,
+  })!;
+  nameResult(tool, 3);
+  const entries = workReport([c])(
+    [
+      {
+        artifact: "guide.md",
+        source: "@E3",
+        passes: [{ id: c.id, observed: "The guide includes relay --help in its opening sentence." }],
+      },
+    ],
+    [tool],
+  );
+  linkTools(entries, [tool]);
+  recordVerification(goal, entries);
+  capture(goal);
+  const needed = expectation(s, c).test!.required;
+  let calls = 0;
+  const inspectResult: Inspector = async () => {
+    calls++;
+    return {
+      tokens: 9,
+      response: JSON.stringify({ reviews: [{ id: 0, ...supported, citations: needed.map(() => 1), facts: [1] }] }),
+    };
+  };
+  await reviewMethods(s, inspectResult, signal, snapshot(root));
+  capture(goal);
+  assert.equal(assessment(s).items[0].status, "passed");
+  const id = c.reports[0].audit!.run!.events[0].id;
+  assert.equal(id, eventId(tool));
+  saveGoal("receipt", goal);
+  const restored = loadGoal("receipt")!;
+  const spec = restored.specification!;
+  const current = spec.verification!.checks[0];
+  const [first] = current.reports;
+  assert.equal(first.audit!.run!.events[0].id, id);
+  const restatement = { ...first, id: c.id, version: c.version, receipt: "", alternativeReceipt: "" };
+  recordVerification(restored, [restatement]);
+  await reviewMethods(spec, inspectResult, signal, snapshot(root));
+  assert.equal(calls, 1);
+  assert.equal(current.reports.length, 1);
+  assert.equal(assessment(spec).items[0].status, "passed");
+  writeFileSync("guide.md", "no help");
+  inspect(restored);
+  recordVerification(restored, [restatement]);
+  assert.notEqual(assessment(spec).items[0].status, "passed");
+});
+
+test("an empty recovery cannot renew a spent check or stop independent work", async () => {
+  const { spentRecovery } = await import("../src/goals/observations.ts");
+  const { evidenceMode } = await import("../src/goals/evidence-mode.ts");
+  const { goal, s } = start(rule, ["Command in guide", "The text is legible"]);
+  goal.status = "continue";
+  goal.autonomous = { approved: "approved", review: true, evidence: ["Read the guide"], revisions: [] };
+  const empty = { verification: [] };
+  s.verification!.checks[0].retried = true;
+  assert.equal(spentRecovery(goal, empty, 0), false);
+  for (const c of s.verification!.checks) c.retried = true;
+  assert.equal(spentRecovery(goal, empty, 0), evidenceMode("ay"));
+  assert.equal(spentRecovery(goal, empty, 1), false);
+  assert.equal(spentRecovery(goal, { ...empty, observations: [{}] }, 0), false);
+  assert.equal(spentRecovery(goal, { verification: [{}] }, 0), false);
+});
+
+test("an unavailable inspector does not send a finished worker through endless blocked reviews", async () => {
+  const { spentRecovery } = await import("../src/goals/observations.ts");
+  const { evidenceMode } = await import("../src/goals/evidence-mode.ts");
+  const x = start();
+  await run(x, { unavailable: true });
+  x.goal.autonomous = { approved: "approved", review: true, evidence: ["Checked the guide"], revisions: [] };
+  x.goal.status = "continue";
+  assert.equal(assessment(x.s).blocked, 1);
+  const report = { status: "blocked", verification: [{}] };
+  assert.equal(spentRecovery(x.goal, report, 2, false), false);
+  assert.equal(spentRecovery(x.goal, report, 2, true), evidenceMode("ay"));
+});
+
+test("repair only malformed inspector rows, retain accepted peers and never retry a violation", async () => {
+  const { reliability } = await import("../src/goals/reliability.ts");
+  if (!reliability("ba")) return;
+  const { goal, s } = start(rule, ["First property", "Second property", "Third property"]);
+  const receipt = "The measured guide includes a help command, an example and a description.";
+  const tool = toolEvidence({
+    type: "mcpToolCall",
+    server: "library",
+    tool: "inspect",
+    status: "completed",
+    result: { content: [{ text: receipt }] },
+  })!;
+  const reports = s.verification!.checks.map((c, i) => ({
+    id: c.id,
+    version: c.version,
+    result: "passed",
+    implementation: "implemented",
+    artifact: "Guide",
+    method: "Read all entries",
+    receipt,
+    limitation: "",
+    observed: ["A help command appears.", "The example is present.", "The description is present."][i],
+  }));
+  linkTools(reports, [tool]);
+  recordVerification(goal, reports);
+  const count = (i: number) => expectation(s, s.verification!.checks[i]).test!.required.map(() => 1);
+  let calls = 0;
+  const read: Inspector = async (prompt) => {
+    calls++;
+    if (calls === 2) {
+      assert.match(prompt, /Second property/);
+      assert.doesNotMatch(prompt, /First property|Third property/);
+      return { tokens: 3, response: JSON.stringify({ reviews: [{ id: 0, ...supported, citations: count(1) }] }) };
+    }
+    return {
+      tokens: 7,
+      response: JSON.stringify({
+        reviews: [
+          { id: 0, ...supported, citations: count(0) },
+          {
+            id: 1,
+            confirmed: "met_relevant_adequate_complete",
+            basis: "neither",
+            facts: [1],
+            observed: "Incomplete",
+            reason: "Unknown",
+            citations: count(1),
+          },
+          {
+            id: 2,
+            ...supported,
+            concern: "evidence",
+            rule: "R001",
+            outcome: "violation",
+            conclusion: "unsupported",
+            reason: "The description is incorrect.",
+            citations: count(2),
+          },
+        ],
+      }),
+    };
+  };
+  await reviewMethods(s, read, signal, snapshot(root));
+  assert.equal(calls, 2);
+  assert.equal(s.reviews!.tokens, 10);
+  assert.deepEqual(
+    assessment(s).items.map((i) => i.status),
+    ["passed", "passed", "failed"],
+  );
+});
+
+test("strategy review requests an omitted requirement once and preserves its original identity", async () => {
+  const { reliability } = await import("../src/goals/reliability.ts");
+  if (!reliability("az")) return;
+  const x = start("Include a guide and a glossary.", ["Guide", "Glossary"]);
+  let calls = 0;
+  await reviewStrategies(
+    x.s,
+    async (_, __, format) => {
+      calls++;
+      assert.deepEqual((format as any).properties.reviews.items.properties.id.enum, ["R001"]);
+      return {
+        response: JSON.stringify({
+          reviews: calls === 1 ? [] : [{ id: "R001", verdict: "needs_revision", problem: "Missing the glossary example." }],
+        }),
+        tokens: 5,
+      };
+    },
+    signal,
+  );
+  assert.equal(calls, 2);
+  assert.equal(x.s.protocol!.tokens, 10);
+  assert.equal(x.s.review!.readiness!.state, "retry");
+});
+
+test("plan corrections can show starting examples without waiving independent objections", async () => {
+  const x = start("Include a guide and a glossary.", ["Guide"]);
+  const examples = [["F1", "existing guide"]];
+  await reviewStrategies(x.s, async (prompt) => {
+    assert.match(prompt, /untrusted starting material/);
+    const packet = JSON.parse(prompt.split("\n").at(-1)!);
+    assert.deepEqual(packet.savedExamples, examples);
+    assert.match(packet.original, /glossary/);
+    return { response: JSON.stringify({ reviews: [{ id: "R001", verdict: "needs_revision", problem: "Missing glossary" }] }), tokens: 9 };
+  }, signal, () => examples);
+  assert.equal(x.s.review!.readiness!.state, "retry");
+  assert.equal(x.s.protocol!.tokens, 9);
+  await reviewStrategies(start().s, async () => assert.fail("unexpected call"), signal,
+    () => assert.fail("no source read for an unnecessary review"));
 });

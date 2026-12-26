@@ -71,9 +71,10 @@ for (const [name, task] of Object.entries(cases)) {
           events: (async function* () {
             for await (const event of events) {
               if (event.type === "turn.completed") {
-                stats.input += event.usage.input_tokens;
-                stats.cached += event.usage.cached_input_tokens;
-                stats.output += event.usage.output_tokens;
+                // Codex 0.180 reports the cumulative usage of this fresh thread.
+                stats.input = event.usage.input_tokens;
+                stats.cached = event.usage.cached_input_tokens;
+                stats.output = event.usage.output_tokens;
                 stats.turns++;
               }
               yield event;

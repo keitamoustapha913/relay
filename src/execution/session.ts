@@ -33,8 +33,11 @@ export function sessionData(home:string,id:string|null) {
     const s=read().summary;
     return s && s.through<=messages.length && digest(messages.slice(0,s.through))===s.digest ? s : undefined;
   }
-  function history(messages:Message[]):Message[]{
+  function history(messages:Message[], omitPrompt=false):Message[]{
+    // A resume can compact through the current prompt. Validate the entire
+    // saved prefix before dropping the user input sent separately to the SDK.
     const summary=valid(messages);
+    if(omitPrompt)messages=messages.slice(0,-1);
     if(!summary)return boundedHistory(messages);
     const retained:Message[]=[];
     if(summary.directions?.length || summary.evidence) retained.push({who:"Relay",time:0,
@@ -95,5 +98,5 @@ export function sessionData(home:string,id:string|null) {
       run:progress?.run,bytes:progress?.bytes,fallback}});
     return tokens;
   }
-  return {read,save,history,pending,markSynced,compact,autoCompact};
+  return {read,save,history,promptHistory:(messages:Message[])=>history(messages,true),pending,markSynced,compact,autoCompact};
 }

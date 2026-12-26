@@ -1,3 +1,9 @@
+import type {ReviewHistory} from "../runtime/journal.ts";
+import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
+import { sourceExcerpt } from "./review-error.ts";
+import {performanceMode,groupReviews} from "./performance.ts";
+import { enabled } from "./optimizations.ts";
+import { factBook, factGuide, confirmedFields, expandVerdict } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
 import { core } from "./contracts.ts";
 import { ruleFor, localProbe } from "./local-rules.ts";
@@ -17,8 +23,13 @@ import {
   type Run,
 } from "./witness.ts";
 import type { Contract } from "./contracts.ts";
+import { reliability } from "./reliability.ts";
+import { reviewBatch } from "./review-batch.ts";
+import { evidenceMode } from "./evidence-mode.ts";
+import { reference, resolve, comparison, bindComparison } from "./receipts.ts";
 import { currentInputs, traceMethod, type Reading } from "./transparency.ts";
 import {
+  lineCounts,
   commandResult,
   linkCommand,
   digest,
@@ -200,15 +211,30 @@ export function linkTools(items: unknown, tools: Evidence[]) {
   if (Array.isArray(items))
     for (const item of items) if (item && typeof item === "object") workers.set(item, tools);
 }
+// A checkpoint can restate an existing result without performing a new
+// test. Any tool activity or supplied receipt must go through normal intake.
+export function noNewEvidence(item: { receipt?: unknown; alternativeReceipt?: unknown }) {
+  return !workers.get(item)?.length && !item.receipt && !item.alternativeReceipt;
+}
+const intake = new WeakMap<object,string>();
 export function attach(target: object, item: object, quote: unknown, tools = workers.get(item) ?? []) {
-  if (typeof quote !== "string" || quote.trim().length < 4 || quote.length > 800) return;
+  if (typeof quote !== "string" || (quote.trim().length < 4 && !reference(quote.trim())) || quote.length > 800) return;
   function matches(value: string) {
-    const all = tools.filter((t) => t.kind === "observed" && t.text.includes(value));
+    if (reference(value)) {
+      const t=resolve(value,tools,(item as {method?:string}).method);
+      if(!t || (comparison(t) && (item as {artifact?:string}).artifact!==t.artifact)) return [];
+      return [t];
+    }
+    const all = tools.filter((t) => !comparison(t) && t.kind === "observed" && t.text.includes(value));
     const exact = all.filter((t) => t.text === value);
     return exact.length && !all.some((t) => t.failed || t.incomplete) ? exact : all;
   }
-  const hits = matches(quote.trim());
-  if (!hits.length) return;
+  const hits = matches(sourceExcerpt(quote.trim(), ...tools.filter(t => t.kind === "observed").map(t => t.text)));
+  if (!hits.length) {
+    if(evidenceMode("ay") && tools.length) intake.set(target,
+      "Relay could not link this result. Cite one complete, successful observation from this turn. Do not repeat side effects.");
+    return;
+  }
   if (hits.length > 1 && identicalReads(hits)) hits.splice(0, hits.length - 1);
   const t = hits[0];
   const problem = hits.some((h) => h.text !== t.text || h.artifact !== t.artifact)
@@ -220,13 +246,13 @@ export function attach(target: object, item: object, quote: unknown, tools = wor
         : undefined;
   const raw = item as { alternativeReceipt?: unknown; artifact?: unknown };
   const quote2 = typeof raw.alternativeReceipt === "string" ? raw.alternativeReceipt.trim() : "";
-  const extra = quote2.length >= 4 && quote2.length <= 800 ? matches(quote2) : [];
+  const extra = (quote2.length >= 4 || reference(quote2)) && quote2.length <= 800 ? matches(quote2) : [];
   // Two quotes from the same observation are a single method. Keep the
   // whole output for contradiction review and never count this as a second run.
   const same = extra.length === 1 && extra[0] === t;
   const other = extra.length === 1 ? extra[0] : undefined;
   const distinct =
-    other?.method &&
+    other?.method && !comparison(other) && !comparison(t) &&
     !fixedOutput(other.method) &&
     !other.failed &&
     !other.incomplete &&
@@ -251,6 +277,7 @@ export function attach(target: object, item: object, quote: unknown, tools = wor
   });
   const primary = sources.get(target)!;
   transfer(primary, t);
+  bindComparison(primary,t);
   if (hits.length === 1 && !quote2) linkCommand(primary, t);
   if (primary.alternative && other) transfer(primary.alternative, other);
 }
@@ -301,6 +328,7 @@ export type Request = {
   claim: unknown;
   revision: unknown;
   changed?: string[][];
+  correctedFiles?:string[];
 };
 const str = { type: "string" };
 const options = (...values: string[]) => ({ ...str, enum: values });
@@ -319,18 +347,23 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, concise=false) {
   const { id, ...rest } = fields;
+  const citations={
+    ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
+    ...(counts.every(n=>n===counts[0]) && {minItems:counts[0],maxItems:counts[0]}),
+  };
   const properties = {
     id,
-    ...(protocol ? { citations: matrixField } : {}),
-    facts: { type: "array", items: { type: "integer" } },
+    ...(protocol ? {citations:repair?{anyOf:[citations,{...matrixField,maxItems:0}]}:citations} : {}),
+    facts: { type: "array", items: { type: "integer", enum: keys } },
     observed: str,
     outcome: options(...outcomes),
     ...rest,
     rule: options("", ...ids),
     ...(edge ? { edge: options(...edgeResults) } : {}),
   };
+  const full = {type:"object", additionalProperties:false, required:Object.keys(properties),properties};
   return {
     type: "object",
     additionalProperties: false,
@@ -338,12 +371,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean) {
     properties: {
       reviews: {
         type: "array",
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: Object.keys(properties),
-          properties,
-        },
+        items: concise ? {anyOf:[confirmedFields(properties), full]} : full,
       },
     },
   };
@@ -353,28 +381,33 @@ Only direct consistent proof is met/supported. Observed breach even if denied = 
 Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
 Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
-function parse(response: string, count: number) {
+function parseRow(row: Record<string, unknown>, data?: string): Verdict {
+  const { edge, ...v } = data ? expandVerdict(row, data) : row;
+  if (edgeResults.some((value) => value === edge)) v.edge = edge;
+  delete v.id;
+  for (const [name, field] of Object.entries(fields)) {
+    if (name === "id") continue;
+    const value = v[name];
+    if (
+      typeof value !== "string" ||
+      value.length > 800 ||
+      !safeText(value) ||
+      ("enum" in field && !(field.enum as string[]).includes(value))
+    )
+      throw Error("Bad review field");
+    v[name] = value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
+  }
+  if (!v.reason) throw Error("Missing explanation");
+  return v as Verdict;
+}
+function parse(response: string, count: number, compact?: { data: string }[]) {
   const rows = JSON.parse(response).reviews;
   if (!Array.isArray(rows) || rows.length !== count) throw Error("Incomplete reviews");
   const result = new Map<number, Verdict>();
   for (const row of rows) {
-    const { id, edge, ...v } = row;
-    if (edgeResults.includes(edge)) v.edge = edge;
+    const id = row.id;
     if (!Number.isInteger(id) || id < 0 || id >= count || result.has(id)) throw Error("Bad review id");
-    for (const [name, field] of Object.entries(fields)) {
-      if (name === "id") continue;
-      const value = v[name];
-      if (
-        typeof value !== "string" ||
-        value.length > 800 ||
-        !safeText(value) ||
-        ("enum" in field && !(field.enum as string[]).includes(value))
-      )
-        throw Error("Bad review field");
-      v[name] = value.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
-    }
-    if (!v.reason) throw Error("Missing explanation");
-    result.set(id, v);
+    result.set(id, parseRow(row, compact?.[id]?.data));
   }
   return result;
 }
@@ -418,6 +451,11 @@ function numbered(output: string, start: number) {
     ]),
   );
 }
+const missingFact = "The review needs a fact from this check's actual output. Verify the result before changing the work.";
+export function citationGap(reason:string) {
+  return reason===missingFact || reason.startsWith("Missing evidence ·") ||
+    reason==="The independent review did not cover every observation.";
+}
 // A citation must belong to this particular check even in a mixed batch.
 function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules: string[]): Verdict {
   const objection = ["coverage", "ambiguity", "evidence"].includes(v.concern);
@@ -449,9 +487,7 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
     observed.length > 400 ||
     !safeText(observed)
   ) {
-    return uncertain(
-      "The review needs a fact from this check's actual output. Verify the result before changing the work.",
-    );
+    return uncertain(missingFact);
   }
   v.observed = observed.replace(/[\x00-\x1f\x7f-\x9f]/g, " ").trim();
   const backed = outcome === "met";
@@ -528,6 +564,7 @@ function inspectArtifact(
   source: Source | undefined,
   project?: Snapshot,
   shared?: Source,
+  reads?: Map<string, Source>,
 ): Source | undefined {
   const v = r.contract;
   if (
@@ -558,6 +595,8 @@ function inspectArtifact(
     (source.problem && !source.problem.startsWith("Use a different successful method"))
   )
     return;
+  const previous = reads?.get(artifact);
+  if (previous?.output === value) return previous;
   if (shared?.artifact === artifact) return shared;
   const direct: Source = {
     method: "Relay complete file read " + artifact,
@@ -567,6 +606,7 @@ function inspectArtifact(
     execution: "succeeded",
   };
   witness(direct, "Relay file snapshot", direct.method, value, direct.at!);
+  reads?.set(artifact,direct);
   return direct;
 }
 export async function evaluateMethods(
@@ -575,9 +615,11 @@ export async function evaluateMethods(
   read: Inspector,
   signal: AbortSignal,
   project?: Snapshot,
+  history?:ReviewHistory,
 ) {
   if (!requests.length) return;
   const state = (spec.reviews ??= { calls: 0, tokens: 0, reused: 0, cache: [] });
+  const ledgerRead = ledgerFacts(spec, project);
   const constraints = new Map<Audit, { primary: boolean; alternative: boolean }>();
   function apply(audit: Audit, v: Verdict) {
     if (project && !currentInputs(project, audit.files ?? [])) {
@@ -608,11 +650,66 @@ export async function evaluateMethods(
   const jobs = new Map<string, Job>();
   const literal = literalFile(spec, project);
   const sealed = spec.protocol?.seal && spec.protocol.seal === core(spec);
+  // Compare small named artifacts across turns. Keep their real hashes for
+  // freshness checks, and expose counts only for exact repeated text labels.
+  const namedFiles: {file:string;text:string;counts?:Record<string,number>}[] = [];
+  if (history?.length && project && !ledgerRead && !literal && spec.brief && sealed && !project.limited) {
+    const names = new Set(spec.protocol!.request?.split(/[^a-zA-Z0-9_./-]+/).map(s=>s.replace(/\.$/,"")));
+    for (const file of names) {
+      if (namedFiles.length>=4) break;
+      if (!/^[a-zA-Z0-9_][a-zA-Z0-9_/-]*\.\w+$/.test(file)) continue;
+      const text=project.files.get(file);
+      if (text && text.length<=1200 && safeText(text)) namedFiles.push({file,text,counts:lineCounts(text)});
+    }
+  }
+  const strategy = history?.find(a=>a.strategy)?.strategy;
+  const calls = history?.filter(a=>a.exact && !a.overlap && a.state==="completed" && a.exit===0);
+  const transitions=history?.filter(a=>!a.exact && a.transitions?.length && !a.overlap && a.state==="completed" && a.exit===0);
+  const factsFor = enabled("evidence") ? factBook() : undefined;
+  const reads = new Map<string,Source>();
   let shared: Source | undefined;
   for (const r of requests) {
     const original = sources.get(r.target);
     signal.throwIfAborted();
-    const directRead = inspectArtifact(r, original, project, shared);
+    const pair=original && comparison(original);
+    let directRead = pair ? undefined : inspectArtifact(r, original, project, shared, factsFor ? reads : undefined);
+    const batch = !pair && ledgerRead && "commandSequenceConfirmed" in ledgerRead && ledgerRead.commandSequenceConfirmed &&
+      sealed && r.contract && r.contract.depth <= 2 && r.contract.method === "qualitative" &&
+      r.contract.capabilities.every(c => c === "observe") && localBatchClaim(spec,r.contract.expected) &&
+      !(r.scope as {challenge?:unknown;priorFailure?:string}).challenge && !(r.scope as {priorFailure?:string}).priorFailure &&
+      fromJournal(spec) && (r.target as {result?:string}).result === "passed" &&
+      (!original || (witnessed(original) && original.execution === "succeeded" &&
+        (!original.problem || original.problem.startsWith("Use a different successful method"))));
+    // A fresh harness observation is independently judged like any other
+    // method. Never turn a failed tool or a prior violation into a pass.
+    const failure=(r.scope as {priorFailure?:string}).priorFailure;
+    // A changed file and a new observation can be reviewed against the old
+    // failure. Never treat a historical success alone as a correction.
+    const changedSinceFailure=r.correctedFiles?.some(path=>namedFiles.some(n=>n.file===path));
+    const coversPrevious=!r.target.audit || (r.target.audit.files?.length &&
+      r.target.audit.files.every(path=>namedFiles.some(n=>n.file===path)));
+    const journalRead = !pair && coversPrevious && namedFiles.length>0 && (calls?.length || strategy || transitions?.length) &&
+      r.contract?.method==="qualitative" && r.contract.depth<=2 &&
+      r.contract.capabilities.every(c=>c==="observe") &&
+      !(r.scope as {challenge?:unknown}).challenge && (!failure || changedSinceFailure) &&
+      "result" in r.target && r.target.result==="passed" &&
+      (!original || (witnessed(original) && original.execution==="succeeded" && !original.problem && !fixedOutput(original.method)));
+    if (journalRead) {
+      const now=Date.now();
+      // Each line is a separate citation. Never ask a reviewer to infer
+      // command execution from a file, or file contents from an exit code.
+      const facts = [{strategy,otherObservedChanges:transitions?.length?transitions:undefined,calls:calls?.map(({tool,startedAt,endedAt,transitions})=>
+        ({tool,startedAt,endedAt,transitions}))},...namedFiles].map(item=>JSON.stringify(item));
+      directRead={method:"Relay project snapshot and recent successful exact commands (partial history)",
+        output:facts.join("\n"),execution:"succeeded",at:now};
+      witness(directRead,"Relay file snapshot",directRead.method,directRead.output,now);
+    }
+    if (batch) {
+      const now = Date.now();
+      directRead = {artifact:ledgerRead.file, method:"Relay complete receipt and command journal comparison",
+        output:JSON.stringify(ledgerRead), execution:"succeeded", at:now};
+      witness(directRead,"Relay file snapshot",directRead.method,directRead.output,now);
+    }
     if (directRead && literal && directRead.artifact === literal.file) shared ??= directRead;
     const source = directRead ?? original;
     if (!source && r.target.audit?.binding === r.binding) continue;
@@ -622,7 +719,7 @@ export async function evaluateMethods(
       binding: r.binding,
       execution: source?.execution ?? "unknown",
       authenticity: source ? "observed" : "missing",
-      verdict: uncertain(source?.problem ?? "Quote an exact result from a successful tool in this worker's turn."),
+      verdict: uncertain(source?.problem ?? intake.get(r.target) ?? "Quote an exact result from a successful tool in this worker's turn."),
     });
     const v = r.contract;
     const localEdge = !!(r.scope as { challenge?: unknown }).challenge;
@@ -641,6 +738,7 @@ export async function evaluateMethods(
         project,
         original,
         spec.inspection?.originals?.find(([id]) => id === v.oracle.source[0].id)?.[1],
+        factsFor,
       );
       const claim = r.claim as { observed?: string; limitation?: string; method?: string; artifact?: string };
       const checkId = v.claim.replace("CLM", "VER");
@@ -757,10 +855,22 @@ export async function evaluateMethods(
       continue;
     }
     project ??= snapshot(process.cwd());
-    const primary = directRead
+    if (pair && (!r.contract || r.contract.depth>2 || r.contract.method==="visual" || r.contract.method==="human")) {
+      audit.verdict=uncertain("A text comparison alone cannot establish this type of check.");
+      continue;
+    }
+    if (pair && (!project.files.has(pair.file) || digest(project.files.get(pair.file)!)!==pair.hash)) {
+      audit.verdict=uncertain("The compared file changed. Compare the current version again.");
+      continue;
+    }
+    const primary = pair ? {
+      plainRead:true, inputs:[[pair.file,pair.hash]] as [string,string][],
+      independent:["Relay read both the verified original copy and current workspace text."],
+      gaps:[],files:[],conflict:undefined
+    } : directRead
       ? {
           plainRead: true,
-          inputs: [[directRead.artifact!, digest(directRead.output)]] as [string, string][],
+          inputs: journalRead ? namedFiles.map(({file,text}):[string,string]=>[file,digest(text)]) : [[directRead.artifact!, digest(directRead.output)]] as [string, string][],
           independent: ["Read the complete file directly from the workspace snapshot."],
           gaps: [],
           files: [],
@@ -770,6 +880,11 @@ export async function evaluateMethods(
     const alt = source.alternative;
     const secondary = alt ? traceMethod(project, alt, "", JSON.stringify(r.scope)) : undefined;
     const inputs = [...primary.inputs, ...(secondary?.inputs ?? [])];
+    if (ledgerRead) {
+      for (const path of [ledgerRead.file, ledgerRead.eventFile]) {
+        if (path && !inputs.some(([p]) => p === path)) inputs.push([path, digest(project.files.get(path)!)]);
+      }
+    }
     audit.files = [...new Set(inputs.map(([path]) => path))];
     audit.independent = [...primary.independent, ...(secondary?.independent ?? [])];
     if (r.contract) {
@@ -847,11 +962,17 @@ export async function evaluateMethods(
             return text !== undefined && text.length <= 1600 && text !== text.trim() ? [{ file, text }] : [];
           })
         : [];
+    const output = numbered(source.output, 1);
+    const measured = directRead && factsFor?.(directRead.output);
     const data = JSON.stringify({
+      ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
+      ...(history?.length && !batch && {recentTools:history,
+        toolScope:"Historical observations, possibly incomplete. Only exact=true confirms an exact invocation. Other labels can abbreviate a shell command. An exit describes the entire tool call, not each subcommand. Use as context alongside the current check. Compare complete named files directly, counting repeated rows individually. Verify the mapping from each field to its value. For unlabeled values use request order unless another order is specified. Swapped values are a mismatch. Do not infer success from an interruption or require a repeat merely because a successful launch preceded the current turn."}),
+      ...(ledgerRead ? {ledgerRead: batch ? undefined : ledgerRead, ledgerScope:"Relay read all IDs and any listed start/commit events in file order. Distinguish attempts from commits. initialIds is the starting ledger when known. batchRuns lists only exact requested commands observed by Relay with the matching numeric argument and result. corroboratedEffects supports recorded outcomes only, never exact commands. Compare batchRuns with the commits and startsAfterReceipt. When commandSequenceConfirmed is true Relay matched the exact requested commands and recorded commits to every new receipt in order and confirmed no starts after receipt. Interrupted attempts before the first receipt are not repeats of committed actions. Judge each duty separately."} : {}),
       ...(literalFiles.length ? { exactFileContents: literalFiles } : {}),
       ...(directRead
         ? {
-            collector:
+            collector: journalRead ? "Relay read the named files in full. Counts are exact line frequencies. Output key 1 records successful exact commands in chronological order and their observed changes. Repeated entries are distinct runs. Transitions give exact before and after label frequencies observed around a command. OtherObservedChanges describe changes during successful tool calls but do not establish exact command syntax. An absent label in a recorded count map has count zero. Check the threshold against these transitions. Interrupted attempts may contribute rows without a successful command. Subsequent keys are separate current files. Compare both sources together. The journal may be incomplete. Judge each obligation independently against the current files and recorded evidence. Strategy identifies the observed adaptive execution mode." : batch ? "Relay matched actual successful numbered commands, receipts and the start and commit history from this goal. Use this evidence across turns." :
               "Relay read the entire file directly. Judge the final artifact against the original. Wrong variants are hypothetical.",
             priorOutput: original?.output !== source.output.trim() ? original?.output : undefined,
             otherOutput: original?.alternative?.output,
@@ -860,7 +981,7 @@ export async function evaluateMethods(
       target: r.scope,
       method: source.method,
       parameters: source.details,
-      output: numbered(source.output, 1),
+      output,
       implementation: primary.files.length ? primary.files : undefined,
       gaps: primary.gaps.length ? primary.gaps : undefined,
       independent: audit.independent.length ? audit.independent : undefined,
@@ -883,6 +1004,19 @@ export async function evaluateMethods(
     // its complete fingerprint in inputs. Do not charge for it again.
     const changed = r.changed?.filter(([path]) => !audit.files?.includes(path));
     const edge = !!(r.scope as { challenge?: unknown })?.challenge;
+    if (batch && directRead && r.contract && !edge) {
+      const reason = "Relay matched the requested numbered commands and recorded commits to the ordered receipts. No recorded start followed a receipt for the same ID.";
+      const decision: Verdict = {
+        ...uncertain(reason), outcome:"met", basis:"primary", observed:reason,
+        conclusion:"supported", facts:[1], citations:r.contract.obligations.map(() => 1),
+        relevance:"yes", adequacy:"adequate", coverage:"complete",
+      };
+      audit.sourceKey = sourceKey(directRead);
+      audit.independent = [reason];
+      apply(audit, checkedVerdict(decision, {edge, data}, []));
+      state.local = (state.local ?? 0) + 1;
+      continue;
+    }
     if (literal && directRead && directRead.artifact === literal.file && original) {
       if (!literal.valid) {
         const extra = /[\r\n]/.test(directRead.output.replace(/\r?\n$/, ""));
@@ -931,6 +1065,7 @@ export async function evaluateMethods(
       changed,
       inputs,
       r.scope,
+      history,
       family(source.method),
       source.details,
       source.output,
@@ -960,52 +1095,111 @@ export async function evaluateMethods(
     }
     jobs.set(key, { edge, data, key, family: pattern, targets: [audit] });
   }
-  const queue = [...jobs.values()];
+  const pending = [...jobs.values()];
+  const queue = factsFor && spec.protocol && performanceMode("av") && pending.length>1
+    ? groupReviews(pending) : pending;
+  const recovering = new Set<Job>();
   while (queue.length) {
     const batch = [queue.shift()!];
     let payload = pack(batch);
-    while (queue.length && batch.length < 12) {
+    const simple = (job: Job) => {
+      const item = JSON.parse(job.data);
+      return !item.recentTools && [1,2].includes(item.target?.test?.depth) && !item.alternative && !item.gaps && !item.target.priorFailure;
+    };
+    const repair = recovering.has(batch[0]);
+    const compact = !repair && !!factsFor && !!spec.protocol && simple(batch[0]);
+    while (queue.length && batch.length < (compact ? 18 : 12)) {
+      if (recovering.has(queue[0]) !== repair || (compact && !simple(queue[0]))) break;
       const proposed = [...batch, queue[0]];
       const next = spec.protocol ? packet(proposed, pack(proposed)) : pack(proposed);
       if (next.length > 16000) break;
       payload = next;
       batch.push(queue.shift()!);
     }
+    let received = false;
     try {
       signal.throwIfAborted();
-      state.calls++;
       const s = spec.inspection;
-      if (s) s.calls++;
       const rules = batch.map(
         ({ data }) => (JSON.parse(data).target?.rules ?? []).map((r: { id: string }) => r.id) as string[],
       );
       const edge = batch.some((job) => job.edge);
-      const result = await read(
-        prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + payload,
-        AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-        reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol),
-      );
-      state.tokens += result.tokens;
-      if (s) charge(s, "evidence", result);
-      signal.throwIfAborted();
-      const verdicts = parse(result.response, batch.length);
+      const factKeys = batch.map(({data}) => {
+        const {output, alternative} = JSON.parse(data);
+        return Object.keys({...output, ...alternative?.output}).map(Number);
+      });
+      const counts=batch.map(({data})=>JSON.parse(data).target?.test?.required.length ?? 0);
+      const citationGuide=spec.protocol
+        ? "Required citation counts by case ID: "+JSON.stringify(counts)+". For each supported finding, every position needs a positive key from that case. Reuse keys. Zero means missing evidence and requires an unsupported or uncertain conclusion.\n" : "";
+      const keyGuide = citationGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";
+      const ask = async (hint:string) => {
+        signal.throwIfAborted();
+        state.calls++;
+        if (s) s.calls++;
+        const result = await read(
+          (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + (compact ? factGuide : "") + keyGuide + hint + payload,
+          AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+          reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,compact),
+        );
+        received = true;
+        state.tokens += result.tokens;
+        if (s) charge(s, "evidence", result);
+        signal.throwIfAborted();
+        const partial = reliability("ba") && spec.protocol
+          ? reviewBatch(result.response,batch.length,(row,i)=>parseRow(row,compact ? batch[i].data : undefined)) : undefined;
+        const verdicts = partial?.valid ?? parse(result.response, batch.length, compact ? batch : undefined);
+        return {partial,verdicts};
+      };
+      const {partial,verdicts}=await ask("");
+      const checked = batch.map((job, i) => verdicts.has(i) ? checkedVerdict(verdicts.get(i)!, job, rules[i]) : undefined);
+      // Retry only invalid positive citations. Never replace a substantive objection.
+      const invalid = checked.flatMap((v, i) =>
+        v && (v.reason===missingFact || (spec.brief && citationGap(v.reason))) && verdicts.get(i)?.conclusion === "supported" ? [i] : []);
+      if (invalid.length) {
+        try {
+          const {verdicts:second} = await ask((spec.brief ? "For this repair only, replace 0 citations with [] for the entire unsupported case, never guess a key. " : "") + "Recheck the same cases. Invalid fact references for IDs " +
+          invalid.join(", ") + ". Use only integer keys of each case's output or alternative.output, never values, line numbers or case IDs. Give a concrete observed fact. For supported claims, include exactly one valid output key for EACH required entry, reusing keys as needed. If a criterion lacks evidence mark the conclusion unsupported. Keep unsupported conclusions unsupported.\n");
+          for (const i of invalid) if(second.has(i)) checked[i] = checkedVerdict(second.get(i)!, batch[i], rules[i]);
+        } catch {
+          signal.throwIfAborted();
+          // Keep the original inconclusive result and all other verdicts.
+        }
+      }
+      const retry: Job[]=[];
       batch.forEach(({ targets, key, family }, i) => {
-        const verdict = checkedVerdict(verdicts.get(i)!, batch[i], rules[i]);
+        const result=verdicts.get(i);
+        if (!result) {
+          if (!repair && !partial?.disputed.has(i) && (compact || verdicts.size)) {
+            retry.push(batch[i]);
+            recovering.add(batch[i]);
+          } else for(const t of targets){
+            delete t.sourceKey;
+            t.unavailable=true;
+            t.verdict=uncertain("The inspector returned conflicting or incomplete evidence for this check. Review the original observation.");
+          }
+          return;
+        }
+        const verdict = checked[i]!;
         for (const t of targets) apply(t, verdict);
         state.cache.push({ key, family, verdict });
       });
+      queue.unshift(...retry);
       state.cache = state.cache.slice(-128);
     } catch {
       signal.throwIfAborted();
-      for (const job of [...batch, ...queue])
+      const isolate = reliability("ba") && received;
+      for (const job of isolate ? batch : [...batch, ...queue])
         for (const t of job.targets) {
           delete t.sourceKey;
           t.unavailable = true;
           t.verdict = uncertain(
-            "Independent method review unavailable. Retry with fresh evidence after checking Luna access.",
+            received && evidenceMode("ay")
+              ? "Relay received a review but could not validate its evidence. Review the affected checks before repeating any actions."
+              : "Independent method review unavailable. Retry with fresh evidence after checking model access.",
           );
         }
-      break;
+      if (!isolate) break;
     }
   }
 }

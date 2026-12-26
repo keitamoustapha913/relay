@@ -316,7 +316,7 @@ for (const optimized of [false, true]) {
     assert.equal(board.results[3], undefined);
     assert.equal(board.results[4], undefined);
     plannerResult(goal, finish);
-    assert.equal(board.results[4]?.check, "Page ready.");
+    assert.equal(pair.board!.results[4]?.check, "Page ready.");
     assert.equal(board.active, 0);
   });
 }
@@ -331,4 +331,46 @@ test("a plain progress range shows work without claiming it was checked", async 
   readBuiltSteps(board,"Finished: Step 5 is not done.");
   readBuiltSteps(board,"Finished: Steps 5-99 are implemented.");
   assert.equal(board.built[5], undefined);
+});
+
+test("the last approved builder check triggers fresh inspection even after checkPlan clears review", () => {
+  const goal = task();
+  goal.autonomous = {revisions:[], plan:{
+    understanding:"Build a page", steps:["Build"], needs:[], firstAssignment:"Create the page",
+  }};
+  approve(goal);
+  goal.specification = {brief:true} as Goal["specification"];
+  goal.autonomous.review = true;
+  goal.pair!.checksOnly = 1;
+  goal.status = "done";
+  const report = JSON.stringify({status:"done", progress:"none", actions:["Built"], evidence:["Title verified"], missing:""});
+  checkPlan(goal, report);
+  assert.equal(goal.autonomous.review, false);
+  const inspectFinal = builderResult(goal, report);
+  assert.equal(goal.status, "continue");
+  assert.equal(inspectFinal, true);
+  assert.equal(goal.pair!.ready, true);
+});
+
+test("repeated empty builder checks still block incomplete work", () => {
+  const goal = task();
+  goal.status = "continue";
+  goal.pair!.checksOnly = 1;
+  builderResult(goal, JSON.stringify({status:"continue",progress:"none"}));
+  assert.equal(goal.status,"blocked");
+});
+
+test("approved builders preserve valid early work and planners verify before delegating",()=>{
+  for(const optimized of [false,true]){
+    const goal=task();
+    goal.pair!.optimized=optimized;
+    goal.autonomous={revisions:[],plan:{understanding:"Build a page",steps:["Build","Test"],needs:[],firstAssignment:"Build only"}};
+    approve(goal);
+    const prompt=()=>JSON.stringify(pairedInput(goal,"","workspace"));
+    assert.match(prompt(),/Preserve valid work/);
+    assert.match(prompt(),/return to the planner/i);
+    goal.pair!.assignment=undefined;
+    goal.pair!.report="Built and checked the page";
+    assert.match(prompt(),/verify existing results before delegating/i);
+  }
 });

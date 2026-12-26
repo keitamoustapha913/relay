@@ -67,7 +67,7 @@ export function literalFile(spec: Specification, project?: Snapshot) {
   const matches = (value?: string) => value === line || value === line + "\n" || value === line + "\r\n";
   const valid = matches(actual);
   // Only accept redundant diagnostics we can independently reconcile.
-  function agrees(output: string) {
+  const agrees = (output: string) => {
     const path = root + "/" + file;
     return output.split("\n").every((s) => {
       if (
@@ -86,7 +86,7 @@ export function literalFile(spec: Specification, project?: Snapshot) {
         return Number(s.split(/ +/)[4]) === bytes;
       if (s.startsWith(path + " file= True ")) {
         const absent = /^([\w.-]+) exists= False$/.exec(s.slice((path + " file= True ").length));
-        return !!absent && !project.files.has(absent[1]);
+        return !!absent && !project!.files.has(absent[1]);
       }
       const description = (value: string) =>
         "b'" + value.replaceAll("\r", "\\r").replaceAll("\n", "\\n") + "' lines= 1 blank= 0 exact= True";
@@ -94,7 +94,7 @@ export function literalFile(spec: Specification, project?: Snapshot) {
         s === "saved " + description(actual ?? "") || s === "in memory without line ending " + description(line)
       );
     });
-  }
+  };
   return { file, line, actual, valid, agrees, bytes, absent: (name: string) => !project.files.has(name) };
 }
 

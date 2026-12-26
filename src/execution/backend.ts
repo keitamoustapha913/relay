@@ -5,6 +5,7 @@ export type Backend = "codex" | "agents";
 export const labels = {codex:"Codex · ChatGPT", agents:"Agents · OpenAI API · Pay-per-use"};
 export type Request = {
   guard?:import("../runtime/guard.ts").Protection;
+  countRequest?:string;
   prompt: string;
   instructions: string;
   history: Message[];

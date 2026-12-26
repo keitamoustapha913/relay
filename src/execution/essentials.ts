@@ -1,7 +1,7 @@
 import type {Message} from "../sharing/conversation.ts";
 import type {Goal} from "../goals/goal.ts";
 import {receiptEvidence} from "../goals/receipt-check.ts";
-import type {readProgress} from "../runtime/journal.ts";
+import {observations,type readProgress} from "../runtime/journal.ts";
 
 export type ProgressContext = {run:string; bytes:number; evidence:()=>string};
 
@@ -19,16 +19,24 @@ export function reconcileProgress(goal:Goal, progress:Progress) {
   }
   const ids=receipts?.lastIds;
   const contiguous=receipts?.key==="page" && ids?.length===receipts.entries && ids.every((id,i)=>id===i+1);
+  const observed=observations(progress);
+  const last=observed.running.at(-1)??observed.recent.at(-1);
+  const action=last && [last.label??last.invocation??last.kind,last.state,last.exit!=null && "exit "+last.exit].filter(Boolean).join(" · ");
+  const files=(observed.files??[]).slice(-4).map(f=>f.change+" "+f.file).join(", ");
   const recorded=contiguous ? "Pages 1 through "+receipts.entries+" are recorded in "+receipts.file+"."
     : receipts && ids?.length
     ? receipts.file+" records "+receipts.entries+" entries. Latest "+receipts.key+" values: "+ids.join(", ")+"."
-    : "Activity since the last report needs verification.";
+        : ["Activity since the last report needs verification.",action,files].filter(Boolean).join(" ");
   goal.reconciled={
     current:"Checking work since the last report.",verified:recorded,decisions:"",
     remaining:"Verify current results against the goal and continue unfinished work.",
     next:"Check the workspace before retrying any unfinished action."
   };
   return receipts;
+}
+
+export function promptContext(run:string,progress:Progress):ProgressContext {
+  return {run,bytes:progress.agentOutputBytes??0,evidence:()=>JSON.stringify(observations(progress))};
 }
 
 export function goalContext(goal:Goal, progress:Progress):ProgressContext {
@@ -40,8 +48,10 @@ export function goalContext(goal:Goal, progress:Progress):ProgressContext {
         task:goal.objective.slice(0,1200),
         revisions:goal.specification?.clarifications?.slice(-3).map(s=>s.slice(0,500)),
         status:goal.status, checkpoint:goal.reconciled??goal.note, checkpointStale:!!goal.reconciled, pending:goal.pending?.slice(-2).map(s=>s.slice(0,500)),
-        completedActions:progress.completed, interruptions:progress.interrupted,
-        files:progress.files.slice(-8), receipts,
+        completedActions:progress.completed, interruptedActions:progress.interrupted,
+        ...observations(progress), receipts,
+        checkedSteps:goal.autonomous?.evidence?.flatMap((v,i)=>v?[i+1]:[]),
+        assignment:goal.pair?.step, strategy:goal.autonomous?.plan?.schedule?.strategy,
       });
     },
   };

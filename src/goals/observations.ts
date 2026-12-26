@@ -1,9 +1,10 @@
+import { evidenceMode } from "./evidence-mode.ts";
 import { authorize } from "./witness.ts";
 import { exhaustedMethods } from "./methods.ts";
-import { attach, replayed, type Audit } from "./adequacy.ts";
+import { citationGap, attach, replayed, type Audit } from "./adequacy.ts";
 import { relationshipIssue } from "./relationships.ts";
 import { inspect, capture } from "./regression.ts";
-import { ensureChecks, saveStates, verificationScope } from "./verification.ts";
+import { assessment, ensureChecks, saveStates, verificationScope } from "./verification.ts";
 import { completion } from "./completion.ts";
 import { rules, parseFacts, results } from "./evaluation.ts";
 import { current } from "./conflicts.ts";
@@ -234,7 +235,39 @@ export function checks(spec: Specification, id?: string, details = false) {
   }
   return lines;
 }
-export function checkCompletion(goal: Goal) {
+// An empty recovery checkpoint must not restart the same verification cycle.
+// Use the normal completion gate, never turn a worker checkpoint into a pass.
+export function spentRecovery(goal: Goal, report: Record<string, unknown>, tools: number, reviewing = false) {
+  const spec = goal.specification;
+  if (
+    !evidenceMode("ay") ||
+    !spec?.verification ||
+    !goal.autonomous?.approved ||
+    !goal.autonomous.review ||
+    goal.status !== "continue" ||
+    !goal.autonomous.evidence?.every(Boolean) ||
+    goal.autonomous.execution?.hold ||
+    goal.autonomous.execution?.finding ||
+    goal.autonomous.execution?.change ||
+    goal.pair ||
+    goal.adaptive
+  )
+    return false;
+  const { gaps } = assessment(spec);
+  if (!gaps.length) return false;
+  // A second "blocked" report after final review cannot repair an unavailable
+  // inspector. Still leave any independent, actionable checks running.
+  if (reviewing && report.status === "blocked" && gaps.every((i) => i.status === "blocked")) return true;
+  if (
+    tools ||
+    !Array.isArray(report.verification) ||
+    report.verification.length ||
+    [report.observations, report.discoveries].some((v) => Array.isArray(v) && v.length)
+  )
+    return false;
+  return gaps.every((i) => i.check.retried && !i.check.outdated);
+}
+export function checkCompletion(goal: Goal, reviewedGaps = false) {
   // If the builder keeps saying "continue" while repeating only rejected
   // checks, use the same one-recovery budget as an attempted completion.
   const repeating =
@@ -244,7 +277,7 @@ export function checkCompletion(goal: Goal) {
     !goal.autonomous?.execution?.hold &&
     !goal.autonomous?.execution?.finding &&
     exhaustedMethods(goal.specification);
-  if (goal.status !== "done" && !repeating) return;
+  if (goal.status !== "done" && !repeating && !reviewedGaps) return;
   const run = goal.autonomous?.execution;
   if (!goal.specification && (run?.hold || run?.finding || run?.change)) {
     goal.status = "blocked";
@@ -271,7 +304,13 @@ export function checkCompletion(goal: Goal) {
     goal.status = "blocked";
     if (goal.note) {
       goal.note.remaining = reason;
-      goal.note.next = "Use /goal review and /goal resume followed by your answer.";
+      if (spec.review?.questions?.length || run?.hold || run?.finding || run?.change)
+        goal.note.next = "Use /goal review and /goal resume followed by your answer.";
+      else if (spec.inspection?.ledgerIssue)
+        goal.note.next = "Review the recorded effects before resuming. Do not repeat committed work.";
+      else if (spec.inspection?.pending)
+        goal.note.next = "Use /goal resume to retry the inspection.";
+      else goal.note.next = "Use /goal review to inspect the unresolved evidence before resuming.";
     }
     return;
   }
@@ -280,12 +319,18 @@ export function checkCompletion(goal: Goal) {
     return;
   }
   if (state === "clear") {
+    if (goal.status==="done" && goal.pair && goal.autonomous?.review) {
+      goal.autonomous.review=false;
+      if(goal.note)goal.note.remaining=goal.note.next="";
+    }
     for (const c of spec.changes ?? []) c.verified = true;
     return;
   }
   // Permit one focused recovery for each unresolved check version. Never
   // repeat a blocked operation or reset this budget when resuming a session.
-  const retry = a.gaps.filter((i) => i.status !== "blocked" && !i.check.retried && i.check.method !== "human");
+  const retry = a.gaps.filter(i => i.status !== "blocked" && !i.check.retried && i.check.method !== "human" &&
+    !(i.status==="unknown" && i.built==="implemented" && i.report?.result==="passed" &&
+      citationGap(i.report.audit?.verdict.reason??"")));
   const recover = !!retry.length && !!(goal.autonomous?.approved || goal.note);
   goal.status = recover ? "continue" : "blocked";
   if (recover) {
@@ -295,13 +340,13 @@ export function checkCompletion(goal: Goal) {
     if (goal.autonomous) {
       goal.autonomous.review = true;
       goal.autonomous.recovery =
-        reason + " Address only these gaps. Preserve valid results and do not repeat external actions.";
+        reason + " Address only these gaps. Preserve valid results and do not repeat external actions. Collect genuinely new evidence or correct the underlying issue. If no safe method remains, explain the missing evidence and stop.";
     }
   }
   if (goal.note) {
     goal.note.remaining = reason;
     goal.note.next = recover
-      ? "Correct the gaps and record actual results."
+      ? "Inspect existing results first. Reuse completed actions. Only perform further work for demonstrably missing or incorrect results."
       : "Review the missing evidence before resuming.";
   }
   if (goal.pair) {
@@ -309,7 +354,7 @@ export function checkCompletion(goal: Goal) {
     goal.pair.assignment = undefined;
     goal.pair.report = reason;
   }
-  if (goal.adaptive && goal.autonomous?.evidence?.length) {
+  if (recover && goal.adaptive && goal.autonomous?.evidence?.length) {
     const { plan, evidence } = goal.autonomous;
     // A parallel worker can modify only its own files. Reopen the job
     // owning each gap before running the final integration check.

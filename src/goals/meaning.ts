@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { strategySchema } from "./contracts.ts";
 import type { Scope } from "./scope.ts";
 import { relations, bases, applicability, labels as relationNames, type Link } from "./relationships.ts";
@@ -77,14 +78,14 @@ const requirementField = {
 };
 
 const list = <T extends object>(items: T) => ({ type: "array", items });
-const object = (properties: Record<string, unknown>) => ({
+const object = <T extends Record<string, unknown>>(properties: T) => ({
   type: "object",
   additionalProperties: false,
   required: Object.keys(properties),
   properties,
 });
 export const draftSchema = object(requirementField);
-export const planReviewFields = (ids: string[]) => ({
+export const planReviewFields = (ids: string[], numericGroups = true) => ({
   requirements: list(
     object({
       ...requirementField.requirements.items.properties,
@@ -135,7 +136,7 @@ export const planReviewFields = (ids: string[]) => ({
           join: { type: "string", enum: joins },
           quote: string,
           terms: list(
-            object({ field: string, operator: { type: "string", enum: operators }, value: string, unit: string }),
+            object({ field: string, operator: { type: "string", enum: numericGroups ? operators : ["is", "is not"] }, value: string, unit: string }),
           ),
         }),
       ),
@@ -177,17 +178,19 @@ export const planReviewFields = (ids: string[]) => ({
       }),
     ),
     workflows: list(object({ targets: list({ type: "integer" }), action: string })),
-    scenarios: list(
-      object({
-        targets: list({ type: "integer" }),
-        focus: { type: "string", enum: focuses },
+    // Constrain the shape at generation time, keeping the cross-reference
+    // and semantic checks in auditScenarios for every returned example.
+    scenarios: list({
+      anyOf: [false, true].map(combined => object({
+        focus: { type: "string", enum: focuses.filter(f => (f === "combined") === combined) },
+        targets: { ...list({ type: "integer", minimum: 1 }), minItems: combined ? 2 : 1 },
         example: string,
         original: { type: "string", enum: verdicts },
         draft: { type: "string", enum: verdicts },
         final: { type: "string", enum: verdicts },
         why: string,
-      }),
-    ),
+      })),
+    }),
     passages: list(object({ ids: list(ids.length ? { type: "string", enum: ids } : string), kind: { type: "string", enum: classifications }, reason: string })),
     forbidden: string,
     allowed: string,
@@ -261,6 +264,10 @@ export async function retryReview(
   const schema = {...object({requirements,review}), $defs:{slot}};
   const result = await read(prompt + `
 For this recheck use the keyed decisions object. In each final requirement list every matching draft ID in draftIds, including equivalent IDs from both readings. Reuse an ID across rows for a split. If neither draft contains this requirement, use empty draftIds and explain the addition in additionReason. Give every draft ID a decision. Only rejected, invented or questioned items can lack a final row. Use one-based final positions for example and relationship targets.`,schema);
+  if (!Array.isArray(result?.requirements) || !result.review?.decisions ||
+      !ids.every(id=>result.review.decisions[id]) ||
+      result.requirements.some((row:{draftIds?:unknown})=>!Array.isArray(row?.draftIds) || row.draftIds.some(id=>!ids.includes(id))))
+    throw new ReviewValidationError("Return the full keyed decision object and use only supplied draft IDs.");
   const targets = new Map(ids.map(id=>[id,[] as number[]]));
   const added: Decision[] = [];
   result.requirements = result.requirements.map(({draftIds,additionReason,...row}: {draftIds:string[],additionReason:string}, i:number)=>{

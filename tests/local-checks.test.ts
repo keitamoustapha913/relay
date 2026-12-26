@@ -1,3 +1,10 @@
+import { supervise, timeline, refresh, line } from "../src/goals/continuous.ts";
+import { directIds } from "../src/goals/verification.ts";
+import { nameResult } from "../src/goals/receipts.ts";
+import { workReport } from "../src/goals/work-report.ts";
+import { fullHistory } from "../src/goals/working-context.ts";
+import { encodeRecord, decodeRecord } from "../src/goals/record.ts";
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync, chmodSync, symlinkSync } from "node:fs";
@@ -591,4 +598,156 @@ test("a witnessed absence before creation cannot invalidate the checked final fi
   const changed = await edgeFixture({ precheck: true, text: "Incorrect\n" });
   assert.ok(changed.items.every((i) => i.status === "failed"));
   assert.equal(changed.spec.inspection?.coverage, undefined);
+});
+
+function continuousFixture() {
+  const goal = prepared('File notes.txt must contain "Installation".');
+  goal.autonomous = {
+    plan: { steps: ["Write", "Review"], stepRules: [["R001"], ["R001"]] },
+    evidence: ["", ""],
+  } as unknown as Goal["autonomous"];
+  const t = (goal.continuous = timeline());
+  const ids = directIds(goal);
+  assert.deepEqual(ids, ["VER-0001"]);
+  let saved = "";
+  const monitor = supervise(
+    goal,
+    ids,
+    "workspace-write",
+    () => {
+      saved = encodeRecord("test", t);
+    },
+    root,
+  );
+  const receipts: NonNullable<ReturnType<typeof toolEvidence>>[] = [];
+  function run(output: string, exitCode = 0, command = "cat notes.txt") {
+    const item = {
+      type: "commandExecution",
+      command,
+      cwd: root,
+      aggregatedOutput: output,
+      exitCode,
+      status: exitCode ? "failed" : "completed",
+    };
+    const tool = toolEvidence(item, "workspace-write")!;
+    nameResult(tool, receipts.push(tool));
+    monitor.observe(item, tool, receipts.length);
+    return tool;
+  }
+  function finish(extra: object = {}) {
+    return JSON.parse(
+      monitor.finish(JSON.stringify({ status: "done", updates: [], verification: [], ...extra }), receipts),
+    );
+  }
+  return { goal, t, run, finish, receipts, monitor, ids, load: () => decodeRecord<typeof t>("test", saved).data };
+}
+test("continuous: one live result per step, actual direct read verified independently without model reporting", async () => {
+  const { goal, t, run, finish, receipts, monitor, ids, load } = continuousFixture();
+  const path = join(root, "notes.txt");
+  run("Unable to read.", 1);
+  monitor.observe({ type: "agentMessage", text: "Plan: 1 |" });
+  writeFileSync(path, "Installation\n");
+  monitor.observe({ type: "fileChange", status: "completed" });
+  run("Installation\n");
+  assert.deepEqual(
+    load().events.map((e) => e.result),
+    ["failed", "ok", "ok"],
+  );
+  assert.ok(t.events[0].generation < t.generation);
+  assert.ok(t.rows[0].tested);
+  assert.equal(t.rows[0].verified, false);
+  monitor.observe({ type: "agentMessage", text: "Plan: 2 | 1\nResult 1: Added notes | Found heading" });
+  monitor.observe({ type: "agentMessage", text: "Plan: 0 | 1,2\nResult 2: Reviewed | Checked spelling" });
+  const result = finish();
+  assert.deepEqual(result.actions, ["Added notes", "Reviewed"]);
+  assert.deepEqual(result.evidence, ["Found heading", "Checked spelling"]);
+  const spec = goal.specification!;
+  const reports = workReport(spec.verification!.checks, ids, true)(result.verification, receipts);
+  linkTools(reports, receipts);
+  recordVerification(goal, reports);
+  await reviewMethods(
+    spec,
+    async () => {
+      throw Error("unexpected model request");
+    },
+    new AbortController().signal,
+    snapshot(root),
+  );
+  refresh(goal);
+  assert.equal(assessment(spec).passed, 1);
+  assert.match(line(t), /1\/1 verified/);
+  assert.match(fullHistory([], goal), /timeline/);
+  writeFileSync(path, "Other text\n");
+  monitor.observe({ type: "fileChange", status: "completed" });
+  assert.equal(t.rows[0].verified, false);
+  assert.deepEqual(finish().verification, []);
+});
+test("continuous: exit zero, stale, copied, contradicted or failed results cannot produce automatic passes", () => {
+  const { t, run, finish, receipts } = continuousFixture();
+  const path = join(root, "notes.txt");
+  writeFileSync(path, "Other text\n");
+  run("Other text\n");
+  assert.equal(t.rows[0].failed, true);
+  assert.deepEqual(finish().verification, []);
+  run("Installation\n", 0, "echo Installation");
+  assert.deepEqual(finish().verification, []);
+  writeFileSync(path, "Installation\n");
+  const tool = run("Installation\n");
+  assert.equal(finish().verification.length, 1);
+  assert.deepEqual(finish({ conflict: "Scope changed" }).verification, []);
+  assert.deepEqual(finish({ verification: [{ id: "VER-0001", result: "failed" }] }).verification, [
+    { id: "VER-0001", result: "failed" },
+  ]);
+  receipts[receipts.length - 1] = structuredClone(tool);
+  assert.deepEqual(finish().verification, []);
+  receipts[receipts.length - 1] = tool;
+  run("Failure reading file", 1);
+  assert.deepEqual(finish().verification, []);
+  run("Failure reading file", 1);
+  assert.ok(t.events.at(-1)?.duplicateOf);
+  assert.doesNotMatch(JSON.stringify(t), /Failure reading file|echo Installation/);
+});
+
+test("continuous: recovery retains history but cannot replay proof across access or revision changes", () => {
+  const { goal, t, run, load, monitor } = continuousFixture();
+  const path = join(root, "notes.txt");
+  writeFileSync(path, "Installation\n");
+  monitor.observe({ type: "agentMessage", text: "Plan: 1 |" });
+  run("Installation\n");
+  const saved = load();
+  const before = saved.generation;
+  assert.equal(saved.events.length, 1);
+  assert.equal(saved.events[0].access, "workspace-write");
+  assert.deepEqual(saved.scopes?.[0].versions[0], ["VER-0001", 1, "R001", 1, 1]);
+  goal.continuous = saved;
+  goal.autonomous!.evidence = ["Old result", "Old result"];
+  const resumed = supervise(goal, ["VER-0001"], "read-only", () => {}, root);
+  assert.ok(saved.generation > before);
+  assert.match(resumed.recent(), /false/);
+  const raw = JSON.stringify({ updates: [], status: "done", verification: [] });
+  const result = JSON.parse(resumed.finish(raw, []));
+  assert.deepEqual(result.evidence, ["", ""]);
+  assert.deepEqual(result.verification, []);
+  assert.equal(saved.events[0].generation, t.generation);
+  const generation = saved.generation;
+  goal.specification!.verification!.checks[0].version++;
+  supervise(goal, [], "read-only", () => {}, root);
+  assert.ok(saved.generation > generation);
+  assert.equal(saved.scopes?.at(-1)?.versions[0][1], 2);
+  assert.equal(t.events.length, 1);
+});
+
+test("continuous: missing, withdrawn and disputed results cannot close an unfinished step", () => {
+  const { goal, t, monitor, finish } = continuousFixture();
+  goal.autonomous!.evidence = ["Previous", ""];
+  monitor.observe({ type: "agentMessage", text: "Plan: 2 | 1\nResult 1: Added | Read back" });
+  assert.equal(t.rows[0].reported, false);
+  monitor.observe({ type: "agentMessage", text: "Plan: 0 | 1,2\nResult 2: Reviewed | Observed" });
+  assert.ok(t.rows[0].reported);
+  assert.equal(t.rows[0].verified, false);
+  monitor.observe({ type: "agentMessage", text: "Plan: 1 |" });
+  assert.deepEqual(finish().evidence, ["", ""]);
+  assert.throws(() => finish({ updates: [{ step: 3 }] }), /Unknown approved/);
+  assert.throws(() => finish({ updates: [{ step: 1 }, { step: 1 }] }), /Duplicate/);
+  assert.equal(finish({ conflict: "Unexpected change", updates: [{ step: 0 }] }).conflict, "Unexpected change");
 });

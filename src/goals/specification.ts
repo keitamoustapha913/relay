@@ -1,4 +1,4 @@
-import { ReviewValidationError } from "./review-error.ts";
+import { ReviewValidationError, sourceExcerpt } from "./review-error.ts";
 import { surroundingStrength, type Strength } from "./source-authority.ts";
 import type { Discovery } from "./discovery.ts";
 import {inspectionLines,type Inspection} from "./inspection.ts";
@@ -136,9 +136,20 @@ export function indexes(goal: Goal) {
   return result;
 }
 
+// This refers only to the specification. A project may still need inspection.
+export function inlineSource(goal: Goal) {
+  return !!goal.specification?.indexDigest && !goal.specification.files.length &&
+    !goal.references.length && !revisions(goal).length && goal.objective.length <= 4000;
+}
+
 export function structureGuide(goal: Goal) {
   const spec = goal.specification;
   if (!spec?.indexDigest) return "";
+  if (inlineSource(goal)) {
+    checkOriginal(goal);
+    return "\nSource P is complete above. No separate specification files. Read it directly." +
+      referenceGuide(resolveReferences(indexes(goal), spec.files));
+  }
   return (
     "\nA local outline of the original request and supported files is available if needed at " +
     JSON.stringify(join(folder(spec.id), "structure.json")) +
@@ -302,7 +313,7 @@ function* authoritySources(spec: Specification, texts: Map<string, string>): Gen
 export function extract(goal: Goal, data: unknown) {
   const { rows, index, unmatched, texts } = locateItems(goal, data);
   if (!rows.length)
-    throw new Error("Could not link the requirements to the original wording. Use /goal resume to try again.");
+    throw new ReviewValidationError("Could not link the requirements to the original wording.");
   const spec = goal.specification!;
   spec.requirements = rows;
   if (spec.indexDigest) spec.references = resolveReferences(index, spec.files);
@@ -313,7 +324,7 @@ export function extract(goal: Goal, data: unknown) {
 export function locateItems(goal: Goal, data: unknown, draft = false) {
   const spec = goal.specification!;
   if (!Array.isArray(data) || !data.length)
-    throw new Error("No requirements received. Use /goal resume to try again.");
+    throw new ReviewValidationError("No requirements received.");
   const texts = new Map<string, string>([["P", goal.objective]]);
   revisions(goal).forEach((v, i) => texts.set("V" + (i + 1), v));
   const index = indexes(goal);
@@ -327,8 +338,8 @@ export function locateItems(goal: Goal, data: unknown, draft = false) {
       typeof row.source !== "string" ||
       typeof row.quote !== "string"
     )
-      throw new Error("Incomplete requirement. Use /goal resume to try again.");
-    const { quote } = row;
+      throw new ReviewValidationError("Incomplete requirement.");
+    let { quote } = row;
     const [source, line, ...extra] = row.source.split("@");
     const invalidLocation = extra.length || (line !== undefined && !/^[1-9]\d*$/.test(line));
     if (invalidLocation && !draft) throw new Error("Invalid source location: " + row.source);
@@ -345,6 +356,7 @@ export function locateItems(goal: Goal, data: unknown, draft = false) {
       const raw = texts.get(source)!;
       locators.set(source, locator(raw, index[source] ?? structure(raw)));
     }
+    if (texts.has(source)) quote = sourceExcerpt(quote, texts.get(source)!);
     let cue: Strength | undefined;
     const citation = locators.get(source)?.(quote, line ? Number(line) : undefined, (text, excerpt, offset) => {
       cue = surroundingStrength(text, excerpt, offset);

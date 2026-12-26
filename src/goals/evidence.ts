@@ -1,3 +1,4 @@
+import { evidenceMode } from "./evidence-mode.ts";
 import { witness } from "./witness.ts";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -17,6 +18,7 @@ import { safeFile } from "../adaptive/schedule.ts";
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 export type Evidence = {
+  receiptId?: string;
   method?: string;
   at?: number;
   cwd?: string;
@@ -41,6 +43,18 @@ const privatePath =
   /(^|\/)(?:\.|terminal-(?:builders|goals)(?:\/|$)|node_modules(?:\/|$)|vendor(?:\/|$)|coverage(?:\/|$)|.*(?:credentials?|secrets?|tokens?|passwords?|api[_-]?key)|auth\.json|id_rsa|id_ed25519|.*\.(?:p12|pfx|lock|log)$)/i;
 const secret =
   /-----BEGIN .*PRIVATE KEY|\b(?:sk-[\w-]{12,}|gh[pousr]_\w{12,}|AKIA[A-Z\d]{16}|Bearer\s+\S+)|(?:api[_-]?key|password|secret|token|authorization)["']?\s*[:=]\s*\S|:\/\/[^/\s]+:[^/\s]+@/i;
+// Count exact repeated labels from the same privacy-filtered file snapshot.
+// No interpretation of the labels or assumptions about a receipt format.
+export function lineCounts(text:string, includeSingles=false) {
+  const counts=new Map<string,number>();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line) continue;
+    if (!/^[a-zA-Z][\w -]{0,40}$/.test(line)) return;
+    counts.set(line,(counts.get(line)??0)+1);
+    if(counts.size>12) return;
+  }
+  return includeSingles || [...counts.values()].some(n=>n>1) ? Object.fromEntries(counts) : undefined;
+}
 export function privateFile(path: string) {
   return privatePath.test(path);
 }
@@ -95,6 +109,24 @@ type ToolItem = {
   result?: { isError?: boolean; content?: { text?: string }[] };
   contentItems?: { text?: string }[];
 };
+// Keep visible text for independent review. This is a transcript, never a
+// pixel snapshot, byte-exact command result, absence proof or signed witness.
+export function terminalTranscript(raw: string) {
+  if (raw.length > 32768 || !raw.includes("\x1b") || /[\x80-\x9f]/.test(raw)) return;
+  // Accept presentation controls only. Reject OSC, hidden text, arbitrary
+  // cursor motion and unsupported sequences rather than guessing their effect.
+  const text = raw
+    .replace(/\x1b\[([0-9;]*)m/g, (code, args: string) =>
+      args.split(";").some((n) => Number(n) === 8) ? code : "",
+    )
+    .replace(/\x1b(?:\[\?(?:1049|1)[hl]|\[(?:22|23);0;0t|[=>]|\[K)/g, "")
+    // A move to column one starts another transcript line. Never join
+    // fragments from different rows into a single observation.
+    .replace(/\x1b\[[1-9]\d{0,3};1H/g, "\n")
+    .replace(/\r\n?/g, "\n");
+  if (safeText(text)) return text;
+}
+
 export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evidence | undefined {
   const command = item.type === "commandExecution";
   if (!command && !["dynamicToolCall", "mcpToolCall"].includes(item.type)) return;
@@ -116,9 +148,12 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     : Array.isArray(content)
       ? content.map((c) => (typeof c?.text === "string" ? c.text : "")).join("\n")
       : "";
-  if (typeof data !== "string" || !safeText(data)) return;
+  if (typeof data !== "string") return;
+  const formatted = command && data.includes("\x1b");
+  const visible = formatted ? terminalTranscript(data) : data;
+  if (visible === undefined || !safeText(visible)) return;
   const measured =
-    command &&
+    !formatted && command &&
     !!access &&
     !!item.cwd &&
     Number.isInteger(item.exitCode) &&
@@ -129,8 +164,8 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     (!item.status || item.status === "completed" || (item.status === "failed" && !!item.exitCode)) &&
     data.length <= 1600 &&
     !/truncated|timed out/i.test(data);
-  if (data.trim().length < 8 && !measured) return;
-  // A short command result remains available to the matching local check only.
+  if (visible.trim().length < 8 && !measured) return;
+  // Short command results require a measured exit and explicit binding.
   // Never reuse a generated exit label as generic or exclusion evidence.
   const details: Record<string, string> = {};
   if (!command && item.arguments && typeof item.arguments === "object") {
@@ -155,6 +190,9 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     item.success === false ||
     !!(item.status && item.status !== "completed") ||
     (command && item.exitCode != null && item.exitCode !== 0);
+  if (measured && !data.trim() && evidenceMode("ax"))
+    details.status = "Only the exit code was observed. No output. Require visible relevant assertions to establish behavior.";
+  if (formatted) details.presentation = "Terminal transcript with formatting removed. Verify visible text only.";
   const evidence: Evidence = {
     at: Date.now(),
     ...(item.cwd ? { cwd: item.cwd } : {}),
@@ -169,7 +207,7 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     kind: "observed",
     // Keep diagnostic output available to the inspector. It cannot establish
     // absence if the test failed, the row was printed literally or data was cut.
-    ...(data.trim().length > 1600 ||
+    ...(formatted || data.trim().length > 1600 ||
     data.trim().length < 8 ||
     failed ||
     (command && (item.exitCode !== 0 || !item.command || /(?:=false|\b(?:echo|printf)\b)/i.test(item.command)))
@@ -178,11 +216,11 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     text:
       data.trim().length < 4
         ? "Command exit " + item.exitCode + " output " + JSON.stringify(data)
-        : data.trim().slice(0, 1600),
+        : visible.trim().slice(0, 1600),
   };
   if (
-    evidence.method &&
-    data.trim().length >= 8 &&
+    !formatted && evidence.method &&
+    (data.trim().length >= 8 || (measured && evidenceMode("ax"))) &&
     !evidence.failed &&
     !evidence.incomplete &&
     (command ? item.exitCode === 0 : item.success === true || item.status === "completed")
@@ -222,7 +260,7 @@ function* paths(root: string, dir = "", budget = { left: 4000 }): Generator<stri
   }
 }
 
-export function snapshot(root: string, prior?: Snapshot): Snapshot {
+export function snapshot(root: string, prior?: Snapshot, selected?: Set<string>): Snapshot {
   const modified = new Map<string, number>();
   const binary = new Map<string, string>();
   const stamps = new Map<string, string>();
@@ -244,6 +282,7 @@ export function snapshot(root: string, prior?: Snapshot): Snapshot {
     return { files, stamps, limited: true };
   try {
     for (const file of git.status === 0 ? git.stdout.split("\0") : paths(root)) {
+      if (selected && !selected.has(file)) continue;
       if (!file || file.length > 512 || !safeFile(file) || privatePath.test(file)) continue;
       if (files.size >= 1500 || remaining <= 0) {
         limited = true;
@@ -258,6 +297,7 @@ export function snapshot(root: string, prior?: Snapshot): Snapshot {
         continue;
       try {
         const stat = lstatSync(path, { throwIfNoEntry: false });
+        if (selected && stat && stat.size > 1600) continue;
         if (!stat?.isFile() || realpathSync(path) !== path) continue;
         if (stat.size > Math.min(remaining, 256 * 1024)) {
           limited = true;
@@ -323,4 +363,97 @@ export function difference(before: string | undefined, after: string) {
   while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end])
     end++;
   return b.slice(Math.max(0, start - 1), b.length - end + 1).join("\n");
+}
+
+// Keep only counts for labels the user already supplied. Never persist rows.
+export function fileCounts(root:string, request:string) {
+  const names=new Set(request.split(/[^a-zA-Z0-9_./-]+/).map(s=>s.replace(/\.$/,""))
+    .filter(s=>/^[a-zA-Z0-9_][a-zA-Z0-9_./-]*\.\w+$/.test(s) && safeFile(s) && !privateFile(s)).slice(0,4));
+  const result=new Map<string,Record<string,number>>();
+  if(!names.size)return result;
+  const project=snapshot(root,undefined,names);
+  if(project.limited)return result;
+  const words=new Set(request.match(/[a-zA-Z][\w-]*/g));
+  for(const [file,text] of project.files){
+    const rows=lineCounts(text,true);
+    if(rows && Object.keys(rows).every(label=>words.has(label)))result.set(file,rows);
+  }
+  return result;
+}
+
+const totalFields=/\b(?:save|write|record) (?:the )?([\w-]+(?:, |,? and )[\w-]+(?:,? and [\w-]+)?) (?:counts|totals) (?:in|to) ([\w./-]+\.\w+)\.?$/i;
+
+// A literal event threshold is a recovery hint, never a verification verdict.
+// Leave compound or ambiguous stopping conditions to the normal reviewer.
+export function countHint(request:string, counts:Map<string,Record<string,number>>) {
+  const match=/\buntil\s+([\w./-]+)\s+(?:shows|has|contains|records)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+([a-z][\w-]*)(?=,?\s+then\b|[.]?$)/i.exec(request);
+  if(!match)return "";
+  const [,file,amount,plural]=match;
+  let rows=counts.get(file);
+  if(!rows)return "";
+  const number=Number(amount)||"zero one two three four five six seven eight nine ten".split(" ").indexOf(amount.toLowerCase());
+  const matches=(s:string)=>[s,s+"s",s+"es"].includes(plural);
+  const labels=Object.keys(rows).filter(matches);
+  // Only infer absence for a literal label named by the user, with every
+  // other requested field observed and no unrelated labels in this file.
+  if(!labels.length){
+    const named=totalFields.exec(request.slice(match.index+match[0].length))?.[1].split(/,? and |, /);
+    if(!named || new Set(named).size!==named.length || Object.keys(rows).length!==named.length-1)return "";
+    const missing=named.filter(s=>!Object.hasOwn(rows!,s));
+    if(missing.length!==1 || !matches(missing[0]))return "";
+    labels.push(missing[0]);
+    rows={...rows,[missing[0]]:0};
+  }
+  if(labels.length!==1 || number<=0)return "";
+  const label=labels[0], observed=rows[label];
+  const following=request.slice(match.index+match[0].length);
+  const fields=(following.match(/[a-zA-Z][\w-]*/g)??[]).filter(s=>Object.hasOwn(rows,s));
+  const totals=fields.length && new Set(fields).size===fields.length && /\b(counts?|totals?)\b/i.test(following)
+    ? "Requested totals in order: "+fields.map(s=>s+"="+rows[s]).join(", ")+". " : "";
+  return totals+"Current total for "+label+" in "+file+" is "+observed+" of "+number+". "+
+    (observed>=number ? "The stopping count is already reached. Preserve it. For a paired task, stay within the current assignment and report the counts before moving to another step. Missing proof is not a reason to run the action again." :
+    "The stopping count has not been reached. Defer subsequent deliverables until it is reached.");
+}
+
+// Compare simple requested line totals independently of a reviewer's arithmetic.
+// This can identify a discrepancy, never establish successful execution.
+function compareTotals(request:string, project:Snapshot) {
+  const match=totalFields.exec(request);
+  if(!match || project.limited)return;
+  const [,fields,file]=match;
+  const text=project.files.get(file)?.trim();
+  if(!text || text.length>1600)return;
+  const labels=fields.split(/,? and |, /);
+  if(new Set(labels).size!==labels.length)return;
+  const inputs=request.slice(0,match.index).match(/[\w/-]+\.\w+/g);
+  if(inputs?.length!==1 || inputs[0]===file)return;
+  const source=inputs[0], log=project.files.get(source);
+  if(!log || log.length>1600)return;
+  const rows=lineCounts(log,true);
+  if(!rows || !labels.every(k=>Object.hasOwn(rows,k)))return;
+  const values=text.split(/[\s,]+/);
+  const pairs=[...text.matchAll(/([\w-]+)\s*[:= ]\s*(\d+)/g)];
+  const named=new Map(pairs.map(m=>[m[1],m[2]]));
+  const actual=values.every(v=>/^\d+$/.test(v)) ? values :
+    pairs.length===labels.length && labels.every(k=>named.has(k)) &&
+    !text.replace(/([\w-]+)\s*[:= ]\s*(\d+)/g,"").replace(/[\s,]/g,"") ? labels.map(k=>named.get(k)!) : [];
+  if(actual.length!==labels.length)return;
+  if(labels.every((k,i)=>rows[k]===Number(actual[i])))return {file,reason:""};
+  return {file,reason:"Correct "+file+" using the existing "+source+" counts. Expected "+
+    labels.map(k=>k+"="+rows[k]).join(", ")+". Found "+actual.join(", ")+". Recheck the saved values without replaying the source action."};
+}
+
+export function countMismatch(request:string, project:Snapshot) {
+  const result=compareTotals(request,project);
+  return result?.reason ? result : undefined;
+}
+
+// A journaled path is a lead. Check the current snapshot before suggesting reuse.
+export function pairEvidence(request:string, project:Snapshot, changed:string[]) {
+  const present=changed.filter(file=>project.files.has(file)).slice(-8);
+  const totals=compareTotals(request,project);
+  const match=totals && !totals.reason ? JSON.stringify(totals.file)+" matches the current source counts. " : "";
+  if(!present.length && !match)return "";
+  return "Existing files from prior actions (data): "+JSON.stringify(present)+". "+match+
+    "Check relevant results against current requirements before editing or delegating. If valid, verify without rewriting. File presence alone does not establish completion.";
 }

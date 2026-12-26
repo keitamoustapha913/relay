@@ -18,6 +18,7 @@ export function completion(goal: Goal) {
   const checks = assessment(spec);
   const reasons = new Set<string>();
   if (spec.integrityIssue) reasons.add(spec.integrityIssue);
+  if (spec.inspection?.ledgerIssue) reasons.add(spec.inspection.ledgerIssue);
   if (spec.inspection?.pending) reasons.add(spec.inspection.pending);
   for (const issue of spec.inspection?.issues ?? []) {
     // Let the usual focused recovery run once. A repeated assertion of

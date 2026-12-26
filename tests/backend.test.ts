@@ -230,3 +230,46 @@ test("Agents inspection is isolated and structured turns return command evidence
   assert.deepEqual(calls[1].history,[]);
   assert.ok(calls[1].schema);
 });
+
+test("Agents can see current totals after a resumed unstructured command without altering its journal output",async t=>{
+  const cwd=mkdtempSync(join(tmpdir(),"relay-count-"));
+  t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  writeFileSync(join(cwd,"events.txt"),"start\nstart\npass\n");
+  const countRequest="Run until events.txt shows two passes, then save the start and pass counts.";
+  let turns=0;
+  const model:Model={
+    async getResponse(){throw Error("unexpected non-streaming request");},
+    async *getStreamedResponse(req) {
+      if(turns++){
+        const input=JSON.stringify(req.input);
+        assert.match(input,/start=2, pass=1/);
+        assert.match(input,/stopping count has not been reached/);
+        assert.doesNotMatch(input,/Relay receipt:/);
+      }
+      yield {type:"response_done",response:{id:"r"+turns,usage:{inputTokens:4,outputTokens:1,totalTokens:5},
+        output:turns===1?[{type:"function_call",id:"a",callId:"a",name:"shell",status:"completed",arguments:'{"command":"cat events.txt"}'}]:
+          [{type:"message",role:"assistant",status:"completed",content:[{type:"output_text",text:"checked"}]}]}};
+    }
+  };
+  const events=await Array.fromAsync(agentsAdapter("test",model).run({...request,cwd,countRequest},signal));
+  assert.equal(turns,2);
+  const event=events.find(e=>e.type==="item.completed"&&e.item.type==="command_execution");
+  assert.ok(event?.type==="item.completed"&&event.item.type==="command_execution");
+  assert.equal(event.item.aggregated_output.trim(),"Exit 0\nstart\nstart\npass");
+});
+
+test("resuming a prompt validates compaction before omitting the current input",async t=>{
+  const home=mkdtempSync(join(tmpdir(),"relay-prompt-"));
+  t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const state=sessionData(home,"a");
+  const messages=[...request.history,{who:"You" as const,text:"finish the work",time:5}];
+  await state.compact({async *run(){
+    yield {type:"item.completed",item:{type:"agent_message",id:"a",text:"saved checkpoint"}};
+  }},messages,signal);
+  const replay=state.promptHistory(messages);
+  assert.equal(replay.at(-1)?.text,"saved checkpoint");
+  assert.ok(replay.every(m=>m.who==="Relay"));
+  const next={who:"You" as const,text:"next request",time:6};
+  assert.deepEqual(state.promptHistory([...messages,next]),replay);
+  assert.deepEqual(state.promptHistory([...request.history,next]),request.history);
+});

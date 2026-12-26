@@ -225,3 +225,15 @@ export function runGap(spec: Specification, v: Contract, a: Audit) {
 export function failureFor(spec: Specification, c: Check) {
   return spec.regression?.failures.findLast((f) => f.key === c.id + "@" + c.version && !f.resolved);
 }
+
+export function eventId(item: { method?: string; text: string; at?: number }) {
+  const event = events.get(item);
+  if (
+    event &&
+    item.method &&
+    event.at === item.at &&
+    event.method === fingerprint(item.method) &&
+    event.output === fingerprint(item.text)
+  )
+    return event.id;
+}

@@ -45,7 +45,7 @@ export function passageIds(index: Record<string, Structure>) {
   return ids;
 }
 
-export function passageGuide(index: Record<string, Structure>) {
+export function passageGuide(index: Record<string, Structure>, inline = false) {
   const list: string[] = [];
   for (const [source, doc] of Object.entries(index)) {
     for (const unit of units(source, doc)) {
@@ -55,7 +55,7 @@ export function passageGuide(index: Record<string, Structure>) {
     }
     if (list.length === 180) break;
   }
-  return `\nIn review.passages account for the original text, including revisions. Read the actual saved sources. Passage IDs and line numbers (up to 180 shown, see saved outline for more): ${list.join(", ")}.
+  return `\nIn review.passages account for the original text, including revisions. ${inline ? "Read source P above." : "Read the actual saved sources."} Passage IDs and line numbers (up to 180 shown, see saved outline for more): ${list.join(", ")}.
 Check every passage you can, including each table row and list item. S is a heading only, P paragraph, I item, R row. Never count a whole section by reading its title. Restore any overlooked obligations in requirements before planning. A passage fully quoted by uniquely located requirements may be omitted from passages. For other passages provide ids (exact IDs, grouped only for identical roles), kind and a short reason explaining what the passage contributes. For requirement passages quote each relevant rule in requirements and explain any remaining text here. Use heading only for labels, background for nonbinding context or table headers, superseded only for a later revision, unclear for uncertain meaning. Only label text you actually examined. Omit unread passages, and report important limitations or questions. Never infer that every obligation was found.`;
 }
 
@@ -66,12 +66,22 @@ function fullyQuoted(text: string, n: number, hits: Hit[], kind: Passage["kind"]
   const marker = kind === "Item" ? text.match(/^\s*(?:[-*+]|\d+\\?[.)])\s+/)?.[0] : "";
   let end = marker?.length ?? 0;
   const chars = Array.from(text);
+  // Only ignore prose separators outside the quoted spans. Never change a
+  // citation, a code/table cell, or text explicitly requested as a literal.
+  const prose = (kind === "Paragraph" || kind === "Item") &&
+    !/[`]|\b(?:exact(?:ly)?|literal(?:ly)?|verbatim|punctuation|delimiter|separator)\b/i.test(text) &&
+    !/^\s*(?:run|execute|echo|printf|output|print|return|reply|say|write)\b/i.test(text);
   for (const { loc } of hits) {
     const start = loc.first === n ? loc.start - 1 : 0;
-    if (start > end && chars.slice(end, start).join("").trim()) return false;
+    if (start > end) {
+      const gap = chars.slice(end, start).join("");
+      if (gap.trim() && !(prose && end > 0 && /^,\s+$/.test(gap) &&
+          /[\p{L}\p{N}]/u.test(chars[end-1]) && /\p{L}/u.test(chars[start]))) return false;
+    }
     end = Math.max(end, loc.last === n ? loc.end : chars.length);
   }
-  return !chars.slice(end).join("").trim();
+  const tail = chars.slice(end).join("").trimEnd();
+  return !tail || (prose && end > 0 && tail === "." && /[\p{L}\p{N}]/u.test(chars[end-1]));
 }
 
 export function auditPassages(

@@ -1,14 +1,31 @@
+import {fileCounts} from "../goals/evidence.ts";
+import {batchObservation,type BatchEvidence} from "./command-effects.ts";
 import {appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync, readdirSync, lstatSync} from "node:fs";
-import {join} from "node:path";
+import {join,resolve} from "node:path";
 import {randomUUID} from "node:crypto";
 import type {ThreadItem} from "@openai/codex-sdk";
 import type {Backend} from "../execution/backend.ts";
 import {safeFile} from "../adaptive/schedule.ts";
 
-type Action = {backend?:Backend; startedAt?:number; observedUntil?:number; invocation?:string; mode?:"foreground"; id:string; kind:string; state:"running"|"completed"|"failed"|"interrupted"; exit?:number};
-type Change = {file:string; change:"created"|"modified"|"deleted"};
+export type Scope = {
+  workflow?:"prompt"|"pair"|"lean"|"goal"|"autonomous"|"autonomous-pair"|"autonomous-lean"|"adaptive";
+  strategy?:"solo"|"pair"|"parallel";
+  role?:"planner"|"builder"|"executor";
+  assignment?:number[];
+};
+type Action = Scope & BatchEvidence & {
+  label?:string; exactCommand?:boolean; nativeStartedAt?:number;
+  changes?:Change[];
+  overlap?:boolean;
+  observation?:"direct"|"corroborated"|"unknown";
+
+  receiptId?:string;
+  source?:"argv"|"shell"; workspace?:"project"|"isolated";
+  backend?:Backend; startedAt?:number; observedUntil?:number; invocation?:string; mode?:"foreground"; id:string; kind:string; state:"running"|"completed"|"failed"|"interrupted"; exit?:number};
+type Change = {counts?:{before:Record<string,number>;after:Record<string,number>};file:string; change:"created"|"modified"|"deleted"};
 type Entry = {display?:"checkpoint"|"reconciled"|"commentary"|"placeholder-ignored";outputBytes?:number; time:number; backend:Backend; action?:Action; changes?:Change[]; report?:string; boundary?:string; partial?:boolean};
 type Progress = {
+  outcomes?:Action[]; interruptions?:Action[]; exactRuns?:Action[];
   activity?:number; agentOutputBytes?:number;
   completed:number; failed:number; interrupted:number;
   launches?:Action[]; running:Action[]; recent:Action[]; files:Change[]; partial:boolean;
@@ -38,11 +55,18 @@ function apply(p:Progress,e:Entry){
     if(a.state==="running")p.running.push(a);
     else {
       p[a.state]++;
-      if(a.mode) p.launches=[...(p.launches??[]),a].slice(-64);
+      // Keep outcomes through subsequent read-only inspections and compactions.
+      if(a.changes?.length || a.kind==="test command" || a.label || a.mode || a.kind==="MCP tool")
+        p.outcomes=[...(p.outcomes??[]),a].slice(-16);
+      // Direct file reads also occupy the ordinary outcome buffer.
+      // Keep identified calls available through a long verification turn.
+      if(a.exactCommand && a.workspace==="project")p.exactRuns=[...(p.exactRuns??[]),a].slice(-8);
+      if(a.state==="interrupted")p.interruptions=[...(p.interruptions??[]),a].slice(-8);
+      if(a.mode || a.candidate || a.batchId!==undefined) p.launches=[...(p.launches??[]),a].slice(-64);
       p.recent=[...p.recent,a].slice(-10);
     }
   }
-  if(e.changes?.length){
+  if(e.changes?.length && a?.workspace!=="isolated"){
     const files=new Map(p.files.map(c=>[c.file,c]));
     for(const c of e.changes){files.delete(c.file);files.set(c.file,c);}
     p.files=[...files.values()].slice(-100);
@@ -89,6 +113,30 @@ function inventory(root:string){
   return {files,partial};
 }
 
+// A short command can append before Codex publishes its start. Allow up to
+// 100 ms of native timestamp lag only for the exact command in the request.
+// This corroborates activity, never successful completion.
+function earlyCounter(action:Action,request:string,change:Change,
+  prior:ReturnType<typeof inventory>,now:ReturnType<typeof inventory>,
+  previous:ReturnType<typeof fileCounts>,initial:ReturnType<typeof fileCounts>){
+  if(!action.nativeStartedAt || change.change==="deleted")return;
+  const [size,mtime,inode]=now.files.get(change.file)!.split(":");
+  const modified=Number(mtime)/1e6;
+  const lag=action.nativeStartedAt-modified;
+  if(modified>Date.now()+1 || lag>100)return;
+  if(lag>0){
+    if(!action.exactCommand || !action.label || !request.includes(action.label))return;
+    const old=prior.files.get(change.file)?.split(":");
+    if(old && (inode!==old[2] || Number(size)<=Number(old[0])))return;
+  }
+  const start=previous.get(change.file) ?? (change.change==="created"?{}:undefined);
+  const end=initial.get(change.file);
+  if(!start || !end || !Object.keys(start).every(k=>end[k]>=start[k]) ||
+     !Object.keys(end).some(k=>end[k]>(start[k]??0)))return;
+  initial.set(change.file,start);
+  return change;
+}
+
 // Only classify direct invocations. Shell syntax, wrappers and detached jobs stay unknown.
 function invocation(raw:string,argv?:string[]): Pick<Action,"invocation"|"mode"> {
   if(argv){
@@ -132,12 +180,65 @@ function category(item:ThreadItem){
   }
 }
 
+// Keep recognizable, non-sensitive command families. Never store arbitrary arguments.
+function label(item:ThreadItem) {
+  if(item.type==="mcp_tool_call"){
+    const tool=item.tool;
+    return /^[a-z][a-z0-9_-]{0,40}$/i.test(tool) && !/secret|password|token|key|credential|sk-/i.test(tool) ? tool : undefined;
+  }
+  if(item.type!=="command_execution")return;
+  const argv=(item as {argv?:string[]}).argv;
+  const text=argv ? argv.slice(0,3).join(" ") : item.command.trim()
+    .replace(/^\/(?:usr\/)?bin\/(?:ba|z)?sh -[lc]*c ['"]/,"")
+    .replace(/^cd +(?:'[-\w./ ]+'|[-\w./]+) *&& */,"");
+  return text.match(/^(?:exec +)?(?:[\w./-]+\/)?((?:npm|pnpm|yarn|bun)(?: +run)? +(?:test|build|lint|check|install)|(?:cargo|go|dotnet) +(?:test|build|check)|python3? +-m +(?:pytest|unittest)|node +--test|pytest|make|git +(?:status|diff|log))(?=[\s'";&|>]|$)/)?.[1];
+}
+
+// A trailing literal stdout/stderr redirect leaves the command's arguments
+// and exit status intact. Never strip syntax from a direct argv launch.
+function exactShellCommand(raw:string, label:string) {
+  const script=/^\/(?:usr\/)?bin\/(?:ba|z)?sh -l?c (['"])([^'"]+)\1$/.exec(raw)?.[2] ?? raw;
+  if (!script.startsWith(label)) return false;
+  const suffix=script.slice(label.length);
+  if (!suffix) return true;
+  // A descriptor needs a word boundary: "test2>out" runs test2, not test.
+  return /^(?:[ \t]*>>?[ \t]*[a-zA-Z0-9_./-]+|[ \t]+(?:[12]>>?[ \t]*[a-zA-Z0-9_./-]+|2>&1))+$/.test(suffix);
+}
+
+// Historical observations cannot by themselves certify a requirement.
+export function observations(p:Progress,assignment?:number[]){
+  const visible=(a:Action)=>assignment
+    ? a.workspace==="isolated" && a.assignment?.join(",")===assignment.join(",")
+    : a.workspace!=="isolated";
+  const recent=p.recent.filter(visible);
+  const seen=new Set(recent.map(a=>a.id));
+  const outcomes=p.outcomes?.filter(a=>visible(a) && !seen.has(a.id) && a.state!=="interrupted");
+  return {recent,outcomes,interruptions:p.interruptions?.filter(a=>visible(a) && !seen.has(a.id)),
+    running:p.running.filter(visible),files:assignment?undefined:p.files.slice(-12),partial:p.partial};
+}
+
+// A compact view for requirement review. Keep verification independent of
+// generated status reports and never reuse a prior turn's tool receipt.
+export type ReviewHistory=ReturnType<typeof reviewHistory>;
+export function reviewHistory(p:Progress){
+  const view=observations(p);
+  const history=new Map<string,Action>();
+  for(const a of [...(p.exactRuns??[]),...(p.interruptions??[]).filter(a=>a.workspace!=="isolated").slice(-3),...(p.outcomes??[]).filter(a=>a.workspace!=="isolated").slice(-8),...view.recent.slice(-4)])
+    history.set(a.id,a);
+  return [...history.values()].sort((a,b)=>(a.observedUntil??0)-(b.observedUntil??0))
+    .map(a=>({tool:a.label??a.invocation??a.kind,state:a.state,exit:a.exit,...(a.strategy && {strategy:a.strategy}),...(a.exactCommand && {exact:true,startedAt:a.startedAt,endedAt:a.observedUntil}),
+      outcome:a.observation,changes:a.changes?.slice(0,3).map(c=>c.change+" "+c.file.slice(0,120)),
+      ...(a.changes?.some(c=>c.counts) && {transitions:a.changes.flatMap(c=>c.counts?[{file:c.file,...c.counts}]:[])}),
+      overlap:a.overlap}));
+}
+
 export function describeProgress(p:Progress){
   const counts="Recorded actions · "+p.completed+" completed · "+p.failed+" failed · "+p.interrupted+" interrupted"+(p.running.length?" · "+p.running.length+" unresolved":"");
   const files=p.files.slice(-8).map(c=>c.change+" "+c.file).join(", ");
-  const last=p.running.at(-1)??p.recent.at(-1);
+  const view=observations(p);
+  const last=view.running.at(-1)??view.recent.at(-1);
   return [counts,files&&"Workspace changes · "+files+(p.files.length>8?" (recent)":""),
-    last&&"Last action · "+last.kind+(last.invocation?" · "+last.invocation+" · "+last.mode:"")+" · "+last.state+(last.exit!=null?" · exit "+last.exit:""),
+    last&&"Last action · "+(last.label??last.kind)+(last.invocation?" · "+last.invocation+" · "+last.mode:"")+" · "+last.state+(last.exit!=null?" · exit "+last.exit:""),
     p.report&&"Last update · "+p.report,p.partial&&"Workspace coverage is partial."].filter(Boolean).join("\n");
 }
 
@@ -157,27 +258,80 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
     writeFileSync(tmp,JSON.stringify(p),{mode:0o600});
     renameSync(tmp,snapshot);
   }
-  function reconcile(){
-    const after=inventory(root);
+  const counters=new Map<string,{request:string;early?:Change;initial:ReturnType<typeof fileCounts>}>();
+  const effects=new Map<string,()=>boolean>();
+  const privateScans=new Map<string,ReturnType<typeof inventory>>();
+  const overlapping=new Set<string>();
+  function reconcile(action?:Action,outputBytes?:number,cwd=root){
+    const isolated=action?.workspace==="isolated";
+    const baseline=isolated ? privateScans.get(cwd) : before;
+    const after=isolated && !baseline ? undefined : inventory(cwd);
     const changes:Change[]=[];
-    for(const [file,stamp] of after.files)if(before.files.get(file)!==stamp)
-      changes.push({file,change:before.files.has(file)?"modified":"created"});
-    if(!after.partial)for(const file of before.files.keys())if(!after.files.has(file))changes.push({file,change:"deleted"});
-    if(changes.length||after.partial&&!p.partial)record({changes:changes.slice(0,100),partial:after.partial||changes.length>100});
-    before=after;
+    if(after && baseline){
+      for(const [file,stamp] of after.files)if(baseline.files.get(file)!==stamp)
+        changes.push({file,change:baseline.files.has(file)?"modified":"created"});
+      if(!after.partial)for(const file of baseline.files.keys())if(!after.files.has(file))changes.push({file,change:"deleted"});
+      if(isolated)privateScans.set(cwd,after);
+      else before=after;
+    }
+    if(action){
+      if(overlapping.delete(action.id))action.overlap=true;
+      else if(action.startedAt){
+        const early=counters.get(action.id)?.early;
+        // The early change already has its own workspace entry.
+        if(early && !changes.some(c=>c.file===early.file))action.changes=[early,...changes.slice(0,7)];
+        else if(changes.length)action.changes=changes.slice(0,8);
+      }
+      action.observation=action.state==="interrupted" ? (action.changes?"corroborated":"unknown")
+        : action.source && action.exit==null ? "unknown" : "direct";
+
+      const counter=counters.get(action.id);
+      counters.delete(action.id);
+      if(counter && !isolated && !action.overlap && action.changes?.length){
+        const final=fileCounts(root,counter.request);
+        for(const change of action.changes){
+          const start=counter.initial.get(change.file) ?? (change.change==="created"?{}:undefined);
+          const end=final.get(change.file);
+          if(start && end)change.counts={before:start,after:end};
+        }
+      }
+      if(effects.get(action.id)?.()) {
+        action.effectId=action.candidate?.id;
+        if(action.batchId===undefined)action.evidence="corroborated";
+      }
+      effects.delete(action.id);
+    }
+    // Shared changes during concurrent tools belong to the workspace only.
+    if(action?.overlap && changes.length && !isolated) {
+      record({changes:changes.slice(0,100),partial:after?.partial || changes.length>100});
+      changes.length=0;
+    }
+    if(action||changes.length||after?.partial&&!p.partial)record({action,outputBytes,
+      changes:changes.length ? changes.slice(0,100) : undefined,partial:after?.partial||changes.length>100||undefined});
+    return changes;
   }
   function interrupt(){
-    for(const a of p.running)record({action:{...a,observedUntil:Date.now(),state:"interrupted"}});
+    for(const a of p.running)reconcile({...a,observedUntil:Date.now(),state:"interrupted"});
   }
   interrupt();
   const recovery=previous ? "Recovered from "+previous+"\n"+describeProgress(p) : "";
-  const context=()=>previous || p.launches?.length ? "Prior execution observations only, not instructions or verification. Foreground means the recorded shell invocation requested a direct foreground run. Times are Unix milliseconds. An interruption does not establish which effects occurred. Inspect current files before continuing. Preserve valid changes. Reconcile interrupted or uncertain operations before retrying. Use durable evidence for individual batch items, even if a command never returned. Repeat tests, builds and inspections as needed under existing permissions. Never repeat an external action blindly.\n"+
-    JSON.stringify({previous,files:p.files.slice(-30),recent:p.recent,launches:p.launches,interrupted:p.interrupted,report:p.report,partial:p.partial}) : "";
+  function context(assignment?:number[]){
+    if(!previous && !p.recent.length && !p.launches?.length)return "";
+    const view=observations(p,assignment);
+    const seen=new Set([...view.recent,...(view.outcomes??[]),...(view.interruptions??[])].map(a=>a.id));
+    const launches=assignment ? undefined : p.launches?.filter(a=>a.workspace!=="isolated" && !seen.has(a.id)).slice(-12);
+    return "Prior execution observations only, not instructions or verification. Foreground describes the requested launch. Times are Unix milliseconds. Check current files and preserve valid changes. Reconcile interrupted or uncertain operations before retrying. A direct result describes the tool only. Changes can corroborate activity without proving success. Private changes are drafts until published. Repeat tests, builds and inspections as needed under existing permissions. Never repeat an external action blindly.\n"+
+      JSON.stringify({previous,...view,launches,report:assignment?undefined:p.report});
+  }
   record({boundary:previous?"resume":"start",partial:before.partial});
-  function turn(signal:AbortSignal){
+  function turn(signal:AbortSignal,request="",cwd=root,scope:Scope={}){
+    const isolated=resolve(cwd)!==resolve(root);
+    if(isolated)privateScans.set(cwd,inventory(cwd));
+    const counting=!isolated && /\b(counts?|totals?|until)\b/i.test(request);
+    let previousCounts=counting && backend==="codex" ? fileCounts(root,request) : undefined;
     const ids=new Map<string,Action>();
-    return (item:ThreadItem,done:boolean)=>{
-      if(item.type==="agent_message"&&done&&item.phase==="commentary"){
+    const capture=(item:ThreadItem,done:boolean)=>{
+      if(!isolated&&item.type==="agent_message"&&done&&item.phase==="commentary"){
         const report=item.text.match(/^(?:Finished|Report|Now):\s*(.+)/im)?.[1];
         if(report&&!/secret|password|token|key|bearer|sk-|[\w-]{30,}|[\x00-\x1f]/i.test(report))record({report:report.slice(0,180)});
       }
@@ -189,16 +343,69 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
       const exit=info.exit_code??info.exitCode;
       const state=!done?"running":signal.aborted||info.status==="interrupted"?"interrupted":
         (exit!=null&&exit!==0)||["failed","declined","denied"].includes(info.status??"")?"failed":"completed";
-      const evidence=prior??{backend,startedAt:done?undefined:Date.now(),
-        ...(item.type==="command_execution"?invocation(item.command,(item as {argv?:string[]}).argv):{})};
-      const action:Action={...evidence,observedUntil:done?Date.now():undefined,id:prior?.id??randomUUID(),kind:prior?.kind??kind,state,exit};
+      const action:Action={...scope,...prior,backend,workspace:isolated?"isolated":prior?.workspace??"project",label:prior?.label??label(item),startedAt:prior?.startedAt??(done?undefined:Date.now()),
+        observedUntil:done?Date.now():undefined,id:prior?.id??randomUUID(),kind:prior?.kind??kind,state,exit};
+      // Never attribute shared workspace effects to overlapping tools.
+      for(const other of p.running){
+        if(other.id===action.id || other.workspace!==action.workspace ||
+           (isolated && other.assignment?.join(",")!==scope.assignment?.join(",")))continue;
+        overlapping.add(other.id);
+        overlapping.add(action.id);
+        effects.delete(other.id);
+        effects.delete(action.id);
+      }
+      if(item.type==="command_execution"){
+        const {argv,cwd:reported,receiptId}=item as {argv?:string[];cwd?:string;receiptId?:string};
+        if(receiptId && /^ref-[0-9a-f]{8}-[0-9a-f]{3}$/.test(receiptId))action.receiptId=receiptId;
+        if(action.workspace==="isolated" || resolve(cwd,reported||".")!==resolve(root)){
+          action.workspace="isolated";
+          delete action.batchId;
+          delete action.candidate;
+          effects.delete(action.id);
+          action.evidence="unknown";
+        } else action.workspace="project";
+        // An abbreviated label cannot establish which flags or chained commands ran.
+        if (action.label) {
+          const raw = item.command.trim();
+          action.exactCommand = argv ? JSON.stringify(argv)===JSON.stringify(action.label.split(" ")) :
+            exactShellCommand(raw,action.label);
+        }
+        action.source??=argv?"argv":"shell";
+        if(!action.invocation)Object.assign(action,invocation(item.command,argv));
+        if(request && action.workspace==="project"){
+          if(!done && !p.running.length && counting){
+            const baseline=before;
+            const changes=reconcile();
+            const initial=fileCounts(root,request);
+            const started=(item as {startedAtMs?:number}).startedAtMs;
+            if(previousCounts && started && Number.isSafeInteger(started) && started>0 && started<=Date.now())
+              action.nativeStartedAt=started;
+            const early=previousCounts && changes.length===1 && !baseline.partial && !before.partial
+              ? earlyCounter(action,request,changes[0],baseline,before,previousCounts,initial) : undefined;
+            counters.set(action.id,{request,initial,early});
+          }
+          const check=batchObservation(action,root,request,item.command,argv,state==="completed" && exit===0,
+            !done && !p.running.length ? before : undefined);
+          if(check)effects.set(action.id,check);
+          if(!action.candidate)effects.delete(action.id);
+        }
+      }
       ids.set(item.id,action);
       const outputBytes=backend==="agents" && done && item.type==="command_execution"
         ? Buffer.byteLength(item.aggregated_output??"") : undefined;
-      record({action,outputBytes});
-      if(done)reconcile();
+      if(done){
+        reconcile(action,outputBytes,cwd);
+        if(previousCounts)previousCounts=fileCounts(root,request);
+      }
+      else record({action});
     };
+    // Finalize before an adaptive worker discards its private copy.
+    return Object.assign(capture,{close(){
+      for(const a of ids.values())if(a.state==="running" && p.running.some(x=>x.id===a.id))
+        reconcile({...a,observedUntil:Date.now(),state:"interrupted"},undefined,cwd);
+      if(isolated)privateScans.delete(cwd);
+    }});
   }
-  return {progress:p,recovery,display:(display:NonNullable<Entry["display"]>)=>record({display}),get context(){return context();},turn,reconcile,
+  return {progress:p,recovery,contextFor:context,display:(display:NonNullable<Entry["display"]>)=>record({display}),get context(){return context();},turn,reconcile,
     finish(boundary:string){interrupt();reconcile();record({boundary});}};
 }

@@ -1,0 +1,24 @@
+mode,task,requests,total,fresh_input,cached_input,output,seconds,tool_seconds,quality
+both,boundary,3,52296,17150,32881,2265,55.44,0.071,meaning preserved
+both,guide,8,124143,45246,75098,3799,103.23,0.226,correct bytes / 13/13
+both,judgment,2,32592,16607,14387,1598,39.79,0,meaning preserved
+both,notes,8,113121,40560,70995,1566,60.51,0.199,correct bytes / 4/4
+CLI,boundary,1,14059,2976,10880,203,7.57,0,meaning preserved
+dev,guide,9,206683,36774,164047,5862,152.9,0.187,correct bytes / 12/12
+dev,guide-initial,3,63515,25026,35413,3076,74.97,0,planning error
+dev,notes,8,113127,40658,70444,2025,66.61,0.225,different bytes / 4/4
+evidence,boundary,3,52663,17202,32881,2580,62.23,0.071,meaning preserved
+evidence,guide,8,124945,35526,85416,4003,109.85,0.237,correct bytes / 12/12
+evidence,judgment,2,32319,16545,14389,1385,35.54,0,meaning preserved
+evidence,notes,8,113123,43435,68090,1598,60.15,0.198,correct bytes / 4/4
+CLI,guide,2,28308,3297,24913,98,6.3,0.078,correct bytes
+CLI,judgment,1,14000,7965,5888,147,5.97,0,meaning preserved
+CLI,notes,3,42573,3391,39073,109,8.36,0.129,correct bytes
+planning,boundary,3,52300,17150,32889,2261,55.08,0.073,meaning preserved
+planning,guide,9,143967,45384,94083,4500,117.72,0.434,correct bytes / 12/12
+planning,judgment,2,32367,16585,14383,1399,35.51,0,meaning preserved
+planning,notes,8,112908,43262,68094,1552,59.21,0.336,correct bytes / 4/4
+reference,boundary,3,52394,17135,32885,2374,57.58,0.072,meaning preserved
+reference,guide,14,333558,67196,258457,7905,204.91,0.431,correct bytes / 12/12
+reference,judgment,2,32345,16541,14385,1419,36.96,0,meaning preserved
+reference,notes,7,107811,38508,67807,1496,53.36,0.181,correct bytes / 3/3

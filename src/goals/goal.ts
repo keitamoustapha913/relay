@@ -20,10 +20,13 @@ export {checkpointSchema};
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
+  reviewDiagnostics?: string[];
+  continuous?: import("./continuous.ts").Timeline;
   guardKey?:string;
   specification?: Specification;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;
+  planningReplies?: string[];
   pair?: import("../pair/pair.ts").Pair;
   autonomous?: import("./autonomous.ts").Autonomous;
   objective: string;
@@ -151,7 +154,7 @@ export const defaultGoalSchema={
 };
 
 // Include the full handoff on every turn, even if Codex compacted the previous one.
-export function handoff(goal: Goal, guidance = ""): UserInput[] {
+export function handoff(goal: Goal, guidance = "", continuous = false): UserInput[] {
   const spec = goal.specification;
   // Keep the entire small input list visible across switches and compaction.
   const list = spec?.brief && spec.files[0]?.copy
@@ -166,7 +169,7 @@ export function handoff(goal: Goal, guidance = ""): UserInput[] {
 Honor later user corrections recorded in the note,
 even when they replace parts of that request. The newest user guidance takes priority. Apply messages received during
 work before declaring completion. Carry any lasting changes forward in the decisions field.
-Work autonomously on one substantial milestone toward the goal. A completed milestone is not completion of the whole goal. For separate foreground launches issue one direct command per item, with no shell wrapper, loop or pipeline. Wait for each to finish. Check the actual state first.
+${continuous ? "Continue through the entire approved plan in this turn, including verification and repairs." : "Work autonomously on one substantial milestone toward the goal. A completed milestone is not completion of the whole goal."} For separate foreground launches issue one direct command per item, with no shell wrapper, loop or pipeline. Wait for each to finish. Check the actual state first.
 Use the referenced files as source material and read them as needed. Respect the user's scope.
 Reference paths: ${JSON.stringify(goal.references)}
 ${list.length ? "Complete saved input list ("+list.length+" entries): "+JSON.stringify(list)+". Check the result against this entire list before declaring completion. A partial checkpoint does not shorten the requested scope." : ""}

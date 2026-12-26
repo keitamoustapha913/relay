@@ -774,3 +774,29 @@ test("a measured exclusion is tied to the exact feature, artifact and category, 
   saveGoal("measured", g);
   assert.match(reviewRequest(loadGoal("measured")!, "review R002")!, /outside[\s\S]*Command output/);
 });
+
+test("a local property follows the deliverable while a genuinely global rule still covers the destination", () => {
+  const content = item("Write an explanation.", ["explanation"]);
+  const property = item("Keep the explanation short.");
+  const destination = item("Save it in notes.md.", ["file"]);
+  property.kind = "constraint";
+  property.links.push({
+    relation: "applies_to",
+    target: 1,
+    scope: "Length of the explanation",
+    basis: "explicit",
+    applies: "always",
+    evidence: property.quote,
+  });
+  const universal = item("All features support keyboard navigation.", undefined, ["*"]);
+  const g = make([content, property, destination, universal]);
+  const spec = g.specification!;
+  assert.deepEqual(
+    mapSteps(spec, [[1], [3]], 2).map((row) => row.sort()),
+    [
+      ["R001", "R002", "R004"],
+      ["R003", "R004"],
+    ],
+  );
+  assert.equal(spec.review?.readiness?.repair.length, 0);
+});
