@@ -365,3 +365,37 @@ test("flat workspace activity catches reverted writes without exposing temporary
  compare(now);
  assert.equal(workspaceComparison(now)?.activity,undefined);
 });
+
+test("sandbox-like metadata events remain counted and cannot hide other temporary changes", {skip:process.platform!=="linux"}, async t=>{
+ const {snapshot}=await import("../src/goals/evidence.ts");
+ const {compareWorkspace,workspaceComparison}=await import("../src/goals/workspace-comparison.ts");
+ const {mkdirSync,rmdirSync}=await import("node:fs");
+ const dir=mkdtempSync(join(tmpdir(),"relay-metadata-"));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const compare=compareWorkspace(snapshot(dir),true)!;
+ t.after(compare.close);
+ const sample=async (names:number)=>{
+   const now=snapshot(dir);
+   for(let i=0;i<50;i++){
+     await new Promise(resolve=>setTimeout(resolve,10));
+     compare(now);
+     if(workspaceComparison(now)?.activity?.otherNames===names)break;
+   }
+   return workspaceComparison(now)!.activity!;
+ };
+ for(const name of [".agents",".aws",".codex",".git"]){
+   mkdirSync(join(dir,name));
+   rmdirSync(join(dir,name));
+ }
+ const result=await sample(3);
+ assert.equal(result.otherNames,3);
+ assert.match(result.metadataPattern!,/does not prove origin/);
+ writeFileSync(join(dir,".aws"),"private");
+ rmSync(join(dir,".aws"));
+ writeFileSync(join(dir,"temp"),"other");
+ rmSync(join(dir,"temp"));
+ const more=await sample(4);
+ assert.equal(more.otherNames,4);
+ assert.equal(more.metadataPattern,undefined);
+ assert.doesNotMatch(JSON.stringify(more),/\.aws|private/);
+});
