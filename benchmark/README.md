@@ -67,3 +67,9 @@ The worker accounted for 493,781 tokens, the planner 293,071 and the inspector 1
 The six-pair sample missed every efficiency milestone. Relative to the pilot, absolute Relay token usage fell 13.7% and elapsed time fell 11.9%. Concurrent load and test plans differed, so this is not a controlled estimate of individual changes. A separate offline replay reconstructed 79 cases from nine prior requests and reduced their combined prompt size from 137,506 to 124,300 characters. Character savings do not directly measure token savings.
 
 The optional `RELAY_LINKED_PLAN=1` setting uses a shorter structural proposal for simple linked requirements. It leaves the full proposal available. Replay preserved 13 of 15 sampled full rows exactly in the short form (14,046 to 10,666 characters). Two needed higher verification depth. Keep it off by default until live comparisons establish reliability.
+
+## Local defect challenge
+
+Run `node benchmark/defects.ts` with Node 24, cat and curl. Fifty pairs cover plain files, JSON, CSV, command output and local HTTP endpoints. Each pair uses a controlled reviewed requirement, a correct implementation and a deliberately incorrect implementation. The harness executes real commands, then submits a pass claim even for the faulty version. Relay's evidence capture, requirement tracking, method review and completion checks determine the result. A hold or unknown verdict is not counted as defect detection.
+
+Before correcting the short-output trace, 48 of 50 defects produced explicit failures, two were inconclusive and one correct file was blocked. After the fix, all 50 defects were explicitly rejected and all 50 controls cleared, without model requests. This measures the local verification path with prepared requirements. It cannot establish extraction quality, qualitative judgments, resistance to every fabricated report or full autonomous task success.

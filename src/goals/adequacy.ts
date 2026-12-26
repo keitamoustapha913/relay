@@ -787,7 +787,12 @@ export async function evaluateMethods(
         sample &&
         (!sample.met || (marker && !claim.limitation && "result" in r.target && r.target.result === "passed"))
       ) {
-        const trace = traceMethod(project, original, original.artifact, JSON.stringify(r.scope));
+        // A very short result has a descriptive receipt label. The local
+        // check already matched the authenticated raw bytes to this file.
+        // Compare those same bytes during the independent source trace.
+        const recorded = sample.file && commandResult(original);
+        const reading = recorded ? { ...original, output: recorded.output } : original;
+        const trace = traceMethod(project, reading, original.artifact, JSON.stringify(r.scope));
         if (rule.kind === "directory") {
           trace.inputs = rule.files.map((file) => [file, digest(project!.files.get(file)!)]);
         }
