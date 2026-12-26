@@ -25,10 +25,15 @@ export function groupedObservation() {
 export const observationReportGuide =
   "When one actual action and observation proves several successes, prefer {artifact,source,attempt,observed,verified:[{id,reason},...]}. Give the precise complete observation once. Give every ID its own distinct concise finding in reason. For each qualitative edge explain how this attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows, measured checks, F3, gaps, limitations, second methods and contrary results.";
 
+function briefEligible(c: Check) {
+  return !c.retired && !c.workflow && c.level !== "F3" && !c.challenge?.limits.length;
+}
+
 export function sharedSchema(
   fields: Record<string, unknown>,
   direct: string[] = [],
   brief = false,
+  checks: Check[] = [],
 ) {
   const record = (properties: Record<string, unknown>) => ({
     type: "object",
@@ -37,8 +42,16 @@ export function sharedSchema(
     properties,
   });
   const { id, observed, workflow, probe, artifact, method, receipt } = fields;
-  const simple = record({ id, observed });
-  const edge = record({ id, observed, attempt: observed, reason: observed });
+  // Constrain the short forms to the exact IDs the decoder can expand.
+  // Never emit empty enums. Full reports remain available for every check.
+  const allowed=brief ? checks.filter(briefEligible) : [];
+  const ids=(rows:Check[])=>({type:"string",enum:rows.map(c=>c.id)});
+  const normal=allowed.filter(c=>!c.challenge);
+  const edges=allowed.filter(c=>c.challenge);
+  const shapes=[
+    ...(normal.length?[record({id:ids(normal),observed})]:[]),
+    ...(edges.length?[record({id:ids(edges),observed,attempt:observed,reason:observed})]:[]),
+  ];
   const finding = record({
     id,
     observed,
@@ -47,7 +60,7 @@ export function sharedSchema(
   });
   return {
     anyOf: [
-      ...(brief && groupedObservation()
+      ...(allowed.length>=2 && groupedObservation()
         ? [
             record({
               artifact,
@@ -57,12 +70,12 @@ export function sharedSchema(
               verified: {
                 type: "array",
                 minItems: 2,
-                items: record({ id, reason: observed }),
+                items: record({ id:ids(allowed), reason: observed }),
               },
             }),
           ]
         : []),
-      ...(brief
+      ...(shapes.length
         ? [
             record({
               artifact,
@@ -70,7 +83,7 @@ export function sharedSchema(
               confirmed: {
                 type: "array",
                 minItems: 1,
-                items: { anyOf: [simple, edge] },
+                items: shapes.length===1 ? shapes[0] : { anyOf: shapes },
               },
             }),
           ]
@@ -205,9 +218,7 @@ export function workReport(
           if (
             !check ||
             seen.has(row.id) ||
-            check.workflow ||
-            check.level === "F3" ||
-            check.challenge?.limits.length ||
+            !briefEligible(check) ||
             typeof row.observed !== "string" ||
             !row.observed.trim() ||
             Object.keys(row).some(

@@ -749,7 +749,7 @@ export function withVerification(goal: Goal, schema: { required: string[]; prope
       },
       verification: {
         type: "array",
-        items: shared ? sharedSchema(properties,directIds(goal),brief) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
+        items: shared ? sharedSchema(properties,directIds(goal),brief,checks) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
       },
     },
   };

@@ -301,3 +301,20 @@ test("a second repair retains the revised requirement and requires a fresh revie
   assert.deepEqual(second.steps,["read","write"]);
   assert.deepEqual(second.review.resolved,["confirmed both corrections"]);
 });
+
+test("short worker formats advertise only check IDs their decoder accepts", async t=>{
+  const {sharedSchema}=await import("../src/goals/work-report.ts");
+  const prior=process.env.RELAY_SHARED_OBSERVATION;
+  process.env.RELAY_SHARED_OBSERVATION="1";
+  t.after(()=>{if(prior===undefined)delete process.env.RELAY_SHARED_OBSERVATION;else process.env.RELAY_SHARED_OBSERVATION=prior});
+  const checks=[
+    {id:"normal",level:"F2"},{id:"edge",challenge:{limits:[]}},
+    {id:"whole",workflow:[{}]},{id:"joined",workflow:[{}],challenge:{limits:[]}},
+    {id:"limit",challenge:{limits:[{}]}},{id:"formal",level:"F3"},{id:"old",retired:true}
+  ] as unknown as Check[];
+  const formats=sharedSchema({},[],true,checks).anyOf.map(x=>x.properties as Record<string,any>);
+  assert.deepEqual(formats.find(x=>x.verified)!.verified.items.properties.id.enum,["normal","edge"]);
+  assert.deepEqual(formats.find(x=>x.confirmed)!.confirmed.items.anyOf.map((x:any)=>x.properties.id.enum),[["normal"],["edge"]]);
+  const fullOnly=sharedSchema({},[],true,checks.slice(2));
+  assert.doesNotMatch(JSON.stringify(fullOnly),/verified|confirmed|"enum":\[\]/);
+});
