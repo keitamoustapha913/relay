@@ -912,6 +912,7 @@ relay --version        Show the installed version`);
     onGoalKey(handleKey);
     process.on("SIGINT", pause);
     terminalOutput.log(ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
+    let closeInspection: (() => void) | undefined;
     try {
       reconcileProgress(goal,log.progress);
       if (log.recovery) terminalOutput.log(log.recovery);
@@ -979,6 +980,7 @@ relay --version        Show the installed version`);
         if (goal.status==="blocked") return showGoal(goal);
       }
       const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive);
+      closeInspection = inspection.close;
       inspection.start(goal);
       if(thread.id && goal.specification?.inspection)saveRun(thread.id);
       let luna:string|undefined;
@@ -1429,6 +1431,7 @@ relay --version        Show the installed version`);
     } catch (error) {
       if (!controller.signal.aborted) terminalOutput.error(String(error));
     } finally {
+      closeInspection?.();
       try { log.finish(controller.signal.aborted?"paused":goal.status); }
       catch(e){terminalOutput.error("Could not save final action summary.",String(e));}
       process.off("SIGINT", pause);

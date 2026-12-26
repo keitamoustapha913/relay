@@ -266,14 +266,15 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
   let initial: Snapshot | undefined, modes: Map<string, number> | undefined;
   const observed: Evidence[] = [];
   const pendingTools = new Map<string, Evidence>();
+  function close() { compare?.close(); compare = undefined; }
   function start(goal: Goal) {
+    close();
     const spec = goal.specification;
     if (!spec?.verification || !spec.requirements?.length || !eligibleRows(spec).size) return;
     const snap = snapshot(root);
     prior = snap;
-    compare=undefined;
     if (spec.inspection) return;
-    if(process.env.RELAY_RECEIPT_CONTEXT==="1" && goal.autonomous)compare=compareWorkspace(snap);
+    if(process.env.RELAY_RECEIPT_CONTEXT==="1" && goal.autonomous)compare=compareWorkspace(snap, true);
     const originals: [string, string][] = [];
     for (const row of spec.requirements) {
       const rule = compileRule(row.quote);
@@ -728,5 +729,5 @@ export function independentInspection(root = process.cwd(), allowJoint = false) 
         : "Independent inspection could not verify the changed evidence. Resume to retry.";
     }
   }
-  return { start, review };
+  return { start, review, close };
 }

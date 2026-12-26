@@ -335,3 +335,33 @@ test("exact output fragments link to one complete witnessed event, never a parti
  for(const invalid of ["@output:passed","@output:12 EXAMPLES passed","@output:@E5"])
    assert.equal(get(invalid,[run]).result,"unknown");
 });
+
+test("flat workspace activity catches reverted writes without exposing temporary names",async t=>{
+ const {snapshot}=await import("../src/goals/evidence.ts");
+ const {compareWorkspace,workspaceComparison}=await import("../src/goals/workspace-comparison.ts");
+ const dir=mkdtempSync(join(tmpdir(),"relay-activity-"));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const file=join(dir,"input.txt");
+ writeFileSync(file,"before");
+ const compare=compareWorkspace(snapshot(dir),true)!;
+ t.after(compare.close);
+ writeFileSync(file,"after");
+ writeFileSync(file,"before");
+ const temp=join(dir,".private");
+ writeFileSync(temp,"secret");
+ rmSync(temp);
+ const now=snapshot(dir);
+ for(let i=0;i<50;i++){
+   await new Promise(resolve=>setTimeout(resolve,10));
+   compare(now);
+   if(workspaceComparison(now)?.activity?.otherNames)break;
+ }
+ const result=workspaceComparison(now)!;
+ assert.deepEqual(result.changed,[]);
+ assert.deepEqual(result.activity?.observed,["input.txt"]);
+ assert.equal(result.activity?.otherNames,1);
+ assert.doesNotMatch(JSON.stringify(result),/private|secret/);
+ compare.close();
+ compare(now);
+ assert.equal(workspaceComparison(now)?.activity,undefined);
+});
