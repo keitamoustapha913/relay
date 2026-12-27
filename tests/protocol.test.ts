@@ -1693,3 +1693,15 @@ test("joint review context keeps every assigned check and does not create an ext
   assert.deepEqual(seen,ids);
   assert.equal(calls,2);
 });
+
+test("coverage accepts complete paragraphs without dropping or reordering clauses",async()=>{
+  const {coversClauses}=await import("../src/goals/local-coverage.ts");
+  const a='File a.txt must contain exactly "A. B".', b='File b.txt must contain exactly "B".';
+  for(const gap of [" ","\r\n","  ","\t"]){
+    const request=a+gap+b;
+    assert.ok(coversClauses(request,[a,b]));
+    for(const quotes of [[a],[b,a],[a,a],[a,b,b],[a.replace("A. B","A"),b]])
+      assert.equal(coversClauses(request,quotes),false);
+    assert.equal(coversClauses(request+" Do not publish.",[a,b]),false);
+  }
+});

@@ -3,6 +3,7 @@
 export function usageAudit(sessions: string[], status: string) {
   const issues: Record<string, number> = {};
   const roles: Record<string, number> = {};
+  const latency: {source:string; durationMs:number; firstTokenMs:number}[] = [];
   let turns = 0, unmeasured = 0;
   for (const data of sessions) {
     let source = "unknown";
@@ -40,7 +41,13 @@ export function usageAudit(sessions: string[], status: string) {
         else active.responses++;
       } else if (type === "event_msg" && ["task_complete","turn_aborted"].includes(p.type)) {
         if (!active || active.id !== p.turn_id) issue("unmatchedEnd");
-        else finish(p.type === "turn_aborted" ? "aborted" : undefined);
+        else {
+          if (p.type === "task_complete" && Number.isSafeInteger(p.duration_ms) &&
+              Number.isSafeInteger(p.time_to_first_token_ms) && p.time_to_first_token_ms >= 0 &&
+              p.duration_ms >= p.time_to_first_token_ms)
+            latency.push({source, durationMs:p.duration_ms, firstTokenMs:p.time_to_first_token_ms});
+          finish(p.type === "turn_aborted" ? "aborted" : undefined);
+        }
       }
     }
     finish("unfinished");
@@ -50,5 +57,5 @@ export function usageAudit(sessions: string[], status: string) {
     // The process may have been killed before a new session was flushed.
     issues.interruptedAttempt = 1;
   }
-  return { complete: turns > 0 && !Object.keys(issues).length, turns, unmeasured, issues, roles };
+  return { complete: turns > 0 && !Object.keys(issues).length, turns, unmeasured, issues, roles, latency };
 }

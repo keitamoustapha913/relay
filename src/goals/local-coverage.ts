@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { contract, core } from "./contracts.ts";
 import { routine } from "./routine.ts";
 import { digest, type Snapshot, type Evidence } from "./evidence.ts";
-import { ruleFor } from "./local-rules.ts";
+import { ruleClauses, ruleFor } from "./local-rules.ts";
 import { baseline } from "./local-observation.ts";
 import type { Specification } from "./specification.ts";
 import type { assessment } from "./verification.ts";
@@ -50,6 +50,15 @@ export function inventory(s: Snapshot) {
   }
 }
 
+// Require ordered, verbatim coverage. The same parser used for planning
+// distinguishes sentence separators from punctuation inside quoted data.
+export function coversClauses(request: string, quotes: string[]) {
+  if (quotes.join("\n") === request.replace(/\r\n/g, "\n")) return true;
+  if (quotes.length < 2 || request.length > 8192) return false;
+  const clauses = ruleClauses(request);
+  return clauses.length === quotes.length && clauses.every((text,i) => text === quotes[i]);
+}
+
 export function completeChanges(
   spec: Specification,
   before: Snapshot,
@@ -68,7 +77,7 @@ export function completeChanges(
     !changes.length ||
     result.gaps.length ||
     !result.items.length ||
-    rows.map((r) => r.quote).join("\n") !== p.request.replace(/\r\n/g, "\n") ||
+    !coversClauses(p.request, rows.map((r) => r.quote)) ||
     result.items.some((i) => i.status !== "passed") ||
     spec.review?.limitations?.length ||
     spec.review?.questions?.length

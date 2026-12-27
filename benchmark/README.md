@@ -1803,3 +1803,18 @@ planning delays cannot be attributed to it. Planning took 415.159,
 26.997 and 26.758 seconds in the second series. Keeping all trials,
 Relay took 12.37 times CLI time. Even the faster two runs missed the
 1.5 times time target. These development results do not establish readiness.
+
+### Paragraph coverage and first-token timing
+
+many-paragraph.json repeats many-connection with the same flags and exact
+ordered clause matching. Three runs retained all 810 checks after reload.
+The discovery reviewer made zero requests (previously three). Relay used
+60,781 tokens vs 88,906 for CLI, six requests each, 92.697 vs 44.869 seconds
+including approval. Fresh input was 55,144 vs 11,974. Planning took 83.713
+seconds. Total input savings do not imply lower fresh input or cost.
+
+usageAudit.latency records native completed-turn duration and time until
+the first token in milliseconds when both are available. Concurrent turns
+overlap. Do not sum these to estimate elapsed time. The earlier 415.159s
+plan included 392.508s before its primary reader's first token. The logs
+cannot distinguish model, service and transport delays during that interval.

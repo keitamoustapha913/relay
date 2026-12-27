@@ -383,3 +383,12 @@ test("usage accounting flags interruptions even when earlier responses were reco
   assert.equal(interrupted.unmeasured,1);
   assert.equal(interrupted.issues.aborted,1);
 });
+
+test("latency records only matched completed turns with valid first token timings",()=>{
+  function sample(ms:number|null,id="a"){
+    return [{type:"task_started",turn_id:"a"},{type:"task_complete",turn_id:id,
+      duration_ms:500,time_to_first_token_ms:ms}].map(payload=>JSON.stringify({type:"event_msg",payload})).join("\n");
+  }
+  const audit=usageAudit([sample(0),sample(411),sample(null),sample(-1),sample(501),sample(20,"b")],"done");
+  assert.deepEqual(audit.latency.map(t=>t.firstTokenMs),[0,411]);
+});
