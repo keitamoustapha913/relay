@@ -118,7 +118,7 @@ export function preserve(goal: Goal) {
   }
 }
 
-function textFile(path: string) {
+export function textFile(path: string) {
   return !/\.(?:png|jpe?g|gif|webp|pdf|docx?|xlsx?|pptx?|odt|rtf)$/i.test(path);
 }
 

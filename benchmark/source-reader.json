@@ -1,0 +1,487 @@
+[
+  {
+    "name": "service",
+    "restricted": false,
+    "ms": 11597,
+    "tokens": 13078,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Exports must never disclose email addresses.",
+        "source": "P",
+        "quote": "Exports must never disclose email addresses."
+      },
+      {
+        "text": "Do not ship if payment fails.",
+        "source": "P",
+        "quote": "If payment fails, do not ship."
+      },
+      {
+        "text": "Exports exceeding 10 MB must run in the background.",
+        "source": "P",
+        "quote": "Exports exceeding 10 MB must run in the background."
+      },
+      {
+        "text": "Payment must occur before shipment.",
+        "source": "P",
+        "quote": "Payment must occur before shipment."
+      },
+      {
+        "text": "Every administrative endpoint requires multi-factor authentication (MFA).",
+        "source": "P",
+        "quote": "Every administrative endpoint requires MFA."
+      },
+      {
+        "text": "Public pages may offer multi-factor authentication (MFA).",
+        "source": "P",
+        "quote": "Public pages may offer MFA."
+      }
+    ]
+  },
+  {
+    "name": "service",
+    "restricted": true,
+    "ms": 8700,
+    "tokens": 4213,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Exports must never disclose email addresses.",
+        "source": "P",
+        "quote": "Exports must never disclose email addresses."
+      },
+      {
+        "text": "Do not ship if payment fails.",
+        "source": "P",
+        "quote": "If payment fails, do not ship."
+      },
+      {
+        "text": "Payment must occur before shipment.",
+        "source": "P",
+        "quote": "Payment must occur before shipment."
+      },
+      {
+        "text": "Every administrative endpoint requires multi-factor authentication (MFA).",
+        "source": "P",
+        "quote": "Every administrative endpoint requires MFA."
+      },
+      {
+        "text": "Public pages may offer multi-factor authentication (MFA).",
+        "source": "P",
+        "quote": "Public pages may offer MFA."
+      },
+      {
+        "text": "Exports larger than 10 MB must run in the background.",
+        "source": "P",
+        "quote": "Exports exceeding 10 MB must run in the background."
+      }
+    ]
+  },
+  {
+    "name": "interface",
+    "restricted": true,
+    "ms": 8588,
+    "tokens": 4200,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Do not replace saved data when a refresh fails.",
+        "source": "P",
+        "quote": "Do not replace saved data when refresh fails."
+      },
+      {
+        "text": "The dashboard must work offline.",
+        "source": "P",
+        "quote": "Build an offline dashboard."
+      },
+      {
+        "text": "Every chart must have a text equivalent.",
+        "source": "P",
+        "quote": "Every chart must have a text equivalent."
+      },
+      {
+        "text": "Show the time of the last successful refresh.",
+        "source": "P",
+        "quote": "Show the last successful refresh time."
+      },
+      {
+        "text": "A dark theme is optional.",
+        "source": "P",
+        "quote": "A dark theme is optional."
+      },
+      {
+        "text": "Support keyboard navigation without requiring a mouse.",
+        "source": "P",
+        "quote": "Support keyboard navigation without a mouse."
+      }
+    ]
+  },
+  {
+    "name": "interface",
+    "restricted": false,
+    "ms": 8770,
+    "tokens": 13069,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Do not replace saved data when a refresh fails.",
+        "source": "P",
+        "quote": "Do not replace saved data when refresh fails."
+      },
+      {
+        "text": "A dark theme is optional.",
+        "source": "P",
+        "quote": "A dark theme is optional."
+      },
+      {
+        "text": "Every chart must have a text equivalent.",
+        "source": "P",
+        "quote": "Every chart must have a text equivalent."
+      },
+      {
+        "text": "The dashboard must support keyboard navigation without a mouse.",
+        "source": "P",
+        "quote": "Support keyboard navigation without a mouse."
+      },
+      {
+        "text": "Display the time of the last successful refresh.",
+        "source": "P",
+        "quote": "Show the last successful refresh time."
+      },
+      {
+        "text": "Build a dashboard that works offline.",
+        "source": "P",
+        "quote": "Build an offline dashboard."
+      }
+    ]
+  },
+  {
+    "name": "command",
+    "restricted": false,
+    "ms": 8987,
+    "tokens": 13081,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "The archive command must accept only relative paths.",
+        "source": "P",
+        "quote": "Only accept relative paths."
+      },
+      {
+        "text": "The archive command must reject symbolic links.",
+        "source": "P",
+        "quote": "Reject symbolic links."
+      },
+      {
+        "text": "The archive command must never overwrite an existing archive unless the user passes --replace.",
+        "source": "P",
+        "quote": "Never overwrite an existing archive unless the user passes --replace."
+      },
+      {
+        "text": "Dry runs of the archive command must not modify files.",
+        "source": "P",
+        "quote": "Dry runs must not modify files."
+      },
+      {
+        "text": "The archive command must return exit code 2 on invalid input.",
+        "source": "P",
+        "quote": "Return exit code 2 on invalid input."
+      },
+      {
+        "text": "Implement an archive command.",
+        "source": "P",
+        "quote": "Implement an archive command."
+      }
+    ]
+  },
+  {
+    "name": "command",
+    "restricted": true,
+    "ms": 9388,
+    "tokens": 4211,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "The archive command must accept only relative paths.",
+        "source": "P",
+        "quote": "Only accept relative paths."
+      },
+      {
+        "text": "The archive command must reject symbolic links.",
+        "source": "P",
+        "quote": "Reject symbolic links."
+      },
+      {
+        "text": "The archive command must not overwrite an existing archive unless the user passes --replace.",
+        "source": "P",
+        "quote": "Never overwrite an existing archive unless the user passes --replace."
+      },
+      {
+        "text": "Dry runs must not modify files.",
+        "source": "P",
+        "quote": "Dry runs must not modify files."
+      },
+      {
+        "text": "The archive command must return exit code 2 on invalid input.",
+        "source": "P",
+        "quote": "Return exit code 2 on invalid input."
+      },
+      {
+        "text": "Implement an archive command.",
+        "source": "P",
+        "quote": "Implement an archive command."
+      }
+    ]
+  },
+  {
+    "name": "writing",
+    "restricted": true,
+    "ms": 8156,
+    "tokens": 4196,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Exclude names unless consent is documented.",
+        "source": "P",
+        "quote": "Exclude names unless consent is documented."
+      },
+      {
+        "text": "Use only the supplied interviews as sources for the report.",
+        "source": "P",
+        "quote": "Use only the supplied interviews."
+      },
+      {
+        "text": "Write a two-page report.",
+        "source": "P",
+        "quote": "Write a two-page report."
+      },
+      {
+        "text": "Distinguish observations from estimates in the report.",
+        "source": "P",
+        "quote": "Distinguish observations from estimates."
+      },
+      {
+        "text": "An appendix is optional.",
+        "source": "P",
+        "quote": "An appendix may be included."
+      },
+      {
+        "text": "Provide either a timeline or a map.",
+        "source": "P",
+        "quote": "Provide either a timeline or a map."
+      }
+    ]
+  },
+  {
+    "name": "writing",
+    "restricted": false,
+    "ms": 8394,
+    "tokens": 13064,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Use only the supplied interviews as sources for the report.",
+        "source": "P",
+        "quote": "Use only the supplied interviews."
+      },
+      {
+        "text": "Exclude names unless consent is documented.",
+        "source": "P",
+        "quote": "Exclude names unless consent is documented."
+      },
+      {
+        "text": "Write a two-page report.",
+        "source": "P",
+        "quote": "Write a two-page report."
+      },
+      {
+        "text": "Distinguish observations from estimates in the report.",
+        "source": "P",
+        "quote": "Distinguish observations from estimates."
+      },
+      {
+        "text": "The report may include an appendix.",
+        "source": "P",
+        "quote": "An appendix may be included."
+      },
+      {
+        "text": "Provide either a timeline or a map.",
+        "source": "P",
+        "quote": "Provide either a timeline or a map."
+      }
+    ]
+  },
+  {
+    "name": "data",
+    "restricted": false,
+    "ms": 8311,
+    "tokens": 12414,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Convert the records to JSON.",
+        "source": "P",
+        "quote": "Convert the records to JSON."
+      },
+      {
+        "text": "Retain duplicate rows in their original order.",
+        "source": "P",
+        "quote": "Keep duplicate rows in their original order."
+      },
+      {
+        "text": "Represent missing prices as JSON null.",
+        "source": "F1",
+        "quote": "Represent missing prices as null."
+      },
+      {
+        "text": "Preserve prices of zero.",
+        "source": "F1",
+        "quote": "Preserve zero prices."
+      },
+      {
+        "text": "Never round identifiers.",
+        "source": "F2",
+        "quote": "Never round identifiers."
+      },
+      {
+        "text": "Reject negative prices unless they are on refunds.",
+        "source": "F2",
+        "quote": "Reject negative prices except on refunds."
+      }
+    ]
+  },
+  {
+    "name": "data",
+    "restricted": true,
+    "ms": 7987,
+    "tokens": 4298,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Convert the records to JSON.",
+        "source": "P",
+        "quote": "Convert the records to JSON."
+      },
+      {
+        "text": "Keep duplicate rows in their original order.",
+        "source": "P",
+        "quote": "Keep duplicate rows in their original order."
+      },
+      {
+        "text": "Represent missing prices as JSON null.",
+        "source": "F1",
+        "quote": "Represent missing prices as null."
+      },
+      {
+        "text": "Preserve zero prices.",
+        "source": "F1",
+        "quote": "Preserve zero prices."
+      },
+      {
+        "text": "Never round identifiers.",
+        "source": "F2",
+        "quote": "Never round identifiers."
+      },
+      {
+        "text": "Reject negative prices except on refunds.",
+        "source": "F2",
+        "quote": "Reject negative prices except on refunds."
+      }
+    ]
+  },
+  {
+    "name": "recovery",
+    "restricted": true,
+    "ms": 8649,
+    "tokens": 4316,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Resume interrupted imports.",
+        "source": "P",
+        "quote": "Resume interrupted imports."
+      },
+      {
+        "text": "Record a checkpoint after each successful batch.",
+        "source": "P",
+        "quote": "Record a checkpoint after each successful batch."
+      },
+      {
+        "text": "Never repeat a committed batch.",
+        "source": "F1",
+        "quote": "Never repeat a committed batch."
+      },
+      {
+        "text": "Verify the checksum before restoring.",
+        "source": "F1",
+        "quote": "Verify the checksum before restoring."
+      },
+      {
+        "text": "If verification fails, stop and retain the original.",
+        "source": "F2",
+        "quote": "If verification fails, stop and retain the original."
+      },
+      {
+        "text": "Delete the checkpoint only after the final commit.",
+        "source": "F2",
+        "quote": "Delete the checkpoint only after the final commit."
+      }
+    ]
+  },
+  {
+    "name": "recovery",
+    "restricted": false,
+    "ms": 8892,
+    "tokens": 13363,
+    "unmatched": 0,
+    "missing": [],
+    "second": [
+      {
+        "text": "Resume interrupted imports.",
+        "source": "P",
+        "quote": "Resume interrupted imports."
+      },
+      {
+        "text": "Record a checkpoint after each successful batch.",
+        "source": "P",
+        "quote": "Record a checkpoint after each successful batch."
+      },
+      {
+        "text": "Never repeat a batch that has already been committed.",
+        "source": "F1",
+        "quote": "Never repeat a committed batch."
+      },
+      {
+        "text": "Verify the checksum before restoring.",
+        "source": "F1",
+        "quote": "Verify the checksum before restoring."
+      },
+      {
+        "text": "Stop if checksum verification fails.",
+        "source": "F2",
+        "quote": "If verification fails, stop"
+      },
+      {
+        "text": "Retain the original if checksum verification fails.",
+        "source": "F2",
+        "quote": "If verification fails, stop and retain the original."
+      },
+      {
+        "text": "Delete the checkpoint only after the final commit.",
+        "source": "F2",
+        "quote": "Delete the checkpoint only after the final commit."
+      }
+    ]
+  }
+]

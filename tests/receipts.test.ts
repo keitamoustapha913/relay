@@ -563,7 +563,7 @@ test("restricted independent reading requires all verified originals and exclude
   const g=create("Second original.");
   process.env.RELAY_SOURCE_READER="0";
   assert.equal(bundledReading(g,"read"),undefined);
-  process.env.RELAY_SOURCE_READER="1";
+  delete process.env.RELAY_SOURCE_READER;
   writeFileSync(a,"Changed live file.");
   const item={text:"Review",quote:"Review",source:"P"};
   let seen=false;
@@ -592,7 +592,7 @@ test("restricted independent reading requires all verified originals and exclude
   assert.ok(seen && result?.second.length===1);
   g.autonomous!.revisions.push("Change the scope.");
   assert.equal(bundledReading(g,"read"),undefined);
-  for(const other of [create("x".repeat(4096)),create("password=example"),create("picture",join(root,"test.png")),create("")])
+  for(const other of [create("x".repeat(4096)),create("password=example"),create("picture",join(root,"test.png")),create("text",join(root,"test.pdf")),create("")])
     assert.equal(bundledReading(other,"read"),undefined);
   const damaged=create("Second.");
   writeFileSync(sourcePath(damaged.specification!,damaged.specification!.files[1]),"tampered");

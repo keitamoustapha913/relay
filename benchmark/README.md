@@ -1009,3 +1009,33 @@ input preservation and no external packages. They generated 33 and 25
 checks respectively. Total planning consumed 62,255 tokens in 120.616 s
 versus 52,216 in 112.846 s. This single comparison does not establish
 equivalent defect detection, sustained speedup or implementation quality.
+
+### Independent reader across task types
+
+Run `node benchmark/source-reader.ts` to repeat the twelve live extraction
+requests. The [paired readings](source-reader.json) used Astra medium in
+fresh read-only sessions. Order alternated between cases. Each pair used
+the same original request and files. A fixed six-clause draft triggered
+the second reading without supplying it to the reader. The last two
+requests used two additional source files each. Native logs confirmed
+one request per extraction and the reported token totals.
+
+| Reader | Total tokens | Elapsed | Source clauses cited |
+|---|---:|---:|---:|
+| Standard | 78,069 | 54.951 s | 36/36 |
+| Restricted | 25,434 | 51.468 s | 36/36 |
+
+The automatic check looks for full clauses in citations to the correct
+source. Reviewing the returned texts also found the order, alternatives,
+thresholds, universal scope, prohibitions, optional work and exceptions
+preserved in this sample. The standard recovery reading split stopping
+and retaining the original into two items. Both preserved the condition.
+The restricted reader was faster in five pairs and slower for the archive
+command. This is a development sample of extraction only, one pair per
+case. It cannot certify final semantic coverage or end-to-end speed.
+
+Following this comparison, the restricted reader is the default when all
+original text fits and the goal is eligible. Set RELAY_SOURCE_READER=0
+to compare the previous reader, including for the earlier median probe.
+Non-text documents use the regular reader even when their bytes look
+like text. The main planner and independent verification are unchanged.
