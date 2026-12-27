@@ -490,3 +490,25 @@ test("both planning sessions see the preserved source, without sharing drafts or
   writeFileSync(sourcePath(goal.specification!,goal.specification!.files[0]),"altered");
   assert.throws(()=>planningInput(goal,"retry"), /changed/);
 });
+
+test("direct checks request the literal method reference and require a unique witnessed command",async()=>{
+  if (!evidenceMode("ax")) return;
+  const {sharedSchema,compactReportGuide}=await import("../src/goals/work-report.ts");
+  const schema=sharedSchema({receipt:{type:"string"}},["A"]);
+  const shape=schema.anyOf.find(s=>"directIds" in s.properties);
+  assert.deepEqual(shape?.properties.receipt,{type:"string",enum:["@method"]});
+  assert.match(compactReportGuide(),/receipt='@method'/);
+  const expand=workReport([{id:"A",version:1} as Check],["A"]);
+  const group={directIds:["A"],artifact:"data",method:"node verify.cjs",receipt:"@method"};
+  const good=command("success");
+  const result=expand([group],[good]);
+  assert.ok(Array.isArray(result));
+  assert.equal(result[0].receipt,"@method");
+  assert.equal(result[0].result,"passed");
+  for(const tools of [[],[good,command("success")],[command("failed",1)],[structuredClone(good)]]){
+    const missing=expand([group],tools);
+    assert.ok(Array.isArray(missing));
+    assert.equal(missing[0].result,"unknown");
+    assert.equal(missing[0].method,group.method);
+  }
+});

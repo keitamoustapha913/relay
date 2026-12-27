@@ -793,3 +793,34 @@ the live totals. Use `RELAY_INSPECTOR_REPLAY=/absolute/path/to/rollout.jsonl nod
 private inspector session. The input must match verbatim. Keep logs private.
 This sample saves only 0.49% of total tokens and does not justify changing
 the default format.
+
+## Whole-file comparisons and direct evidence references
+
+Two additional three-pair samples used the same
+`RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts guide`
+invocation. The first enabled exact file checks for the existing literal
+instruction form with an explicit LF or CRLF ending. The second also
+constrained the short direct receipt field to the literal method reference.
+A repeated or ambiguous method still needs individual evidence.
+
+| Sample | Correct and complete | Requests | Tokens | Fresh input | Seconds |
+|---|---:|---:|---:|---:|---:|
+| [Prior workflow](guide-workflow.json) | 3/3 | 19 | 313636 | 168611 | 403.754 |
+| [Explicit ending](guide-ending.json) | 3/3 | 21 | 360894 | 150556 | 247.684 |
+| [Constrained receipt](guide-method.json) | 3/3 | 15 | 252867 | 131004 | 205.284 |
+| Latest paired CLI | 3/3 | 6 | 86001 | 10494 | 28.203 |
+
+The planner kept the complete source as one exact file requirement
+instead of splitting the file into four requirements. Each new trial
+had 8 or 9 checks versus 18–23 previously. One used a direct comparison
+of saved bytes. The rest retained independent semantic review. These are
+different generated plans, so correct output alone cannot establish
+equivalent coverage. Independent regression tests also check wrong
+terminators, extra lines and modified punctuation.
+
+In the first sample, two workers added text to the reference or replaced
+it with a command name. The unmatched results caused two extra turns.
+All three subsequent workers completed in one turn with two tool calls
+each. Planning took 36.8% of the final sample. Total tokens, fresh input,
+elapsed time and request ratios remain above target. These sequential
+samples cover one development task, not a general speed estimate.

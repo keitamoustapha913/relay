@@ -16,8 +16,10 @@ export const sharedReportGuide =
 export const sourceGuide =
   "Prefer {artifact,source,passes} for shared successes. Source is the exact unique command/tool name or an available receipt ID. Give distinct id, observed and any required probe or workflow per pass. Relay links the actual output and versions. Leave current verified IDs out unless something changed or contradicts them. Use full reports for failures, limitations and second methods.";
 
-export const compactReportGuide =
+export function compactReportGuide() {
+  return (evidenceMode("ax") ? "Use receipt='@method' literally for directIds only when the exact method has one complete successful result this turn. Never append the command to the receipt. For repeated methods use ordinary reports with specific evidence. " : "") +
   "For listed Direct checks only, prefer {artifact,method,receipt,directIds:[...]} for the IDs you individually tested and confirmed from that exact complete result. Each ID explicitly asserts implementation, pass and (for a direct edge) the supplied attempt, rule held, reason and no measurements. Relay reconstructs these records and independently verifies them. Otherwise use ordinary groups or full records. Keep observations and reasons concise.";
+}
 
 export function groupedObservation() {
   return process.env.RELAY_SHARED_OBSERVATION === "1" && evidenceMode("ay");
@@ -95,7 +97,7 @@ export function sharedSchema(
             record({
               artifact,
               method,
-              receipt,
+              receipt: evidenceMode("ax") ? {type:"string",enum:["@method"]} : receipt,
               directIds: {
                 type: "array",
                 minItems: 1,
@@ -257,7 +259,8 @@ export function workReport(
         });
         group = { artifact, source, passes };
       }
-      if ("directIds" in group) {
+      const directGroup = "directIds" in group;
+      if (directGroup) {
         const { directIds, ...rest } = group;
         if (
           "passes" in rest ||
@@ -310,6 +313,10 @@ export function workReport(
         )
       )
         throw Error("Invalid shared verification evidence.");
+      // Preserve the reported method if the reference is missing or
+      // ambiguous. Never substitute a partial output for an event reference.
+      if (directGroup && evidenceMode("ax") && receipt === "@method" && !resolve(receipt, tools, method))
+        unresolved = true;
       const quote = unresolved
         ? ""
         : receipt === ""

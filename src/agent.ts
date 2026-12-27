@@ -1154,7 +1154,7 @@ relay --version        Show the installed version`);
         if (offer) input.push({type:"text", text:reviewPrompt(continuous)});
         const expand = shared && guidanceMode() !== "original"
           ? workReport(goal.specification!.verification!.checks,direct,compactReports) : undefined;
-        if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(!continuous && direct.length?" "+compactReportGuide+" Eligible: "+direct.join(", "):"")});
+        if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(!continuous && direct.length?" "+compactReportGuide()+" Eligible: "+direct.join(", "):"")});
         if (monitor) {
           input.push({type:"text",text:continuousGuide});
           const recent=monitor.recent();
