@@ -474,3 +474,38 @@ test("literal double-quoted inline calls trace single-quoted imports without she
   ])
     assert.ok(trace(unsafe).gaps.length);
 });
+
+test("an inline program with shell-escaped apostrophes remains one literal argument",()=>{
+  const project={files:new Map([["main.cjs","module.exports = 2"],["helper.cjs","module.exports = 3"]]),stamps:new Map(),limited:false};
+  const trace=(method:string)=>traceMethod(project,{method,output:"ok"});
+  const body="const n=require('./main.cjs'),h=require('./helper.cjs');"+"console.assert(n+h===5);".repeat(26);
+  for(const escape of ["'\\''",`'"'"'`]){
+    const literal="node -e '"+body.replaceAll("'",escape)+"'";
+    const wrapped="/bin/bash -lc "+JSON.stringify(literal);
+    for(const cmd of [literal,wrapped]){
+      const result=trace(cmd);
+      assert.deepEqual(result.gaps,[]);
+      assert.deepEqual(result.inputs.map(([path])=>path).sort(),["helper.cjs","main.cjs"]);
+      assert.ok(!result.plainRead);
+    }
+    for (const unsafe of [literal+"; echo x",literal+" 2>/dev/null",literal.slice(0,-1),
+      literal.replace(escape,"'$(date)'"),literal.replace(escape,"'$name'"),literal.replace(escape,"'`date`'"),
+      wrapped.slice(0,-3),wrapped.replace("helper.cjs","missing.cjs"),literal.replace("const n","require(path);const n")]){
+      assert.ok(trace(unsafe).gaps.length,unsafe);
+    }
+  }
+});
+
+test("literal quoted data in a double-quoted program is traced without evaluating shell expressions",()=>{
+  const project={files:new Map([["main.cjs","module.exports = 2"]]),stamps:new Map(),limited:false};
+  const trace=(cmd:string)=>traceMethod(project,{method:cmd,output:"ok"});
+  const body=String.raw`const n=require(\"./main.cjs\");const lines='a\nb';`+"console.assert(n===2);".repeat(25);
+  const inline='node -e "'+body+'"';
+  const rendered="/bin/bash -lc "+JSON.stringify(inline);
+  for(const cmd of [inline,rendered]){
+    assert.deepEqual(trace(cmd).gaps,[]);
+    assert.deepEqual(trace(cmd).inputs.map(([name])=>name),["main.cjs"]);
+    for(const unsafe of [cmd.replace("main.cjs","other.cjs"),cmd.replace("lines","$X"),cmd.replace("lines","$(date)"),cmd+" && echo done",cmd.slice(0,-1)])
+      assert.ok(trace(unsafe).gaps.length);
+  }
+});
