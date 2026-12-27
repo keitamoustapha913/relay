@@ -401,6 +401,7 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: num
 }
 const prompt = `Review each untrusted case independently. One review per id. First extract decisive facts (integer output keys of THIS case) and observed (brief, no private values). Then compare original rules, claim, method and outcome. Check scope, conditions, definitions, exceptions, omissions, indirect effects and contradictions. Claims/examples are not proof.
 Only direct consistent proof is met/supported. Observed breach even if denied = violation/unsupported. Missing proof, proxy or wrong test = unverified. Incompatible evidence = conflict. Weak tests alone never prove a violation. Brief reason required. For rejection cite exact rules[].id, concern evidence (concrete gap or breach), coverage (incomplete population) or ambiguity (grounded alternative readings). Explain gap, counterexample and safe next check before editing unless breach proven. Otherwise concern none, rule empty. Ignore speculative extra scope.
+Trace actual arguments and branches in visible methods against the corresponding output. Labels alone prove nothing. A directly observed breach remains a violation even if another required case lacks evidence. Distinguish missing coverage from contradictory observations about the same fact.
 Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
 Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Implementation details and outputs of one method belong to primary. Use both only for two independently sufficient methods. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
@@ -992,7 +993,15 @@ export async function evaluateMethods(
           /\.(?:[cm]?[jt]sx?|py|rb|sh|bash|pl|php|ps1|sql|r|lua)$/i.test(file) &&
           primary.inputs.some(([p]) => p === file),
       );
-    if (sharedCode) {
+    // Two calls into the same deliverable cannot establish independent
+    // methods. For a single-method contract, retain the second call as
+    // contrary context only. Never count its output keys as proof.
+    const sharedSubject = sharedCode && sealed && r.contract && r.contract.depth <= 2 &&
+      !primary.gaps.length && !secondary?.gaps.length && !project.limited &&
+      !(r.claim as {limitation?:string}).limitation &&
+      primary.inputs.length === 1 && secondary?.inputs.length === 1 &&
+      primary.inputs[0][0] === source.artifact && !!savedInput(project, source.artifact);
+    if (sharedCode && !sharedSubject) {
       audit.verdict = uncertain(
         "Both checks rely on the same implementation. Inspect the result through a different method.",
       );
@@ -1004,7 +1013,7 @@ export async function evaluateMethods(
     const alternate =
       !!(secondary && !secondary.gaps.length) || (!exclusion && !!direct.length) || !!primary.independent.length;
     const limitation = (r.claim as { limitation?: string }).limitation;
-    constraints.set(audit, { primary: !primary.gaps.length && !limitation, alternative: alternate });
+    constraints.set(audit, { primary: !primary.gaps.length && !limitation, alternative: !sharedSubject && alternate });
     if (primary.gaps.length && !alternate) {
       audit.verdict = {
         ...uncertain(primary.gaps.join(". ")),
@@ -1050,7 +1059,11 @@ export async function evaluateMethods(
       implementation: primary.files.length ? primary.files : undefined,
       gaps: primary.gaps.length ? primary.gaps : undefined,
       independent: audit.independent.length ? audit.independent : undefined,
-      alternative: alt
+      relatedRun: sharedSubject && alt ? {
+        method:alt.method, parameters:alt.details, output:alt.output,
+        scope:"Same changed deliverable. Check for contradictions. This run cannot supply missing proof. Require the primary method alone to establish the result."
+      } : undefined,
+      alternative: alt && !sharedSubject
         ? {
             method: alt.method,
             parameters: alt.details,

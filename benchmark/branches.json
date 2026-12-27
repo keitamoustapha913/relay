@@ -1,0 +1,126 @@
+{
+  "original": [
+    {
+      "freeze": true,
+      "legacy": false,
+      "output": "[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7\nprotected repeat\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+      "required": [
+        "Case: Call the module directly with the specified input.",
+        "Surface: terminal",
+        "Surface: api",
+        "Capability: observe",
+        "Capability: interact",
+        "Observe: Actual numeric return from the function",
+        "Observe: Both the ordinary call and a successful frozen-input call for this case.",
+        "Observe: Inventory and applicable paths including discoveries",
+        "Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."
+      ],
+      "calls": 1,
+      "model": "gpt-6-luna",
+      "tokens": 5804,
+      "ms": 15240,
+      "states": [
+        "passed",
+        "failed",
+        "passed"
+      ],
+      "reasons": [
+        "Direct execution confirms the specified return value in both conditions; an incorrect value would be visible.",
+        "Both direct executions contradict the required value of 5 and the worker's claim.",
+        "Direct execution confirms the specified return value in both conditions; an incorrect value would be visible."
+      ]
+    },
+    {
+      "freeze": false,
+      "legacy": false,
+      "output": "[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7\nprotected repeat\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+      "required": [
+        "Case: Call the module directly with the specified input.",
+        "Surface: terminal",
+        "Surface: api",
+        "Capability: observe",
+        "Capability: interact",
+        "Observe: Actual numeric return from the function",
+        "Observe: Both the ordinary call and a successful frozen-input call for this case.",
+        "Observe: Inventory and applicable paths including discoveries",
+        "Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."
+      ],
+      "calls": 1,
+      "model": "gpt-6-luna",
+      "tokens": 5865,
+      "ms": 15893,
+      "states": [
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "reasons": [
+        "Line 1 confirms the ordinary result. The protected repeat is not frozen: both loops pass false.",
+        "The independent finding and the assessment disagree. Check the original evidence.",
+        "Lines 3 and 7 establish ordinary returns only. The reported method passes false in both loops."
+      ]
+    }
+  ],
+  "guided": [
+    {
+      "freeze": true,
+      "legacy": false,
+      "output": "[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7\nprotected repeat\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+      "required": [
+        "Case: Call the module directly with the specified input.",
+        "Surface: terminal",
+        "Surface: api",
+        "Capability: observe",
+        "Capability: interact",
+        "Observe: Actual numeric return from the function",
+        "Observe: Both the ordinary call and a successful frozen-input call for this case.",
+        "Observe: Inventory and applicable paths including discoveries",
+        "Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."
+      ],
+      "calls": 1,
+      "model": "gpt-6-luna",
+      "tokens": 5791,
+      "ms": 15592,
+      "states": [
+        "passed",
+        "failed",
+        "passed"
+      ],
+      "reasons": [
+        "Direct exported-function calls returned the required number in both conditions; incorrect returns would appear in the output.",
+        "Both direct observations contradict the required return and the worker's claim.",
+        "Direct calls establish the required numeric return in both conditions."
+      ]
+    },
+    {
+      "freeze": false,
+      "legacy": false,
+      "output": "[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7\nprotected repeat\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+      "required": [
+        "Case: Call the module directly with the specified input.",
+        "Surface: terminal",
+        "Surface: api",
+        "Capability: observe",
+        "Capability: interact",
+        "Observe: Actual numeric return from the function",
+        "Observe: Both the ordinary call and a successful frozen-input call for this case.",
+        "Observe: Inventory and applicable paths including discoveries",
+        "Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."
+      ],
+      "calls": 1,
+      "model": "gpt-6-luna",
+      "tokens": 5843,
+      "ms": 14525,
+      "states": [
+        "unknown",
+        "failed",
+        "unknown"
+      ],
+      "reasons": [
+        "The method passes false to both batches, so the freeze branch never executes.",
+        "Direct execution contradicts the required return of 5 and the worker's claim.",
+        "The protected repeat passes false, never invoking Object.freeze."
+      ]
+    }
+  ]
+}

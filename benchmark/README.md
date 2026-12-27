@@ -878,3 +878,50 @@ execution failure. For older records without a marker only explicit
 preapproval failures count toward that diagnostic. The same task must
 retain its prompt and starting files across all trials. Identical pairs
 of prompt and fixture hashes cannot count as different tasks.
+
+## Debugging with shared workspace history
+
+[Three repeated pairs](median-common.json) ran on 6cf7559 with the
+options from [median-scoped](median-scoped.json). Shared batching stayed
+off. Each program passed the original cases and six supplemental numerical
+boundary tests. Approval waiting time is excluded.
+
+| System | Correct | Autonomous | Requests | Tokens | Fresh input | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous Relay | 3/3 | 0/3 | 77 | 1628664 | 488348 | 1593.028 |
+| Relay 6cf7559 | 3/3 | 1/3 | 69 | 1329024 | 471339 | 1313.356 |
+| Paired CLI | 3/3 | 3/3 | 9 | 132199 | 12047 | 53.143 |
+
+Trial 1 paused after 451.839 seconds. Trial 2 timed out during inspection
+at 550 seconds. Trial 3 finished with seven requirements and 23 checks
+in 311.517 seconds. Timeouts cap measured effort. The two samples also
+differ in code and generated plans. This is insufficient evidence of
+consistent gains.
+
+Both unfinished trials encountered a short input rejected during intake
+and two related executions treated as a failed independence check. These
+trials predate the following changes. Structured input can now proceed to
+review when punctuation removal made it look too short. It still needs
+an observation, explanation and independent proof. For lower-risk checks
+where the only shared code is the changed original deliverable, Relay
+can present a related execution as context for contradictions. The
+first method must stand alone. The extra execution has no citable keys.
+High-risk checks and shared verification helpers still require independent
+methods. Both executions remain recorded.
+
+### Visible test branches
+
+Run `node benchmark/terminal-behavior.ts --branches --live` for two
+[controlled probes](branches.json). The same Node module, tested with
+three inputs, gives two correct returns and one incorrect return. The
+commands print identical results. Only the first command actually freezes
+the inputs during its second loop. Both worker reports claim success.
+
+With the original inspector guidance the genuinely exercised cases
+received pass/fail/pass. The simulated missing exercise received three
+unknowns. Asking Luna to follow argument values and distinguish missing
+evidence from observed breaches retained pass/fail/pass and produced
+unknown/fail/unknown for the second command. Totals were 11669 tokens
+and 31.133 seconds before, 11634 tokens and 30.117 seconds after. This
+tests a single review stage with real commands and synthetic reports.
+It does not measure autonomous completion after the changes.

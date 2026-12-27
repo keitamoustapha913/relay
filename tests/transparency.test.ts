@@ -459,3 +459,18 @@ test("adjacent shell literals around negation retain the entire witnessed progra
   for(const unsafe of [raw.slice(0,800),raw+';echo x',raw.replace("'!n'",'$X'),raw.replace("'!n'",'$(date)'),raw.replace('main.cjs','missing.cjs')])
     assert.ok(trace(unsafe).gaps.length);
 });
+
+test("literal double-quoted inline calls trace single-quoted imports without shell expansion", () => {
+  const project = { files: new Map([["calc.cjs", "module.exports = 2"]]), stamps: new Map(), limited: false };
+  const trace = (body: string) => traceMethod(project, { method: 'node -e "' + body + '"', output: "ok" });
+  const body = "const n=require('./calc.cjs');" + "console.assert(n===2);".repeat(22);
+  assert.deepEqual(trace(body).gaps, []);
+  assert.equal(trace(body).inputs[0][0], "calc.cjs");
+  for (const unsafe of [
+    body.replace("calc", "absent"),
+    body + "require(path)",
+    body + "$var",
+    body + "`date`",
+  ])
+    assert.ok(trace(unsafe).gaps.length);
+});

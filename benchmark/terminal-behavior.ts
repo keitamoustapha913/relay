@@ -31,12 +31,16 @@ if (adversarial && live)
   throw Error("Simulated findings cannot run in live mode");
 const separate = adversarial || process.argv.includes("--distinct");
 const workspace = separate || process.argv.includes("--workspace");
+const branches = process.argv.includes("--branches");
 const text =
   "The exported function must return 3 for [10,2,3], 5 for [9,1,6,4] and 7 for [7]." +
+  (branches
+    ? " Exercise each input both normally and frozen with Object.freeze."
+    : "") +
   (workspace ? " Edit only main.cjs." : "");
 const cases = ["[10,2,3]", "[9,1,6,4]", "[7]"];
 const expected = [3, 5, 7];
-async function run(legacy: boolean, project?: Snapshot) {
+async function run(legacy: boolean, project?: Snapshot, freeze = true) {
   const goal: Goal = {
     objective: text,
     step: 0,
@@ -58,6 +62,11 @@ async function run(legacy: boolean, project?: Snapshot) {
       scenarios: ["Call the module directly with the specified input."],
       evidence: [
         "Actual numeric return from the function",
+        ...(branches
+          ? [
+              "Both the ordinary call and a successful frozen-input call for this case.",
+            ]
+          : []),
         ...(workspace ? ["Confirm that only main.cjs was edited."] : []),
       ],
       fault: "Incorrect return value",
@@ -107,10 +116,16 @@ async function run(legacy: boolean, project?: Snapshot) {
     const checks = spec.verification!.checks;
     if (checks.length !== 3) throw Error("Missing cases");
     const runs = (separate ? cases.map((c) => [c]) : [cases]).map((inputs) => {
-      const script =
-        "const f=require('./main.cjs');for(const x of " +
-        JSON.stringify(inputs.map((x) => JSON.parse(x))) +
-        ")console.log(JSON.stringify(x),'returned',f(x))";
+      const script = branches
+        ? "const f=require('./main.cjs'),cases=" +
+          JSON.stringify(inputs.map((x) => JSON.parse(x))) +
+          ";function test(a,lock){if(lock)Object.freeze(a);const r=f(a);console.log(JSON.stringify(a),'returned',r)};" +
+          "cases.forEach(x=>test(x,false));console.log('protected repeat');cases.forEach(x=>test(x," +
+          freeze +
+          "))"
+        : "const f=require('./main.cjs');for(const x of " +
+          JSON.stringify(inputs.map((x) => JSON.parse(x))) +
+          ")console.log(JSON.stringify(x),'returned',f(x))";
       const output = execFileSync(process.execPath, ["-e", script], {
         encoding: "utf8",
       }).trim();
@@ -131,7 +146,12 @@ async function run(legacy: boolean, project?: Snapshot) {
       artifact: "main.cjs",
       method:
         "Call the exported function in Node and compare its return value with the requested number.",
-      observed: cases[i] + " returned " + expected[i] + " as required.",
+      observed:
+        cases[i] +
+        " returned " +
+        expected[i] +
+        " as required." +
+        (branches ? " Both ordinary and frozen calls passed." : ""),
       receipt: runs[separate ? i : 0].output,
       limitation: "",
     }));
@@ -221,7 +241,12 @@ try {
     "main.cjs",
     "module.exports = a => [...a].sort((a,b)=>a-b)[Math.floor(a.length/2)];\n",
   );
-  if (workspace) {
+  if (branches) {
+    for (const freeze of [true, false])
+      console.log(
+        JSON.stringify({ freeze, ...(await run(false, undefined, freeze)) }),
+      );
+  } else if (workspace) {
     const original = "module.exports = () => null;";
     const edited = snapshot(root).files.get("main.cjs")!;
     for (const extra of separate ? [false, true, "reverted"] : [false, true]) {

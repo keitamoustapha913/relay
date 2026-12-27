@@ -174,15 +174,15 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
       /^(?:\S*\/)?(?:bash|sh|zsh)\s+-[lc]+\s+'(?:[^']|'\\'')*'$/.test(reading.method);
     const program = decoded !== reading.method ? decoded : line;
     const inline = literalShell && depth===0 && program.length <= 1600 && program.match(
-      /^(?:node(?:js)?[ \t]+(?:-e|-p|--eval)|python(?:\d+(?:\.\d+)?)?[ \t]+-c|(?:ruby|perl)[ \t]+-e)[ \t]+'([^']+)'[ \t]*$/,
+      /^(?:node(?:js)?[ \t]+(?:-e|-p|--eval)|python(?:\d+(?:\.\d+)?)?[ \t]+-c|(?:ruby|perl)[ \t]+-e)[ \t]+(?:'([^']+)'|"([^"\\$`]+)")[ \t]*$/,
     );
     if (inline) {
-      const body=inline[1];
-      for(const match of body.matchAll(/"([\w./ -]+\.[\w-]{1,10})"/g))
-        add(match[1],code.test(match[1]));
-      for(const match of body.matchAll(/\b(?:require(?:\.resolve)?|import)\(\s*"(\.[^"\n]+)"/g))
-        add(match[1],true,base,["",".js",".cjs",".mjs",".json","/index.js"]);
-      if (/\b(?:require(?:\.resolve)?|import)\(\s*[^"\s]/.test(body))
+      const body=inline[1] ?? inline[2];
+      for(const match of body.matchAll(/(["'])([\w./ -]+\.[\w-]{1,10})\1/g))
+        add(match[2],code.test(match[2]));
+      for(const match of body.matchAll(/\b(?:require(?:\.resolve)?|import)\(\s*(["'])(\.[^"'\n]+)\1/g))
+        add(match[2],true,base,["",".js",".cjs",".mjs",".json","/index.js"]);
+      if (/\b(?:require(?:\.resolve)?|import)\(\s*[^"'\s]/.test(body))
         gap("Dynamic dependency not resolved");
       if (/\b(?:exec|execSync|spawn|spawnSync|system|subprocess|eval)\b/.test(body))
         gap("Nested commands require a direct check");

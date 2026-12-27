@@ -1,3 +1,4 @@
+import { jsonValue } from "./data-checks.ts";
 import {performanceMode} from "./performance.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { sharedSchema } from "./work-report.ts";
@@ -414,6 +415,19 @@ function measuredInputs(p: Probe) {
     : "";
 }
 
+// A short structured input can be complete even when punctuation
+// removal leaves fewer than four characters. This only admits the input
+// for review. Evidence, measurements and the explanation are still required.
+function structuredAttempt(value: string) {
+  if (!/^[{[]/.test(value)) return false;
+  try {
+    const data = jsonValue(value);
+    return !!data && typeof data === "object" && Object.keys(data).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function probeGap(check: Check, report: Evidence, spec: Specification) {
   const p = report.probe;
   if (!p || p.finding !== "rule held") return "Check the actual result and explain whether the rule held.";
@@ -433,7 +447,10 @@ function probeGap(check: Check, report: Evidence, spec: Specification) {
     "unknown",
     "not applicable",
   ].map(finding);
-  if (values.some((v) => !substantive(v) || copied.includes(v)) || new Set(values).size !== 3)
+  const input = plain(p.attempt);
+  const compact = !!spec.protocol && !!values[0] && values[0].length < 4 &&
+    !unsubstantiated.test(values[0]) && structuredAttempt(input);
+  if (values.some((v,i) => (!substantive(v) && !(i === 0 && compact)) || copied.includes(v)) || new Set(values).size !== 3)
     return "Give the test input, what actually happened and why that rules out the violation.";
 }
 

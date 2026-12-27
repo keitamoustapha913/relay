@@ -54,8 +54,8 @@ const review = {
   forbidden: "Omit it",
   passages: [],
 };
-function start(text = rule, checks = [text], plan = strategy) {
-  const goal: Goal = { objective: text, step: 0, references: [], status: "done" };
+function start(text = rule, checks = [text], plan = strategy, references:string[] = []) {
+  const goal: Goal = { objective: text, step: 0, references, status: "done" };
   preserve(goal);
   const s = goal.specification!;
   s.protocol = policy(text);
@@ -1212,7 +1212,11 @@ test("terminal-hosted scenarios require real behavior without inventing a user i
   part.strategy = plan;
   const current = contract(x.s, x.c);
   assert.ok(current.capabilities.includes("interact"));
-  assert.ok(current.obligations.some(line => line.startsWith("Behavior:") && line.includes("user interface directly")));
+  assert.ok(
+    current.obligations.some(
+      (line) => line.startsWith("Behavior:") && line.includes("user interface directly"),
+    ),
+  );
   assert.ok(!current.obligations.includes("UI: behavioral"));
   delete x.s.protocol!.terminalBehavior;
   const legacy = contract(x.s, x.c);
@@ -1227,4 +1231,105 @@ test("terminal-hosted scenarios require real behavior without inventing a user i
   const ui = contract(x.s, x.c);
   assert.ok(ui.obligations.includes("UI: semantic"));
   assert.ok(ui.obligations.includes("UI: behavioral"));
+});
+
+test("repeat runs against a changed deliverable may challenge but never supply a second independent method", async () => {
+  const file = "calc.cjs";
+  const request = "Fix calc.cjs so the exported function adds the two numbers.";
+  for (const mode of [
+    "primary",
+    "both",
+    "secondary citation",
+    "contrary",
+    "unattached",
+    "high",
+    "limitation",
+  ]) {
+    writeFileSync(file, "module.exports=(a,b)=>a-b");
+    const { goal, s, c } = start(
+      request,
+      ["Add a pair"],
+      {
+        ...strategy,
+        kind: "functionality",
+        surfaces: ["api", "filesystem"],
+        depth: mode === "high" ? 3 : 2,
+        scenarios: ["Call the export with two values"],
+        evidence: ["Actual returned sum"],
+        fault: "Wrong operation",
+      },
+      mode === "unattached" ? [] : [join(root, file)],
+    );
+    writeFileSync(file, "module.exports=(a,b)=>a+b");
+    const reports = [
+      {
+        id: c.id,
+        version: c.version,
+        result: "passed",
+        implementation: "implemented",
+        artifact: file,
+        method: "Call the exported function",
+        observed: "The sum was eleven.",
+        receipt: "total 11",
+        limitation: mode === "limitation" ? "Missing input" : "",
+        alternativeReceipt: "again 11",
+      },
+    ];
+    const tools = ["total", "again"].map(
+      (label) =>
+        toolEvidence({
+          type: "commandExecution",
+          command: `node -e 'console.log("${label}",require("./calc.cjs")(9,2))' `,
+          exitCode: 0,
+          aggregatedOutput: label + " 11",
+        })!,
+    );
+    linkTools(reports, tools);
+    recordVerification(goal, reports);
+    let count = 0;
+    await reviewMethods(
+      s,
+      async (prompt) => {
+        count++;
+        assert.match(prompt, /relatedRun/);
+        assert.match(prompt, /again 11/);
+        const citation = mode === "secondary citation" ? 11 : 1;
+        return {
+          tokens: 9,
+          response: JSON.stringify({
+            reviews: [
+              {
+                id: 0,
+                ...supported,
+                facts: [citation],
+                citations: contract(s, c).obligations.map(() => citation),
+                basis: mode === "both" ? "both" : "primary",
+                ...(mode === "contrary"
+                  ? {
+                      outcome: "violation",
+                      concern: "evidence",
+                      rule: c.requirement,
+                      conclusion: "unsupported",
+                      counterexample: "Wrong output",
+                      reason: "The second call contradicted the first.",
+                    }
+                  : {}),
+              },
+            ],
+          }),
+        };
+      },
+      signal,
+      snapshot(root),
+    );
+    const item = assessment(s).items[0];
+    assert.equal(
+      count,
+      ["unattached", "high", "limitation"].includes(mode) ? 0 : mode === "secondary citation" ? 2 : 1,
+      mode + " " + item.needed,
+    );
+    assert.equal(item.status === "passed", mode === "primary", mode + " " + item.needed);
+    if (mode === "primary") assert.equal(item.report!.audit!.run!.events.length, 2);
+  }
+  rmSync(file);
 });

@@ -694,3 +694,44 @@ test("an exhausted verification retry leaves the adaptive builder's finished evi
   assert.equal(finish(g),"blocked");
   assert.deepEqual(g.autonomous.evidence,["Checked the existing report"]);
 });
+
+test("short structured attempts reach review but cannot prove a result or replace an explanation", async () => {
+  const { policy } = await import("../src/goals/contracts.ts");
+  const { recordVerification: record } = await import("../src/goals/verification.ts");
+  const requirement = row("Average the two central values for even lengths.");
+  for (const attempt of ["[9,2]", '{"x":1}', "[9,]", "ok", "[]", "[1,2", "{}"]) {
+    const g = start([requirement]);
+    const s = g.specification!;
+    s.protocol = policy(g.objective);
+    applyReview(g, [requirement], {
+      ...review,
+      scenarios: [
+        { ...leak, example: "The result was rounded down to five.", why: "The true midpoint is fractional." },
+      ],
+    });
+    const edge = s.verification!.checks.find((c) => c.challenge)!;
+    const valid = attempt === "[9,2]" || attempt === '{"x":1}';
+    record(g, [
+      {
+        ...proof(edge.id, "The midpoint was 5.5"),
+        probe: {
+          attempt,
+          reason: "The fractional part was retained",
+          finding: "rule held",
+          measurements: [],
+        },
+      },
+    ]);
+    assert.equal(edge.reports[0].result, valid ? "passed" : "unknown", attempt);
+    assert.notEqual(assessment(s).items.find((i) => i.check === edge)!.status, "passed");
+    if (valid) {
+      record(g, [
+        {
+          ...proof(edge.id, "The midpoint was 5.5"),
+          probe: { attempt, reason: "ok", finding: "rule held", measurements: [] },
+        },
+      ]);
+      assert.equal(edge.reports.at(-1)?.result, "unknown");
+    }
+  }
+});
