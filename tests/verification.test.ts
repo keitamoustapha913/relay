@@ -765,6 +765,10 @@ test("edge probes distinguish tested inputs from required results without treati
   const actual = [{...input,value:"4"},output];
   assert.equal(measurementGap(edge,actual,"position 4",rule,"price 20 each"),undefined);
   assert.ok(measurementGap(edge,actual,"position 4",rule,"price 19 each"));
+  assert.ok(measurementGap(edge,actual,"position 4",rule,"actual price 19 instead of expected 20"));
+  assert.ok(measurementGap(edge,actual,"position 4",rule,"expected price 20, got 19"));
+  assert.ok(measurementGap(edge,actual,"position 4",rule,"price = 20, price = 19"));
+  assert.equal(measurementGap(edge,actual,"position 4",rule,"position 4, price = 20, total 80"),undefined);
   assert.ok(measurementGap(edge,[actual[0],{...output,value:"19"}],"position 4",rule,"price 19 each"));
   assert.ok(measurementGap(edge,[input,output],"position 5",rule,"price 20 each"));
   assert.ok(measurementGap(edge,actual,"position 6",rule,"price 20 each"));
@@ -779,4 +783,15 @@ test("edge probes distinguish tested inputs from required results without treati
   const discount = {...edge,limits:[percent]};
   assert.equal(measurementGap(discount,[percent],"member",member,"20 percent discount"),undefined);
   assert.ok(measurementGap(discount,[percent],"member",member,"20 dollars"));
+});
+
+test("combined edge probes retain their primary rule after sorting members", async () => {
+  const { primaryRule, challengeCases } = await import("../src/goals/counterexamples.ts");
+  const rows = [{id:"R003"},{id:"R004"}];
+  const [edge] = challengeCases(rows as Parameters<typeof challengeCases>[0], [{
+    focus:"above",example:"6 units",targets:[2,1],original:"forbidden",draft:"forbidden",final:"forbidden",why:"rate"
+  }], new Map(rows.map(r => [r.id,r])) as Parameters<typeof challengeCases>[2]);
+  assert.equal(primaryRule("above",edge.action,rows),"R004");
+  assert.equal(primaryRule("above",edge.action,rows.slice(0,1)),undefined);
+  assert.equal(primaryRule("below",edge.action,rows),undefined);
 });

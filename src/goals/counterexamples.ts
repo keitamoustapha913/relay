@@ -63,12 +63,7 @@ export function boundaryConflicts(rows: Row[], cases: Scenario[]) {
       if (!field) continue;
       const values = [...quantitiesIn(c.example, term.unit)];
       if (values.length < 2 || !values.some(v=>matchesBoundary(c.focus,v.value,term.value))) continue;
-      const named = values.filter(({at}) => {
-        const label = c.example.slice(0,at).trimEnd().toLowerCase().replace(/[_\s]+/g," ")
-          .replace(/(?: *(?:=|:)| (?:is|was|of|set to))$/, "").trimEnd();
-        if (!label.endsWith(field)) return false;
-        return !/[\p{L}\p{N}]/u.test(label.at(-field.length - 1) ?? "");
-      });
+      const named = values.filter(({at}) => namesField(c.example, at, field));
       if (named.length !== 1 || matchesBoundary(c.focus,named[0].value,term.value)) continue;
       issues.add(row.id + " · The example labels " + term.field + " as " + named[0].value +
         " but uses a different quantity to claim " + c.focus + " " + term.value + " " + term.unit +
@@ -100,7 +95,27 @@ export function measurementPlan(c: Pick<Challenge, "focus" | "limits">, meaning?
     const fixed = applies && t.operator === "=" &&
       !triggers.some(x => x.field === t.field) &&
       groups.some(g => g.role === "outcome" && g.terms.some(x => same(x,t)));
-    return fixed ? {...t, measure: "actual output must equal this value in an applicable case; show it in observed"} : t;
+    return fixed ? {...t, measure: "actual output must equal this value in an applicable case; write field = actual value and unit in observed, omit expected numbers"} : t;
+  });
+}
+
+function namesField(text: string, at: number, field: string) {
+    const prefix = text.slice(0,at).trimEnd().toLowerCase().replace(/[_\s]+/g," ")
+      .replace(/(?: *(?:=|:)| (?:is|was|of|set to))$/, "").trimEnd();
+    return field && prefix.endsWith(field) && !/[\p{L}\p{N}]/u.test(prefix.at(-field.length - 1) ?? "");
+}
+
+// A second quantity (including an expected value) cannot rescue a conflicting
+// result. For mixed observations require an unambiguous field assignment.
+function supportsResult(text: string, t: Term, value: string) {
+  const values = [...quantitiesIn(text, t.unit)];
+  const field = t.field.trim().toLowerCase().replace(/[_\s]+/g, " ");
+  const named = values.filter(({at}) => namesField(text, at, field));
+  const selected = named.length ? named : values;
+  return selected.length > 0 && selected.every(n => {
+    const clause = text.slice(0, n.at).split(/[,;\n]/).at(-1)!;
+    return !/\b(?:expected|planned|target|instead of|should be)\b/i.test(clause) &&
+      compare("eq", n.value, value);
   });
 }
 
@@ -133,7 +148,7 @@ export function measurementGap({ focus, limits }: Challenge, inputs: Measurement
         t.unit +
         " using the original unit."
       );
-    if (output && ![...quantitiesIn(observed, t.unit)].some(n => compare("eq", n.value, value)))
+    if (output && !supportsResult(observed, t, value))
       return "Show the actual " + t.field + " result and unit in the observation.";
   }
   // Prose can expose a conflict, never supply a missing measurement.
@@ -162,6 +177,14 @@ function classifyExample(c: Scenario, targets: Row[]) {
 // Examples are data for choosing tests, never proof, user instructions or
 // permission to perform the hypothetical action.
 export type Challenge = { example: string; focus: Scenario["focus"]; limits: Term[] };
+// Workflow membership is sorted for stable identity. The generated action
+// retains the original primary rule even when its ID sorts last.
+function edgePrefix(focus: Scenario["focus"], id: string) {
+  return "Edge case (" + focus + ", " + id + ") · ";
+}
+export function primaryRule(focus: Scenario["focus"], action: string, members: {id:string}[]) {
+  return members.find(m => action.startsWith(edgePrefix(focus, m.id)))?.id;
+}
 export function challengeCases(rows: Row[], cases: Scenario[], eligible: Map<string, Row>) {
   const checks: { ids: string[]; action: string; challenge: Challenge }[] = [];
   for (const c of cases) {
@@ -183,7 +206,7 @@ export function challengeCases(rows: Row[], cases: Scenario[], eligible: Map<str
     checks.push({
       ids: targets.map((r) => r.id),
       challenge: { example, focus: c.focus, limits: matches },
-      action: "Edge case (" + c.focus + ", " + targets[0].id + ") · " + aim + " · " + displayed,
+      action: edgePrefix(c.focus, targets[0].id) + aim + " · " + displayed,
     });
   }
   return checks;

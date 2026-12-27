@@ -12,7 +12,7 @@ import { noNewEvidence, violated, accepted, advice, attach, describe, replayed, 
 import { binding, expectation, proofs } from "./methods.ts";
 import type { Evidence as ToolEvidence } from "./evidence.ts";
 import { authorityConflicts } from "./source-authority.ts";
-import { challengeCases, measurementGap, measurementPlan, type Measurement, type Challenge } from "./counterexamples.ts";
+import { challengeCases, measurementGap, measurementPlan, primaryRule, type Measurement, type Challenge } from "./counterexamples.ts";
 import {
   discoveredScopes,
   eligibleRows,
@@ -428,15 +428,22 @@ function structuredAttempt(value: string) {
   }
 }
 
+function probeRule(spec: Specification, c: Check) {
+  const id = c.workflow && c.challenge
+    ? primaryRule(c.challenge.focus, c.expected, c.workflow)
+    : c.requirement;
+  return spec.requirements?.find(r => r.id === id);
+}
+
 function probeGap(check: Check, report: Evidence, spec: Specification) {
   const p = report.probe;
   if (!p || p.finding !== "rule held") return "Check the actual result and explain whether the rule held.";
   const values = [p.attempt, report.observed, p.reason].map((v) => finding(plain(v)));
   const { example } = check.challenge!;
-  const row = spec.requirements?.find(r => r.id === check.requirement);
+  const row = probeRule(spec, check);
   const gap = measurementGap(check.challenge!, p.measurements, plain(p.attempt), row?.meaning, plain(report.observed));
   if (gap) return gap;
-  const original = row?.quote ?? "";
+  const original = row?.quote ?? spec.requirements?.find(r => r.id === check.requirement)?.quote ?? "";
   if ([report.observed, p.reason].some((v) => contradictsOmission(original, plain(v))))
     return "The observation or explanation contradicts the claimed result. Check the actual output against the original rule.";
   const copied = [
@@ -964,7 +971,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
       target.targets,
       ...(proof ? [compactContract(proof)] : []),
       target.rules.map((r) => r.id),
-      ...(c.challenge?.limits.length ? [measurementPlan(c.challenge, spec.requirements?.find(r => r.id === c.requirement)?.meaning)] : []),
+      ...(c.challenge?.limits.length ? [measurementPlan(c.challenge, probeRule(spec, c)?.meaning)] : []),
     ];
   };
   const selected = rows

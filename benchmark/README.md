@@ -1599,3 +1599,19 @@ After this benchmark, static tracing resolved the first trial's constant
 module path to main.cjs without executing the recorded command. The path
 gap affected 36 checks. Only path resolution was replayed, so no additional
 checks are counted as passed.
+
+### Conditional measurements
+
+[Three more paired quota trials](quota-measurements.json) at 34f7398
+retained the packed workflow options. Both modes delivered three correct
+files. Relay timed out three times (1,606,313 tokens and 58 requests versus
+176,277 and 12 for CLI, 27.76 times the elapsed time). No speed gain.
+Six checks remained unresolved in the first saved attempt. In the second,
+a command containing a private directory name was ineligible as evidence.
+The third had 63 pending checks at the cutoff.
+
+Subsequent offline replay selected R004, the rule for the 30-cent result,
+instead of the first sorted member R003. The same replay selected R008
+for the charge cap, which still needs separate treatment for the
+above-cap scenario. The named result contradiction checks and primary rule
+selection postdate the trials. No live passes are inferred from replay.
