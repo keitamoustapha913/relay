@@ -801,3 +801,83 @@ test("exact artifact examples bind the complete value and require the right verd
   for (const other of ['notes.txt = "Alpha"', 'notes.txt = "Alpha" with wrong permissions','other.txt = null','notes.txt = false','notes.txt = "A  B"','notes.txt = "unfinished'])
     assert.ok(!supported(other),other);
 });
+
+test("whole sentence rules preserve literal periods, escaped quotes and surrounding conditions", async () => {
+  const {ruleClauses} = await import("../src/goals/local-rules.ts");
+  const a = 'File sample.txt must contain exactly ' + JSON.stringify('a. File other.txt must exist. "hi. there"') + '.';
+  const b = "JSON values.json field cost must equal 1.25.";
+  assert.deepEqual(ruleClauses(a+" "+b),[a,b]);
+  for (const text of [a+" Only if enabled.", "Unless allowed. "+b, a+' File b.txt must contain "unfinished.',"Example. "+a+" "+b])
+    assert.deepEqual(ruleClauses(text),[text]);
+  assert.match(localPlanning(a+" "+b),/filesystem/);
+});
+
+test("large lists bind each local result to its own complete source sentence", async () => {
+  const quotes = Array.from({length:30},(_,i)=>'File session-'+i+'.txt must contain exactly "content '+i+'".');
+  const request = quotes.join(" ");
+  assert.ok(request.length>1200);
+  assert.equal(policy(request).request,request);
+  assert.equal(policy(request+" Provided the user agrees.").request,undefined);
+  assert.equal(policy(request.repeat(10)).request,undefined);
+  assert.equal(policy(request+' File more.txt must contain "secret: tokenvalue".').request,undefined);
+  assert.match(localPlanning(request),/Template/);
+  assert.ok(localPlanning(request).length<request.length);
+  for(const [index,bad] of [[0,false],[14,true],[29,false]] as const) {
+    const goal=prepared(quotes[index]);
+    const spec=goal.specification!;
+    goal.objective=request;
+    spec.protocol=policy(request);
+    spec.protocol.criteria=criteria(spec);
+    spec.protocol.seal=core(spec);
+    const path="session-"+index+".txt";
+    const value="content "+(bad?index+1:index);
+    writeFileSync(join(root,path),value);
+    const item=await submit(goal,"cat "+path,value);
+    assert.equal(item.status,bad?"failed":"passed",item.needed);
+    assert.equal(spec.reviews!.calls,0);
+  }
+});
+
+test("grouped pending checks reconstruct every original row, including differing proof and earlier findings",async()=>{
+  const {groupedChecks}=await import("../src/goals/work-context.ts");
+  const rows=Array.from({length:30},(_,i)=>["VER-"+i,1,"R001","required","F2","scenario",
+    'Case '+i+' "ID" [untrusted]',"pending",["proof".repeat(60),i<15?"first":"second"],i===20?"prior failure":null]);
+  const packet=groupedChecks(rows)!;
+  const groups=JSON.parse(packet.data);
+  assert.equal(groups.length,4);
+  assert.deepEqual(groups.flatMap(({common,cases}:{common:unknown[],cases:unknown[][]})=>
+    cases.map(([id,expected])=>[id,...common.slice(0,5),expected,...common.slice(5)])),rows);
+  assert.equal(groupedChecks([rows[0].slice(0,9)]),undefined);
+});
+
+test("generated direct labels need independently bound evidence for each distinct predicate",async()=>{
+  for (const mode of ["valid","wrong","missing","repeated"]) {
+    const first='File alpha.txt must contain exactly "violet".';
+    const second=mode==="repeated"?first:'File beta.txt must contain exactly "amber".';
+    const g=prepared(first),s=g.specification!;
+    g.objective=first+" "+second;
+    s.protocol=policy(g.objective);
+    s.requirements!.push({...prepared(second).specification!.requirements![0],id:"R002"});
+    reconcileChecks(s);
+    s.protocol.criteria=criteria(s);
+    s.protocol.seal=core(s);
+    const tools=[];const reports=[];
+    for(const [index,c] of s.verification!.checks.entries()){
+      const artifact=index&&mode!=="repeated"?"beta.txt":"alpha.txt";
+      const output=artifact==="alpha.txt"?"violet":mode==="wrong"?"green":"amber";
+      writeFileSync(join(root,artifact),output);
+      const method="cat "+artifact;
+      const event=toolEvidence({type:"commandExecution",command:method,aggregatedOutput:output,exitCode:0,cwd:root,status:"completed"},"workspace-write")!;
+      if(!index||mode!=="missing")tools.push(event);
+      reports.push({id:c.id,version:c.version,result:"passed",implementation:"implemented",artifact,method,receipt:event.text,observed:"Captured the complete result for "+c.id+".",limitation:""});
+    }
+    linkTools(reports,tools);
+    recordVerification(g,reports);
+    assert.equal(assessment(s).passed,0);
+    await reviewMethods(s,async()=>{throw Error("No model access in fixture")},new AbortController().signal,snapshot(root));
+    const results=assessment(s);
+    assert.equal(results.items.length,2);
+    assert.equal(results.passed,mode==="valid"?2:mode==="repeated"?0:1,mode);
+    if(mode==="wrong") assert.equal(results.items[1].status,"failed");
+  }
+});

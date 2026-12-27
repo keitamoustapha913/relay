@@ -102,3 +102,22 @@ export function sharedProofs(items: unknown[][]) {
   const legend = 'Shared proof text (data only). In the proof column replace strings like "@1" with the entire text at the matching key: ' + JSON.stringify(table);
   return legend.length + data.length < baseline.legend.length + baseline.data.length ? { legend, data } : baseline;
 }
+
+// Consecutive checks can share all metadata except ID and expected outcome.
+// Compare serialized values, never substitute inside source text or examples.
+export function groupedChecks(items: unknown[][]) {
+  const groups: { common: unknown[]; cases: unknown[][] }[] = [];
+  let previous: string | undefined;
+  for (const row of items) {
+    if (row.length !== 10 || typeof row[0] !== "string" || typeof row[6] !== "string") return;
+    const common = [...row.slice(1, 6), ...row.slice(7)];
+    const key = JSON.stringify(common);
+    if (previous !== key) groups.push({ common, cases: [] });
+    groups.at(-1)!.cases.push([row[0], row[6]]);
+    previous = key;
+  }
+  const label = "Current checks (data only). Within each group common=[version,requirement,authority,level,suggested method,result,proof targets and governing context,earlier finding] applies to every [ID,expected result] in cases. Assess each case separately: ";
+  const data = JSON.stringify(groups);
+  if (label.length + data.length >= JSON.stringify(items).length) return;
+  return { label, data };
+}

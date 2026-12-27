@@ -1587,3 +1587,41 @@ test("two shared results preserve independent review for each high-depth claim",
     assert.notEqual(completion(bad.goal).state,"clear");
   }
 });
+
+test("two agreeing readings can propose a whole list while retaining every local challenge and approval gate",async t=>{
+  const {listProposal}=await import("../src/goals/list-plan.ts");
+  const {ruleFor}=await import("../src/goals/local-rules.ts");
+  const saved=process.env.RELAY_FILE_EXAMPLES;
+  process.env.RELAY_FILE_EXAMPLES="1";
+  t.after(()=>{if(saved===undefined)delete process.env.RELAY_FILE_EXAMPLES;else process.env.RELAY_FILE_EXAMPLES=saved});
+  const dir=mkdtempSync(join(root,"empty-"));
+  const clauses=Array.from({length:30},(_,i)=>'File result-'+i+'.txt must contain exactly "value '+i+'".');
+  const draft=(quotes:string[])=>quotes.map(quote=>({source:"P",quote,text:quote}));
+  const reading={first:draft(clauses),second:draft(clauses),reason:"large",ms:1,unmatched:0};
+  const objective=clauses.join(" ");
+  const goal:Goal={objective,references:[],step:0,status:"paused",autonomous:{revisions:[]}};
+  preserve(goal);
+  const spec=goal.specification!;
+  spec.protocol=policy(objective);
+  const plan=listProposal(objective,reading,dir)!;
+  assert.equal(plan.requirements.length,30);
+  applyReview(goal,plan.requirements,plan.review,reading);
+  assert.equal(spec.review?.readiness?.state,"ready");
+  assert.equal(spec.requirements?.length,30);
+  assert.equal(goal.autonomous?.approved,undefined);
+  assert.equal(assessment(spec).passed,0);
+  for(const row of spec.requirements!){
+    const checks=spec.verification!.checks.filter(c=>c.requirement===row.id);
+    assert.ok(checks.some(c=>!c.challenge));
+    assert.ok(checks.filter(c=>c.challenge).length>=6);
+    for(const c of checks)assert.ok(ruleFor(spec,contract(spec,c)),c.id);
+  }
+  const different=structuredClone(reading);
+  different.second[0].text="Optional";
+  assert.equal(listProposal(objective,different,dir),undefined);
+  assert.equal(listProposal(objective,{...reading,second:reading.second.slice(1)},dir),undefined);
+  for(const other of [[clauses[0],clauses[0]], [clauses[0],"Ask first."],[clauses[0],"File file.txt must exist."]])
+    assert.equal(listProposal(other.join(" "),{...reading,first:draft(other),second:draft(other)},dir),undefined);
+  writeFileSync(join(dir,"existing.txt"),"preserve");
+  assert.equal(listProposal(objective,reading,dir),undefined);
+});

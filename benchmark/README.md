@@ -1349,3 +1349,17 @@ The [live planning-only probe](join-packet-planning.json) repeated the [scope tr
 Run `node benchmark/live-correction.ts` on Linux with script (util-linux), Node and an authenticated Codex installation. It creates a new temporary project, drives the actual terminal, approves once, waits for the first correct file, then sends a replacement value through live chat during execution. It checks the original objective, byte-identical approval document, explicit revision, decision history, current file, outstanding checks and the reopened checkpoint after exit.
 
 The first harness waited for worker stderr that the interactive client does not forward and missed the correction window. The next trial used the saved approval and observed file as triggers. All 13 checks passed after the in-scope change but immediate exit left /exit in the saved pending queue. After deferring terminal completion, a fresh live run verified both values in sequence, a single approval, the authorized correction, all 13 checks and an empty pending queue after exit. A separate Adaptive regression injects a message during final inspection. This is one live autonomous correction, not a recovery-rate estimate or a 30-requirement trial.
+
+### Thirty independent requirements in one live goal
+
+Run `node benchmark/many-requirements.ts` with an authenticated Codex installation in workspace mode. The driver creates an empty temporary project, sends 30 independent exact-content requirements as one paragraph, checks for distinct binding requirement IDs before a single approval, and compares file names and bytes independently of Relay. It checks the original objective, unchanged approval document, stable IDs, verification coverage and completion in the saved checkpoint. Use `RELAY_FILE_EXAMPLES=1 node benchmark/many-requirements.ts` to try the local proposal when two independent readings agree with all the fully parsed source clauses. Ordinary planning remains available for unresolved or unsupported requirements.
+
+Development measurements from isolated Relay projects using Astra medium, workspace access and read-only Luna review. Times span the planning start through the last inspection end. Counts from native usage records include all roles and cached input. The first and intermediate runs overlapped. These are single trials, not a simultaneous controlled CLI comparison.
+
+| Relay version | Planning seconds | Seconds through inspection | Requests | Tokens | Exact files | Passed checks | Autonomous |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Before list changes | 254.444 | 590.316 | 18 | 360037 | 30/30 | 61/61 | yes |
+| Local proposal, ungrouped | 49.516 | 302.375 | 12 | 501688 | 30/30 | 266/270 | no |
+| Local proposal, grouped and distinct predicates | 49.642 | 161.077 | 6 | 155782 | 30/30 | 270/270 | yes |
+
+A separate development attempt was stopped before approval because it compared the permission display wording instead of using the existing workspace-only flag. The intermediate run marked 30 distinct direct checks as duplicates. After rechecking, four short results were compared against display labels. The final run separated the compiled predicates, kept all 240 counterexamples and 30 direct checks and used one discovery review. The separate short-output trace fix postdates the final run and was tested with an authentic observation, a copied label and changed file contents. Grouping and local proposal remain experimental. The default parser can now recognize complete rule lists and preserves the existing individual contract checks.

@@ -558,3 +558,18 @@ test("literal shell rendering can add bytes without dropping the actual command 
   }
   assert.ok(traceMethod(project,{method:render(cmd.replace("input.txt","other.py")),output:evidence.text}).gaps.length);
 });
+
+test("tiny result labels are not file contents and only a bound raw observation can resolve them",async()=>{
+  const {linkCommand}=await import("../src/goals/evidence.ts");
+  const root=mkdtempSync(join(home,"tiny-"));
+  writeFileSync(join(root,"tree.txt"),"oak");
+  const method="cat tree.txt";
+  const event=toolEvidence({type:"commandExecution",command:method,aggregatedOutput:"oak",cwd:root,exitCode:0,status:"completed"},"workspace-write")!;
+  const reading={method,output:event.text,at:event.at,cwd:root};
+  assert.match(event.text,/Command exit/);
+  linkCommand(reading,event);
+  assert.equal(traceMethod(snapshot(root),reading).conflict,undefined);
+  assert.match(traceMethod(snapshot(root),{...reading}).conflict!,/disagrees/);
+  writeFileSync(join(root,"tree.txt"),"fir");
+  assert.match(traceMethod(snapshot(root),reading).conflict!,/disagrees/);
+});

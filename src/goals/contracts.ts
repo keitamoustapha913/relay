@@ -1,3 +1,4 @@
+import { localList } from "./local-rules.ts";
 import { ReviewValidationError } from "./review-error.ts";
 import { createPublicKey } from "node:crypto";
 import { digest } from "./evidence.ts";
@@ -174,7 +175,7 @@ export function expertKey() {
 export function policy(request: string): Policy {
   return {
     version: 1,
-    request: request.length <= 1200 ? request : undefined,
+    request: request.length <= 1200 || localList(request) ? request : undefined,
     source: digest(request),
     terminalBehavior: true,
     literalLabels: true,

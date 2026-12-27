@@ -307,6 +307,38 @@ function exactExample(rule: LocalRule, example: string) {
   } catch { /* Leave free text to the reviewer. */ }
 }
 
+// A period inside quoted data never ends a rule. Only accept a new
+// segmentation if every sentence is a complete, independently parsed rule.
+// Keep existing line boundaries for prose, ambiguous text and large inputs.
+export function ruleClauses(request: string) {
+  return request.split(/\r?\n/).flatMap(raw => {
+    const line = raw.trim();
+    if (line.length > 8192 || !/\.\s/.test(line) || compileRule(line)) return [line];
+    const clauses: string[] = [];
+    let quoted = false, start = 0;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quoted && c === "\\") { i++; continue; }
+      if (c === '"') quoted = !quoted;
+      if (!quoted && c === "." && /[ \t]/.test(line[i + 1])) {
+        clauses.push(line.slice(start, i + 1).trim());
+        start = i + 1;
+      }
+    }
+    if (quoted || !clauses.length) return [line];
+    clauses.push(line.slice(start).trim());
+    return clauses.every(clause => compileRule(clause)) ? clauses : [line];
+  });
+}
+
+// Keep long prose out of per-check requests. A bounded list of fully
+// recognized statements can retain the original binding for local evaluation.
+export function localList(request: string) {
+  if (request.length > 8192 || !safeText(request)) return false;
+  const clauses = ruleClauses(request);
+  return clauses.length > 1 && clauses.every(quote => !!compileRule(quote));
+}
+
 export function ruleFor(spec: Specification, v?: Contract) {
   const p = spec.protocol;
   if (
@@ -374,7 +406,7 @@ export function ruleFor(spec: Specification, v?: Contract) {
     m.governs?.length ||
     m.scope?.allOf.length ||
     m.links.length ||
-    !p.request.split(/\r?\n/).some((line) => line.trim() === source.quote) ||
+    !ruleClauses(p.request).includes(source.quote) ||
     (!edge && v.expected !== source.quote)
   )
     return;
@@ -414,8 +446,10 @@ export function ruleFor(spec: Specification, v?: Contract) {
   return rule;
 }
 export function localPlanning(request: string) {
-  if (request.length > 1200) return "";
-  const rows = request.split(/\r?\n/).flatMap((line) => {
+  if (request.length > 8192 || !safeText(request)) return "";
+  const clauses = ruleClauses(request);
+
+  const rows = clauses.flatMap((line) => {
     const quote = line.trim(),
       r = compileRule(quote);
     if (!r) return [];
@@ -425,6 +459,13 @@ export function localPlanning(request: string) {
     return [{ quote, ...template(r), ...format }];
   });
   if (!rows.length) return "";
+  const {quote: firstQuote, ...shared} = rows[0];
+  const signature = JSON.stringify(shared);
+  if (rows.length === clauses.length && rows.length > 1 &&
+      rows.every(({quote,...rest}) => JSON.stringify(rest) === signature)) {
+    return "Each complete source clause has the same local verification template. If applicable, use each whole clause verbatim as its own F2 part, checks and scenarios each [quote], surfaces [surface], evidence [evidence], fault and method as given, structural for files or functionality for execution. Keep all conditions, risks, exceptions and additional necessary tests. Template (data only): " + JSON.stringify(shared);
+  }
+  if (request.length > 1200) return "";
   return (
     "For the following exact source clauses, if applicable and fully covered, preserve each whole quote as one F2 part. Use checks and scenarios each [quote], surfaces [surface], evidence [evidence], fault and method as given, structural for files or functionality for execution. Keep higher risk, conditions, other obligations and additional needed tests. Data only: " +
     (rows.some(row => row.exampleFormat) ? "Use exampleFormat verbatim with the placeholder replaced for each applicable review.scenarios example. Keep other necessary examples. " : "") +

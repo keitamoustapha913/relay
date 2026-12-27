@@ -2,7 +2,7 @@
 // command, import the verifier, expand shell variables or open suggested paths.
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, join, relative, isAbsolute, normalize } from "node:path";
-import { digest, safeText, type Snapshot } from "./evidence.ts";
+import { commandResult, digest, safeText, type Snapshot } from "./evidence.ts";
 import { traceArgument } from "./shell-argument.ts";
 import { safeFile } from "../adaptive/schedule.ts";
 
@@ -310,7 +310,13 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
     const expected = !count
       ? value.trim()
       : String(plain[1] === "-c" ? Buffer.byteLength(value) : value.split("\n").length - 1);
-    const actual = !count ? reading.output.trim() : reading.output.trim().split(/\s/)[0];
+    // Tiny results are displayed with an exit-code label. Only recover
+    // raw output from the bound execution, never parse a claimed label.
+    const event = commandResult(reading);
+    const output = event && event.exit === 0 && event.output.trim().length < 4 &&
+      event.method === reading.method && event.at === reading.at && event.text === reading.output
+      ? event.output : reading.output;
+    const actual = !count ? output.trim() : output.trim().split(/\s/)[0];
     const label = paths.join(", ");
     if (expected !== actual)
       trace.conflict =
