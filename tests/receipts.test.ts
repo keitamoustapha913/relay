@@ -866,3 +866,17 @@ test("withheld evidence warns once per verification turn even without experiment
     assert.equal(warn(5, ordinary, []), undefined);
   }
 });
+
+test("scoped writers get one early warning for unusable shell evidence without exposing command details",async()=>{
+  if (!evidenceMode("ax")) return;
+  const {workerReceiptWarnings}=await import("../src/goals/receipts.ts");
+  const item={type:"commandExecution",command:"node -e '"+ "x".repeat(2000)+"'",
+    status:"completed",exitCode:0};
+  const warn=workerReceiptWarnings(true,true);
+  assert.equal(workerReceiptWarnings(true,false)(1,item,[]),undefined);
+  assert.equal(warn(1,{...item,exitCode:1},[]),undefined);
+  const notice=warn(2,item,[])!;
+  assert.match(notice,/@E2 is unavailable.*read-only check/);
+  assert.doesNotMatch(notice,/node|xxx/);
+  assert.equal(warn(3,item,[]),undefined);
+});

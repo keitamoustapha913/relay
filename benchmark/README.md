@@ -2081,3 +2081,32 @@ exceed the number of distinct prompt hashes absent from the public
 development and supplemental suites. Renaming a public task or replacing
 its fixture alone does not count. An unfamiliar hash alone cannot establish
 independence or secrecy, so the outside assessment remains required.
+
+### Live debugging trials with ordered proofs
+
+Three paired trials per setting on clamp. See clamp-tuples.json and
+clamp-scoped.json for the complete settings. Both use ordered proofs.
+The scoped setting adds only RELAY_SCOPED_EDIT=1. The workspace permission
+is unchanged, but Relay routes writes through a single-file editor and
+limits shell commands to read-only access. Times include automated approval
+waits of a few milliseconds. No attempts were discarded.
+
+| Mode | Correct | Finished | Requests | Total tokens | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Relay | 3/3 | 0/3 | 73 | 1,745,580 | 1,193.39 |
+| CLI paired with Relay | 3/3 | 3/3 | 9 | 130,836 | 47.03 |
+| Relay scoped | 3/3 | 1/3 | 65 | 1,231,106 | 1,005.13 |
+| CLI paired with scoped | 3/3 | 3/3 | 9 | 130,803 | 46.16 |
+
+The first three pauses involved missing evidence of temporary file changes.
+The scoped runs paused over an unavailable result reference and incomplete
+historical dependency evidence respectively. The third scoped completion
+retained 28 passing checks after reopening. Planning alone consumed 371.86
+and 387.86 seconds. Neither configuration meets the performance target.
+There is no matched no-tuples arm here to isolate the encoding effect.
+
+After these runs the scoped writer gained one warning per verification
+turn when a successful command is unavailable for citation. The first
+scoped retry referenced @E1 after embedding earlier scripts as arguments
+to a new command longer than the 1600-character method budget. The warning
+does not qualify any new evidence. Its live effect remains unmeasured.

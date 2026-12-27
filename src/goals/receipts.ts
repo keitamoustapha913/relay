@@ -240,6 +240,12 @@ export function longCommandNotice() {
   };
 }
 
+// A scoped writer uses read-only shell commands for its verification.
+// It can still collect missing evidence without repeating a write.
+export function workerReceiptWarnings(readOnly: boolean, scopedWriter: boolean) {
+  return receiptWarnings(scopedWriter || (!readOnly && process.env.RELAY_RECEIPT_CONTEXT === "1"));
+}
+
 // Never copy commands, arguments or output into a steering message. Only
 // identify the unavailable ordinal. A result can still be invalidated later.
 // A withheld command never enters the receipt list. Tell the worker before

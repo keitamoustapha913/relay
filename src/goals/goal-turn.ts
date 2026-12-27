@@ -3,7 +3,7 @@ import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery, type CheckLookup } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
-import {nameResult,receiptWarnings,receiptIndex,longCommandNotice} from "./receipts.ts";
+import {nameResult,workerReceiptWarnings,receiptIndex,longCommandNotice} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -69,7 +69,7 @@ export async function goalTurn(
   // separately so it does not increase the feature inspector’s prompt.
   let position=0;
   const verifying = !!(outputSchema as {properties?:{verification?:unknown}})?.properties?.verification;
-  const feedback = verifying ? receiptWarnings(process.env.RELAY_RECEIPT_CONTEXT==="1" && options.sandboxMode!=="read-only") : undefined;
+  const feedback = verifying ? workerReceiptWarnings(options.sandboxMode==="read-only", !!boundEditor) : undefined;
   const lookup = verifying ? receiptIndex() : undefined;
   const completedCommand = verifying && process.env.RELAY_RECEIPT_INDEX==="1" ? longCommandNotice() : undefined;
   const receipts: Evidence[] = [];
