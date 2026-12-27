@@ -30,7 +30,10 @@ const rows =
             requests: 3,
             usageAudit: {complete:true},
             quality: true,
-            saved: {verified:true},
+            approved:mode==="relay",
+            completion:{requirements:2,checks:7},
+            saved: {verified:true, phase:"done",state:"clear",gaps:0,pending:0,required:2,passed:7,
+              promptHash:createHash("sha256").update(category+i).digest("hex")},
             legacy: category==="existing" ? {checks:4,failures:[] as string[]} : undefined,
             status: "done" as const,
             timing: { planning: 20, worker: 65, inspection: 15, approval: 0 },
@@ -137,4 +140,38 @@ test("a successful campaign still requires complete usage records", () => {
   const result = targets(incomplete,audit);
   assert.equal(result.eligible,false);
   assert.ok(result.failed.includes("tokens.completeUsage"));
+});
+
+test("terminal, approved prompt and reopened counts must agree even if verified is true",()=>{
+  for (const [field,value,gate] of [
+    ["promptHash","a".repeat(64),"memory.original"],
+    ["phase","paused","memory.finalState"],
+    ["state","checks","memory.finalState"],
+    ["pending",1,"memory.finalState"],
+    ["gaps",1,"memory.finalState"],
+    ["passed",6,"verification.recordedTotals"],
+    ["required",1,"verification.recordedTotals"],
+  ] as const){
+    const changed=structuredClone(rows);
+    Object.assign(changed[0].saved,{[field]:value});
+    const result=targets(changed,audit);
+    assert.ok(result.failed.includes(gate));
+    assert.equal(result.eligible,false);
+  }
+  for(const field of ["completion","approved"]){
+    const changed=structuredClone(rows);
+    Reflect.deleteProperty(changed[0],field);
+    assert.equal(targets(changed,audit).eligible,false);
+  }
+});
+
+test("invalid stage durations cannot reduce reported overhead",()=>{
+  for (const timing of [{planning:-5},{planning:0},{worker:200},{inspection:0.2},{approval:1}]) {
+    const changed=structuredClone(rows);
+    Object.assign(changed[0].timing,timing);
+    assert.throws(()=>targets(changed,audit),/timing/);
+  }
+  const changed=structuredClone(rows);
+  changed[1].approvalWaitMs=10;
+  assert.throws(()=>targets(changed,audit),/CLI approval/);
 });

@@ -2,7 +2,8 @@ import type { Attempt } from "./milestones.ts";
 
 // Use top-level spans only. An interrupted span contributes time to the point
 // the attempt ended. Approval wait is excluded once, outside these spans.
-export function profile(log: string, a: { start: number; elapsedMs: number }) {
+export function profile(log: string, a: { start: number; elapsedMs: number; approved?:boolean; status?:string }) {
+  let previous=a.start, answers=0;
   const active = new Map<string, number>();
   const spans = { planning: 0, inspection: 0, worker: 0, approval: 0 };
   for (const entry of log.matchAll(/relay-metric (\{[^\n]+?\})/g)) {
@@ -12,16 +13,21 @@ export function profile(log: string, a: { start: number; elapsedMs: number }) {
     const name = (match[1] || match[3]) as keyof typeof spans;
     if (!Number.isSafeInteger(at) || at < a.start || at > a.start + a.elapsedMs)
       throw Error("Invalid metric time");
+    if (at<previous) throw Error("Out-of-order metric time");
+    previous=at;
     if (match[2] === "start" || match[4] === "wait") {
-      if (active.has(name)) throw Error("Overlapping span");
+      if (active.size) throw Error("Overlapping span");
       active.set(name, at);
     } else {
       const begin = active.get(name);
       if (begin === undefined || begin > at) throw Error("Missing span start");
+      if (name==="approval") answers++;
       spans[name] += at - begin;
       active.delete(name);
     }
   }
+  if (a.status==="done" && active.size) throw Error("Incomplete timing for completed run");
+  if (a.status==="done" && a.approved && answers!==1) throw Error("Expected one recorded approval");
   for (const [name, begin] of active)
     if (name !== "approval") spans[name as keyof typeof spans] += a.start + a.elapsedMs - begin;
   if (!spans.planning) throw Error("No measured planning");
@@ -53,6 +59,14 @@ export function efficiencyReport(rows: (Attempt & { timing?: ReturnType<typeof p
   }
   const base = stats(cli),
     current = stats(relay);
+  for (const r of relay) {
+    const t=r.timing;
+    if (!t || ![t.approval,t.planning,t.inspection,t.worker].every(v=>Number.isSafeInteger(v) && v>=0) ||
+        !t.planning || t.approval!==r.approvalWaitMs ||
+        t.approval+t.planning+t.inspection+t.worker>r.elapsedMs)
+      throw Error("Inconsistent Relay timing");
+  }
+  if (cli.some(r=>r.approvalWaitMs!==0)) throw Error("Unexpected CLI approval exclusion");
   const share = (key: "planning" | "worker" | "inspection") =>
     (100 * relay.reduce((n, r) => n + r.timing![key], 0)) / current.ms;
   return {

@@ -392,3 +392,17 @@ test("latency records only matched completed turns with valid first token timing
   const audit=usageAudit([sample(0),sample(411),sample(null),sample(-1),sample(501),sample(20,"b")],"done");
   assert.deepEqual(audit.latency.map(t=>t.firstTokenMs),[0,411]);
 });
+
+test("approval cannot overlap work or be missing, duplicated or unfinished in completed trials",()=>{
+  const attempt={start:0,elapsedMs:1000,approved:true,status:"done"};
+  const log=(stages:string[])=>stages.map((stage,i)=>"relay-metric "+JSON.stringify({stage,at:i*10})).join("\n");
+  const plan=["planning.start","planning.end"];
+  const approval=["approval.wait","approval.answer"];
+  const valid=log([...plan,...approval,"worker.start","worker.end"]);
+  assert.equal(profile(valid,attempt).approval,10);
+  assert.throws(()=>profile(valid.replace('"at":40','"at":25'),attempt),/order/);
+  assert.throws(()=>profile(log([...plan,"worker.start",...approval,"worker.end"]),attempt),/Overlapping/);
+  assert.throws(()=>profile(log(plan),attempt),/approval/);
+  assert.throws(()=>profile(log([...plan,...approval,...approval]),attempt),/approval/);
+  assert.throws(()=>profile(log([...plan,...approval,"inspection.start"]),attempt),/Incomplete/);
+});

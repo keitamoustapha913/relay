@@ -114,7 +114,9 @@ const limits = {
   complex: 2,
 };
 type Row = Attempt & {
-  saved?: {verified:boolean};
+  saved?: {verified:boolean; promptHash?:string; phase?:string; state?:string;
+    required?:number; passed?:number; gaps?:number; pending?:number};
+  completion?: {requirements:number; checks:number};
   supplemental?: boolean;
   category: string;
   complexity: string;
@@ -144,6 +146,14 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
   const finished=rows.filter(r=>r.mode==="relay" && r.status==="done");
   if(finished.some(r=>!r.saved)) missing.push("memory.checkpoints");
   check("memory.reopened",finished.every(r=>!r.saved||r.saved.verified===true));
+  check("memory.original",finished.every(r=>r.saved?.promptHash===r.promptHash));
+  check("memory.finalState",finished.every(({saved})=>saved?.phase==="done" &&
+    saved.state==="clear" && saved.gaps===0 && saved.pending===0));
+  check("verification.recordedTotals",finished.every(({completion:c,saved})=>c &&
+    Number.isSafeInteger(c.requirements) && c.requirements>0 &&
+    Number.isSafeInteger(c.checks) && c.checks>0 &&
+    c.requirements===saved?.required && c.checks===saved.passed));
+  if (rows.some(r=>r.mode==="relay" && typeof r.approved!=="boolean")) missing.push("autonomy.approval");
   check("autonomy.completion", m.completion >= 95);
   check("autonomy.preapproval", m.planningFailures <= 1);
   if (rows.some(r => !r.usageAudit)) missing.push("tokens.usageAudit");

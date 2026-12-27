@@ -1925,3 +1925,25 @@ limits (up to 1,500 files and 16 MiB total), a bounded directory scan and
 a 256 KiB serialized inventory budget. If extra metadata exceeds the
 budget, only the paths, modes and content digests are retained when they
 fit. Incomplete inventories do not establish project-wide preservation.
+
+### Cross-checking saved results and elapsed time
+
+For every completed Relay trial, the report reopens the authenticated
+checkpoint, verifies the original request and source copies, rechecks
+the approved document, and compares the saved request hash against the
+benchmark prompt. The final gate requires zero pending messages and gaps,
+a clear completion decision, and agreement between terminal and reopened
+requirement and check totals. Historical summaries without these fields
+need regeneration from the original run directories.
+
+Top-level planning, approval, worker and inspection spans must be ordered
+and disjoint. Nested diagnostics do not contribute additional elapsed time.
+Completed approved runs require one recorded approval interval and closed
+spans. Incomplete work still counts to cutoff. CLI time cannot receive an
+approval deduction.
+
+An offline replay of guide-local, many-local, many-connection,
+many-paragraph, many-quotes, many-pairs and quota-warnings retained 16
+completed Relay trials with 3,540 recorded passes. Five timed-out Relay
+trials stayed incomplete. These are repeated development experiments on
+three inputs, not an independent campaign or a live performance measurement.

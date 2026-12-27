@@ -210,7 +210,7 @@ function report(dir: string) {
       supplemental: task === many || undefined,
       complexity: task.complexity,
       completion,
-      saved: a.mode==="relay" ? savedAudit(cwd,task===many?{prompt:many.prompt,clauses:entries.map(e=>e.clause)}:undefined) : undefined,
+      saved: a.mode==="relay" ? savedAudit(cwd,{prompt:task.prompt,clauses:task===many?entries.map(e=>e.clause):undefined}) : undefined,
       timing,
       exchanges: timing ? planningExchanges(log,a) : undefined,
       reviewDiagnostics: timing ? reviewDiagnostics(log) : undefined,

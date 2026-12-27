@@ -1,5 +1,6 @@
 import {readFileSync, readdirSync, lstatSync} from "node:fs";
 import {compileRule,methodForRule,ruleClauses} from "../src/goals/local-rules.ts";
+import {checkOriginal} from "../src/goals/specification.ts";
 import {approvedDocument} from "../src/goals/autonomous.ts";
 import {fingerprint} from "../src/goals/contracts.ts";
 import {digest} from "../src/goals/evidence.ts";
@@ -12,7 +13,7 @@ import { completion } from "../src/goals/completion.ts";
 // results, session identifiers or project paths into the benchmark report.
 export function savedAudit(
   dir: string,
-  expected?: { prompt: string; clauses: string[] },
+  expected?: { prompt: string; clauses?: string[] },
 ) {
   const previous = process.cwd();
   try {
@@ -22,6 +23,10 @@ export function savedAudit(
     const goal = work?.goal;
     if (!work || !goal?.specification || !goal.autonomous?.approved)
       return { verified: false, reason: "missing approval" };
+    if (expected && goal.objective !== expected.prompt)
+      return { verified:false, reason:"different original request" };
+    checkOriginal(goal);
+    approvedDocument(goal);
     const result = completion(goal);
     const required = result.checks.required;
     const ids = new Set<string>();
@@ -40,9 +45,8 @@ export function savedAudit(
       );
       if (match) ids.add(match.row.id);
     }
-    const exact = expected
-      ? goal.objective === expected.prompt &&
-        ids.size === expected.clauses.length
+    const exact = expected?.clauses
+      ? ids.size === expected.clauses.length
       : undefined;
     return {
       verified:
@@ -52,14 +56,17 @@ export function savedAudit(
         !goal.pending?.length &&
         required.length > 0 &&
         result.checks.passed > 0 &&
+        result.checks.gaps.length === 0 &&
+        result.checks.passed === result.checks.items.length &&
         exact !== false,
+      promptHash: digest(goal.objective),
       phase: work.phase,
       state: result.state,
       required: required.length,
       passed: result.checks.passed,
       gaps: result.checks.gaps.length,
       pending: goal.pending?.length ?? 0,
-      ...(expected ? { exact, matched: ids.size } : {}),
+      ...(expected?.clauses ? { exact, matched: ids.size } : {}),
     };
   } catch {
     return { verified: false, reason: "could not validate checkpoint" };
