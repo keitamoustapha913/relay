@@ -1,0 +1,205 @@
+{
+  "live": [
+    {
+      "name": "configuration",
+      "expand": true,
+      "briefDetail": false,
+      "sizes": [
+        20968
+      ],
+      "automatic": true,
+      "model": "gpt-6-luna",
+      "tokens": 9265,
+      "ms": 27650,
+      "states": [
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 3
+    },
+    {
+      "name": "configuration",
+      "expand": true,
+      "briefDetail": true,
+      "sizes": [
+        21187
+      ],
+      "automatic": true,
+      "model": "gpt-6-luna",
+      "tokens": 9226,
+      "ms": 25986,
+      "states": [
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 3
+    },
+    {
+      "name": "deployment",
+      "expand": true,
+      "briefDetail": true,
+      "sizes": [
+        20746
+      ],
+      "automatic": true,
+      "model": "gpt-6-luna",
+      "tokens": 9269,
+      "ms": 27195,
+      "states": [
+        "unknown",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 2
+    },
+    {
+      "name": "deployment",
+      "expand": true,
+      "briefDetail": false,
+      "sizes": [
+        20527
+      ],
+      "automatic": true,
+      "model": "gpt-6-luna",
+      "tokens": 9368,
+      "ms": 30132,
+      "states": [
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 3
+    },
+    {
+      "name": "translation",
+      "expand": true,
+      "briefDetail": false,
+      "sizes": [
+        20621
+      ],
+      "automatic": true,
+      "model": "gpt-6-luna",
+      "tokens": 9256,
+      "ms": 28774,
+      "states": [
+        "passed",
+        "failed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 3
+    },
+    {
+      "name": "translation",
+      "expand": true,
+      "briefDetail": true,
+      "sizes": [
+        20840
+      ],
+      "automatic": true,
+      "model": "gpt-6-luna",
+      "tokens": 9258,
+      "ms": 27366,
+      "states": [
+        "passed",
+        "failed",
+        "failed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+        "passed"
+      ],
+      "correctAccepted": 9,
+      "wrongAccepted": 0,
+      "explicitFailures": 3
+    }
+  ],
+  "replay": {
+    "name": "deployment",
+    "expand": true,
+    "briefDetail": true,
+    "sizes": [
+      20746
+    ],
+    "automatic": true,
+    "replayed": true,
+    "states": [
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 3
+  }
+}

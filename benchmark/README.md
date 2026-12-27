@@ -765,3 +765,31 @@ The 22% shorter final response intervals came with higher total input.
 Current paired CLI totals were 86045 tokens, 6 requests and 28.711 seconds.
 The feature remains opt-in. Three trials of a single artifact cannot
 establish broader speed gains or independent defect detection.
+
+## Shorter independent findings
+
+Run `node benchmark/inspector-batch.ts --extended --detail --live` for
+a paired test with automatic batching and read-only Luna. Each sample
+uses fixed observations and simulated worker claims. The optional
+`RELAY_BRIEF_DETAIL=1` format lets the reviewer explicitly mark four
+empty detail fields together. It still reports every judgment, citation
+and reason. Repairs keep the original format.
+
+[Results](review-detail.json) from one run per configuration, deployment
+and translation fixture, before the two-line validation correction:
+
+| Format | Calls | Tokens | Seconds | Correct accepted | Defects flagged | Unknown | Wrong accepted |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Original | 3 | 27889 | 86.556 | 27/27 | 9/9 | 0 | 0 |
+| Short | 3 | 27753 | 80.547 | 27/27 | 8/9 | 1 | 0 |
+
+The deployment reviewer cited two adjacent contradictory rows, which the
+single-line validator rejected. For violation findings Relay now checks
+both rows against the same cited raw output, preserving order and blank
+lines between them. A positive conclusion still requires a single row.
+Replaying the exact recorded deployment exchange after this fix yielded
+9 correct passes and 3 explicit failures. That replay is separate from
+the live totals. Use `RELAY_INSPECTOR_REPLAY=/absolute/path/to/rollout.jsonl node benchmark/inspector-batch.ts --detail --deployment` with the original
+private inspector session. The input must match verbatim. Keep logs private.
+This sample saves only 0.49% of total tokens and does not justify changing
+the default format.

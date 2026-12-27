@@ -1,6 +1,6 @@
 // Fixed simulated tool observation, real Relay assessment and optional live Luna.
 // Run without --live to inspect the request sizes without any model usage.
-import { mkdtempSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { preserve, forgetSpecification } from "../src/goals/specification.ts";
@@ -14,11 +14,26 @@ import { lunaReader } from "../src/goals/inspection.ts";
 import { openInspector } from "../src/goals/inspector.ts";
 import type { Goal } from "../src/goals/goal.ts";
 
-const autoTrial = process.argv.includes("--auto");
+const detailTrial = process.argv.includes("--detail");
+const autoTrial = detailTrial || process.argv.includes("--auto");
 const overlapTrial = process.argv.includes("--overlap");
 const evidenceTrial = process.env.RELAY_EVIDENCE_LAST === "1";
 const live = process.argv.includes("--live");
 const model = "gpt-6-luna";
+// Replay a single known response only when the full benchmark input matches.
+const replay = process.env.RELAY_INSPECTOR_REPLAY;
+if (replay && (!detailTrial || live || !process.argv.includes("--deployment")))
+  throw Error("Replay requires --detail --deployment without --live");
+function recorded(prompt: string) {
+  const messages = readFileSync(replay!, "utf8").trimEnd().split("\n")
+    .map(line => JSON.parse(line)).filter(row => row.type === "response_item" &&
+        ["user","assistant"].includes(row.payload?.role)).map(row => row.payload);
+  if (messages.length !== 3 || messages[1].role !== "user" ||
+      messages[1].content.length !== 1 || messages[1].content[0].text !== prompt ||
+      messages[2].role !== "assistant" || messages[2].content.length !== 1)
+    throw Error("Unmatched inspector exchange");
+  return { tokens:0, response:messages[2].content[0].text };
+}
 const root = mkdtempSync(join(tmpdir(), "relay-batch-"));
 const original = process.cwd();
 const codes = Array.from(
@@ -303,6 +318,7 @@ async function run(expand: boolean, fixture: typeof inventory) {
         sizes.push(prompt.length);
         peak = Math.max(peak, ++active);
         try {
+          if (replay) return recorded(prompt);
           if (!live) {
             await new Promise((resolve) => setTimeout(resolve, 5));
             return { tokens: 0, response: "{}" };
@@ -330,6 +346,7 @@ async function run(expand: boolean, fixture: typeof inventory) {
     return {
       name,
       expand,
+      ...(detailTrial && { briefDetail: process.env.RELAY_BRIEF_DETAIL === "1" }),
       sizes,
       ...(autoTrial && { automatic: expand }),
       ...(process.env.RELAY_LINE_HINTS === "1" && { lineHints: true }),
@@ -338,10 +355,8 @@ async function run(expand: boolean, fixture: typeof inventory) {
         overlap: process.env.RELAY_OVERLAP_REVIEWS === "1",
         peak,
       }),
-      ...(live && {
-        model,
-        tokens,
-        ms: Math.round(performance.now() - start),
+      ...((live || replay) && {
+        ...(replay ? {replayed:true} : {model,tokens,ms: Math.round(performance.now() - start)}),
         states,
         correctAccepted: states.filter(
           (s, i) => !wrong.has(i) && s === "passed",
@@ -366,13 +381,14 @@ try {
       : process.argv.includes("--extended")
         ? extra
         : [inventory])
-    for (const option of !overlapTrial && sample === extra[1]
+    for (const option of replay ? [true] : !overlapTrial && sample === extra[1]
       ? [true, false]
       : [false, true]) {
       if (overlapTrial)
         process.env.RELAY_OVERLAP_REVIEWS =
           option !== (sample === extra[1]) ? "1" : "0";
-      console.log(JSON.stringify(await run(!overlapTrial && option, sample)));
+      if (detailTrial) process.env.RELAY_BRIEF_DETAIL = option ? "1" : "0";
+      console.log(JSON.stringify(await run(detailTrial || (!overlapTrial && option), sample)));
     }
 } finally {
   process.chdir(original);

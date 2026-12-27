@@ -1,3 +1,4 @@
+import { detailFields, detailGuide, expandDetail } from "./review-detail.ts";
 import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
 import { jointEligible, snapshotReview } from "./joint-inspection.ts";
 import {workspaceComparison} from "./workspace-comparison.ts";
@@ -366,7 +367,7 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false, quote=false) {
+function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false, quote=false, briefDetail=false) {
   const { id, ...rest } = fields;
   const citations={
     ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
@@ -384,7 +385,8 @@ function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: num
     rule: options("", ...ids),
     ...(edge ? { edge: options(...edgeResults) } : {}),
   };
-  const full = {type:"object", additionalProperties:false, required:Object.keys(properties),properties};
+  const format = briefDetail ? detailFields(properties) : properties;
+  const full = {type:"object", additionalProperties:false, required:Object.keys(format),properties:format};
   return {
     type: "object",
     additionalProperties: false,
@@ -425,14 +427,14 @@ function parseRow(row: Record<string, unknown>): Verdict {
   if (!v.reason) throw Error("Missing explanation");
   return v as Verdict;
 }
-function parse(response: string, count: number) {
+function parse(response: string, count: number, decode: typeof parseRow) {
   const rows = JSON.parse(response).reviews;
   if (!Array.isArray(rows) || rows.length !== count) throw Error("Incomplete reviews");
   const result = new Map<number, Verdict>();
   for (const row of rows) {
     const id = row.id;
     if (!Number.isInteger(id) || id < 0 || id >= count || result.has(id)) throw Error("Bad review id");
-    result.set(id, parseRow(row));
+    result.set(id, decode(row));
   }
   return result;
 }
@@ -541,7 +543,7 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
       outcome: "conflict",
     };
   }
-  if (independent && (backed || (outcome === "violation" && !!quote)) && !groundedLine({output,alternative},facts,quote))
+  if (independent && (backed || (outcome === "violation" && !!quote)) && !groundedLine({output,alternative},facts,quote,outcome === "violation"))
     return uncertain("The reviewer did not quote a complete line from the cited result. Recheck the observed evidence.");
   if (backed && target?.test) {
     // Supporting lines can be different from the decisive facts of the
@@ -1227,13 +1229,14 @@ export async function evaluateMethods(
         signal.throwIfAborted();
         state.calls++;
         if (s) s.calls++;
-        const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote);
+        const briefDetail = process.env.RELAY_BRIEF_DETAIL === "1" && !!spec.protocol && !hint && !repair;
+        const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote,briefDetail);
         const compare = process.env.RELAY_LINE_HINTS === "1" || (automatic && batch.length > 1 && payload.length > standardReviewLimit);
         const hints = quote && compare ? lineHints(selection) : "";
         if (!compact && !repair && !hint) snapshotReview(schema, selection, history);
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
-          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + hints + hint + body,
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + (briefDetail ? detailGuide : "") + hints + hint + body,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
           compact ? jointEligible(schema) : schema,
         );
@@ -1241,9 +1244,10 @@ export async function evaluateMethods(
         state.tokens += result.tokens;
         if (s) charge(s, "evidence", result);
         signal.throwIfAborted();
+        const decode = briefDetail ? (row:Record<string,unknown>) => parseRow(expandDetail(row)) : parseRow;
         const partial = reliability("ba") && spec.protocol
-          ? reviewBatch(result.response,selection.length,parseRow) : undefined;
-        const verdicts = partial?.valid ?? parse(result.response, selection.length);
+          ? reviewBatch(result.response,selection.length,decode) : undefined;
+        const verdicts = partial?.valid ?? parse(result.response, selection.length, decode);
         return {partial,verdicts,rules};
       };
       const {partial,verdicts,rules}=await ask("");

@@ -244,3 +244,18 @@ test("automatic pooling only extends the limit for independently identifiable lo
     ),
   );
 });
+
+test("two adjacent lines can substantiate a violation only from one cited output", async () => {
+  const { groundedLine } = await import("../src/goals/line-evidence.ts");
+  const pair = "Aurora = ready\nAurora = failed";
+  const item = {
+    output: {1:"A\nAurora = ready\r\nAurora = failed\nB", 2:"Aurora = ready\n\nAurora = failed"},
+    alternative: {output:{11:"Aurora = ready\nOther = failed"}}
+  };
+  assert.ok(groundedLine(item,[1],pair,true));
+  assert.equal(groundedLine(item,[1],pair),false);
+  assert.equal(groundedLine(item,[2],pair,true),false);
+  assert.equal(groundedLine(item,[11],pair,true),false);
+  for(const wrong of ["Aurora = failed\nAurora = ready","Aurora = ready\nOther = failed!","A\nOther = failed","A\n"+pair])
+    assert.equal(groundedLine(item,[1,11],wrong,true),false);
+});

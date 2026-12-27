@@ -20,10 +20,22 @@ export function multilineFacts(item: Case) {
   return sources;
 }
 
-export function groundedLine(item: Case, facts: number[], quote: unknown) {
+export function groundedLine(item: Case, facts: number[], quote: unknown, violation = false) {
   const sources = multilineFacts(item);
   const cited = facts.filter((id) => sources.has(id));
   if (!cited.length) return !quote;
+  // A contradiction may require two adjacent lines. Match the actual
+  // source, since multilineFacts removes blanks and cannot prove adjacency.
+  if (violation && typeof quote === "string" && quote.trim().includes("\n")) {
+    const pair = quote.trim().split(/\r?\n/);
+    if (pair.length !== 2 || !pair.every(line => line.trim())) return false;
+    return cited.some(id => {
+      const raw = item.alternative?.output?.[id] ?? item.output[id];
+      const lines = raw.split(/\r?\n/);
+      return lines.some((line, i) => line.trim() === pair[0].trim() &&
+        lines[i+1]?.trim() === pair[1].trim());
+    });
+  }
   return (
     typeof quote === "string" &&
     cited.some((id) => sources.get(id)!.includes(quote.trim()))
