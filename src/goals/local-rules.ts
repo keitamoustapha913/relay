@@ -82,9 +82,28 @@ function dataRule(text: string, csv: boolean): DataCheck | undefined {
   return { field: m[3], each, test };
 }
 
+// Bind only a complete, unambiguous single-line instruction. A period
+// before a second sentence stays in the requested text. Never infer a
+// required line ending from the worker or from the platform default.
+export function singleLineSource(request: string) {
+  if (!safeText(request) || /[\r\n\u2028\u2029]/.test(request)) return;
+  const match = /^(?:Create|Write) ([a-z0-9_][a-z0-9_.-]*\.[a-z0-9]+) containing exactly one line that says (.+)$/i.exec(request);
+  if (!match || !pathOK(match[1])) return;
+  const [, file, body] = match;
+  const end = /(?<=[.!?]) (End the line with a single (LF|CRLF) newline\.)$/i.exec(body);
+  const line = end ? body.slice(0, end.index) : body;
+  if (line.trim() !== line || /["“”`]|^[']|[']$|[;:]|\b(and|also|then|unless|except|without|must|should|or)\b|[.!?]\s/i.test(line)) return;
+  const ending = end ? (end[2].toUpperCase() === "LF" ? "\n" : "\r\n") : undefined;
+  return { file, line, ending };
+}
+
 // Compile a whole source clause, never an arbitrary substring of the planner's paraphrase.
 export function compileRule(quote: string): LocalRule | undefined {
   if (quote.length > 300 || !safeText(quote) || /[\r\n]/.test(quote)) return;
+  const literal = singleLineSource(quote);
+  if (literal?.ending) return {
+    kind: "file", path: literal.file, test: { op: "exact", value: literal.line + literal.ending },
+  };
   const text = quote.replace(/\.$/, "");
   try {
     const dir = /^Directory (\S+) must contain files (\[.*\])$/.exec(text);

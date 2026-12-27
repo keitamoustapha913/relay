@@ -136,3 +136,16 @@ export function completeChanges(
     checks: result.items.map((i) => i.check.id),
   };
 }
+
+// A content snapshot alone misses hidden entries, links, executability and
+// changes made earlier in the run. Only skip discovery on a complete inventory.
+export function isolatedFileChange(before: Snapshot, modes: Map<string, number>, now: Snapshot, path: string) {
+  if (before.root !== now.root || before.limited || !now.files.has(path)) return false;
+  const current = inventory(now);
+  if (!current || (current.get(path)! & 0o7111)) return false;
+  for (const [name, mode] of modes) {
+    if (current.get(name) !== mode) return false;
+    if (name !== path && before.files.get(name) !== now.files.get(name)) return false;
+  }
+  return [...current.keys()].every(name => name === path || modes.has(name));
+}

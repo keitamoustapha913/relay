@@ -1,3 +1,4 @@
+import { singleLineSource } from "./local-rules.ts";
 import { core } from "./contracts.ts";
 import { digest, safeText, type Snapshot } from "./evidence.ts";
 import type { Request, Verdict } from "./adequacy.ts";
@@ -26,17 +27,10 @@ export function literalFile(spec: Specification, project?: Snapshot) {
     p.seal !== core(spec)
   )
     return;
-  const match =
-    /^(?:Create|Write) ([a-z0-9_][a-z0-9_.-]*\.[a-z0-9]+) containing exactly one line that says ([^\r\n\u2028\u2029]+)$/i.exec(
-      request,
-    );
-  if (!match) return;
-  const [, file, line] = match;
-  if (
-    line.trim() !== line ||
-    /["“”`]|^[']|[']$|[;:]|\b(and|also|then|unless|except|without|must|should|or)\b|[.!?]\s/i.test(line)
-  )
-    return;
+  const literal = singleLineSource(request);
+  // Explicit endings require the full exact-byte rule or semantic review.
+  if (!literal || literal.ending) return;
+  const { file, line } = literal;
   if (
     spec.requirements.some(
       (r) =>

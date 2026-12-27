@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { generateKeyPairSync, sign } from "node:crypto";
@@ -463,7 +463,7 @@ test("a new applicable path adds evidence requirements without changing the appr
 
 async function exactFile(
   value: string | undefined,
-  options: { extra?: boolean; conflicting?: boolean; fake?: boolean; altered?: boolean; other?: string } = {},
+  options: { hidden?: boolean; executable?: boolean; extra?: boolean; conflicting?: boolean; fake?: boolean; altered?: boolean; other?: string } = {},
 ) {
   const objective = "Create instructions.txt containing exactly one line that says Start here.";
   const { goal, s } = start(objective, ["The file has one line", "Text exactly matches the sentence"], {
@@ -479,6 +479,8 @@ async function exactFile(
     scanner.start(goal);
     if (value !== undefined) writeFileSync(join(dir, "instructions.txt"), value);
     if (options.extra) writeFileSync(join(dir, "other.txt"), "extra work");
+    if (options.hidden) writeFileSync(join(dir, ".hidden"), "unaccounted work");
+    if (options.executable) chmodSync(join(dir, "instructions.txt"), 0o755);
     if (options.altered) s.protocol!.request = objective + " later";
     const tool = toolEvidence({
       type: "commandExecution",
@@ -532,6 +534,13 @@ test("one complete snapshot supports distinct current claims and replaces only f
   assert.match(calls[0], /other.txt/);
   assert.equal(s.inspection!.costs!.discovery!.tokens, 9);
   assert.equal(s.inspection!.usage!.input, 7);
+});
+test("literal file coverage does not hide executable files or changes omitted from the snapshot", async () => {
+  for (const options of [{hidden:true}, {executable:true}]) {
+    const {calls,s} = await exactFile("Start here.", options);
+    assert.ok(calls.some(p=>p.includes("Observations:")));
+    assert.ok(!s.inspection?.localScans);
+  }
 });
 test("a stale positive receipt cannot hide wrong files, bytes or counterfeit evidence", async () => {
   for (const value of [

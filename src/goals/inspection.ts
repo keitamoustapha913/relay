@@ -9,7 +9,7 @@ import {jointInspection} from "./joint-inspection.ts";
 import {performanceMode, timer} from "./performance.ts";
 import { enabled } from "./optimizations.ts";
 import { metadataOnly } from "./routine.ts";
-import { completeChanges, inventory } from "./local-coverage.ts";
+import { completeChanges, inventory, isolatedFileChange } from "./local-coverage.ts";
 import { compileRule } from "./local-rules.ts";
 import { baseline } from "./local-observation.ts";
 import { literalFile } from "./literal-file.ts";
@@ -269,6 +269,9 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
   function close() { compare?.close(); compare = undefined; }
   function start(goal: Goal) {
     close();
+    initial = undefined;
+    modes = undefined;
+    observed.length = 0;
     const spec = goal.specification;
     if (!spec?.verification || !spec.requirements?.length || !eligibleRows(spec).size) return;
     const snap = snapshot(root);
@@ -283,10 +286,10 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
     }
     if (
       spec.protocol?.request &&
-      spec.requirements.every((r) => {
+      (literalFile(spec, snap) || spec.requirements.every((r) => {
         const rule = compileRule(r.quote);
         return rule && "path" in rule;
-      })
+      }))
     ) {
       initial = snap;
       modes = inventory(snap);
@@ -566,6 +569,9 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
       if (
         !complete ||
         !literal?.valid ||
+        !initial || !modes ||
+        !isolatedFileChange(initial, modes, now, literal.file) ||
+        !observed.every(e => !e.failed && !e.incomplete && !e.omittedResults && literal.agrees(e.text)) ||
         !sources.every((e) =>
           e.kind === "observed"
             ? !e.failed && !e.incomplete && literal.agrees(e.text)

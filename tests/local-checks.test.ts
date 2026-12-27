@@ -751,3 +751,33 @@ test("continuous: missing, withdrawn and disputed results cannot close an unfini
   assert.throws(() => finish({ updates: [{ step: 1 }, { step: 1 }] }), /Duplicate/);
   assert.equal(finish({ conflict: "Unexpected change", updates: [{ step: 0 }] }).conflict, "Unexpected change");
 });
+
+test("an explicit line terminator binds the complete file to the original bytes", () => {
+  const file = join(root,"result.txt");
+  const prefix = "Write result.txt containing exactly one line that says Ready 🦊!";
+  for (const [label,ending] of [["LF","\n"],["CRLF","\r\n"]]) {
+    const quote = prefix + " End the line with a single " + label + " newline.";
+    assert.deepEqual(compileRule(quote),{
+      kind:"file",path:"result.txt",test:{op:"exact",value:"Ready 🦊!" + ending}
+    });
+    for (const actual of ["Ready 🦊!","Ready 🦊!\n","Ready 🦊!\r\n","Ready 🦊!\n\n","Ready 🦊\n","Ready 🦊! \n"]){
+      writeFileSync(file,actual);
+      assert.equal(sample(quote,actual),actual==="Ready 🦊!"+ending);
+    }
+  }
+  for(const other of [prefix, prefix + " End the line with a single LF newline. Also delete old data.",
+    prefix+" End the line with a newline.",prefix.replace("Ready","Ready then stop")+" End the line with a single LF newline.",
+    prefix.replace("result.txt","../out.txt")+" End the line with a single LF newline."])
+    assert.equal(compileRule(other),undefined);
+});
+
+test("the sealed exact rule rejects a stale success for a changed terminator without inspector calls", async () => {
+  const request = "Write report.txt containing exactly one line that says Ready. End the line with a single LF newline.";
+  for (const [value,status] of [["Ready.\n","passed"],["Ready.","failed"],["Ready.\r\n","failed"],["Ready.\n\n","failed"]]) {
+    const goal = prepared(request);
+    writeFileSync(join(root,"report.txt"),value);
+    const item = await submit(goal,"cat report.txt",value);
+    assert.equal(item.status,status,item.needed);
+    assert.equal(goal.specification!.reviews!.calls,0);
+  }
+});
