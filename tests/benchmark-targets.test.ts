@@ -29,6 +29,7 @@ const rows =
             output: 30,
             requests: 3,
             quality: true,
+            saved: {verified:true},
             legacy: category==="existing" ? {checks:4,failures:[] as string[]} : undefined,
             status: "done" as const,
             timing: { planning: 20, worker: 65, inspection: 15, approval: 0 },
@@ -115,4 +116,16 @@ test("missing and failed original behavior probes override a perfect preservatio
     assert.ok(result.failed.includes("quality.measuredPreservation"));
     assert.equal(result.eligible,false);
   }
+});
+
+test("a completion must survive reopening even if the output and external audit pass",()=>{
+  for (const saved of [undefined,{verified:false}]) {
+    const changed=rows.map((row,i)=>i===0?{...row,saved}:row);
+    assert.equal(targets(changed,audit).eligible,false);
+  }
+});
+
+test("supplemental stress tests cannot replace the main benchmark", () => {
+  const changed = rows.map(row => ({ ...row, supplemental: row.task === "simple0" }));
+  assert.deepEqual(targets(changed, audit).failed, ["campaign.core"]);
 });

@@ -1,3 +1,5 @@
+import { savedAudit } from "../benchmark/saved-audit.ts";
+import { many } from "../benchmark/many-fixture.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -5,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { files, verifyFiles } from "../benchmark/files.ts";
 
-for (const task of files)
+for (const task of [...files,many])
   test("Independent acceptance check: " + task.id, () => {
     const check = (input: Record<string, string>) => {
       const dir = mkdtempSync(join(tmpdir(), "relay-independent-"));
@@ -40,6 +42,17 @@ test("JSON oracle distinguishes booleans, duplicate keys and rounded numbers", (
       writeFileSync(join(dir, "ledger.json"), text);
       assert.equal(!verifyFiles(task, dir).failures.length, valid);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("missing saved work fails the audit and restores the working folder", () => {
+  const previous = process.cwd();
+  const dir = mkdtempSync(join(tmpdir(), "relay-audit-"));
+  try {
+    assert.equal(savedAudit(dir).verified, false);
+    assert.equal(process.cwd(), previous);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

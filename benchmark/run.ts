@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync, mkdtempSync, appendFileSync, globSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { tasks, type Task } from "./tasks.ts";
+import { comparisonTasks as tasks, type Task } from "./tasks.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const model = "gpt-6.3-astra",
@@ -20,6 +20,7 @@ function sourceHash() {
 }
 const revision = sourceHash();
 const options = {
+  RELAY_CONTINUOUS: process.env.RELAY_CONTINUOUS === "1" ? "1" : "0",
   RELAY_LINE_HINTS: process.env.RELAY_LINE_HINTS ?? "auto",
   RELAY_OVERLAP_REVIEWS: process.env.RELAY_OVERLAP_REVIEWS === "1" ? "1" : "0",
   RELAY_SECTION_REUSE: process.env.RELAY_SECTION_REUSE === "1" ? "1" : "0",
@@ -99,7 +100,6 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
         RELAY_METRICS: "1",
         RELAY_BACKEND: "codex",
         RELAY_EFFICIENCY: "base",
-        RELAY_CONTINUOUS: "0",
         RELAY_REVIEW_METHODS: "0",
       },
     },

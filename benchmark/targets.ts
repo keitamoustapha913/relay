@@ -114,6 +114,8 @@ const limits = {
   complex: 2,
 };
 type Row = Attempt & {
+  saved?: {verified:boolean};
+  supplemental?: boolean;
   category: string;
   complexity: string;
   timing?: ReturnType<typeof profile>;
@@ -139,6 +141,9 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
     Array.isArray(legacy.failures) && !legacy.failures.length).length;
   if (existing.length) check("quality.measuredPreservation",100*preserved >= 99*existing.length);
   check("verification.incorrect", m.incorrect === 0);
+  const finished=rows.filter(r=>r.mode==="relay" && r.status==="done");
+  if(finished.some(r=>!r.saved)) missing.push("memory.checkpoints");
+  check("memory.reopened",finished.every(r=>!r.saved||r.saved.verified===true));
   check("autonomy.completion", m.completion >= 95);
   check("autonomy.preapproval", m.planningFailures <= 1);
   check("tokens.total", m.tokens <= 1.5);
@@ -148,6 +153,7 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
   check("speed.planning", e.planningPercent <= 20);
   const ids = new Set(rows.map((r) => r.task));
   check("campaign.tasks", ids.size === 50);
+  check("campaign.core", rows.every(r => !r.supplemental));
   check(
     "campaign.configuration",
     rows.every(

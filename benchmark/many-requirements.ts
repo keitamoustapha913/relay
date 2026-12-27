@@ -1,3 +1,4 @@
+import { entries, many } from "./many-fixture.ts";
 // Independent byte comparison and saved requirement audit for one large goal.
 import { spawn } from "node:child_process";
 import {
@@ -20,25 +21,7 @@ const store = checkpoints(
   process.env.CODEX_HOME ?? join(homedir(), ".codex"),
   cwd,
 );
-const entries =
-  "alder birch cedar dogwood elm fir ginkgo hazel ivy juniper kelp larch maple nettle oak pine quince rose sage thyme umber violet willow xylem yarrow zinc basil clover dill fern"
-    .split(" ")
-    .map((name, i, all) => {
-      const file = name + ".txt",
-        value = all[(i * 7 + 11) % all.length];
-      return {
-        file,
-        value,
-        clause:
-          "File " +
-          file +
-          " must contain exactly " +
-          JSON.stringify(value) +
-          ".",
-      };
-    });
-assert.equal(entries.length, 30);
-const request = entries.map((e) => e.clause).join(" ");
+const request = many.prompt;
 const child = spawn(
   process.execPath,
   [join(import.meta.dirname, "../src/agent.ts")],

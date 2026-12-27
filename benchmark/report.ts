@@ -1,3 +1,5 @@
+import {savedAudit} from "./saved-audit.ts";
+import {entries,many} from "./many-fixture.ts";
 import {reviewActivity} from "./review-activity.ts";
 import {planningReads,scopedWorker} from "./planning-reads.ts";
 import { boundaries, legacyCalls } from "./boundaries.ts";
@@ -8,7 +10,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
-import { tasks, verifyTask } from "./tasks.ts";
+import { comparisonTasks as tasks, verifyTask } from "./tasks.ts";
 import { milestones, type Attempt } from "./milestones.ts";
 
 type RecordInfo = Omit<Attempt, "fresh" | "cached" | "output" | "requests" | "quality"> & {
@@ -198,8 +200,10 @@ function report(dir: string) {
     return {
       ...a,
       category: task.category,
+      supplemental: task === many || undefined,
       complexity: task.complexity,
       completion,
+      saved: a.mode==="relay" ? savedAudit(cwd,task===many?{prompt:many.prompt,clauses:entries.map(e=>e.clause)}:undefined) : undefined,
       timing,
       reviewDiagnostics: timing ? reviewDiagnostics(log) : undefined,
       inspections: timing ? inspectionRounds(log, a) : undefined,

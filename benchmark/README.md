@@ -1363,3 +1363,34 @@ Development measurements from isolated Relay projects using Astra medium, worksp
 | Local proposal, grouped and distinct predicates | 49.642 | 161.077 | 6 | 155782 | 30/30 | 270/270 | yes |
 
 A separate development attempt was stopped before approval because it compared the permission display wording instead of using the existing workspace-only flag. The intermediate run marked 30 distinct direct checks as duplicates. After rechecking, four short results were compared against display labels. The final run separated the compiled predicates, kept all 240 counterexamples and 30 direct checks and used one discovery review. The separate short-output trace fix postdates the final run and was tested with an authentic observation, a copied label and changed file contents. Grouping and local proposal remain experimental. The default parser can now recognize complete rule lists and preserves the existing individual contract checks.
+
+### Paired 30-requirement comparison
+
+Run `RELAY_FILE_EXAMPLES=1 node benchmark/run.ts many` and repeat with
+`RELAY_CONTINUOUS=1` added. Run `node benchmark/report.ts <campaign-directory>`
+after each campaign. This supplemental case cannot replace a core task. The
+report reopens each Relay checkpoint, reassesses completion and checks that
+each exact clause has a distinct mandatory requirement with a passed direct
+check. Missing or invalid saved work prevents final certification. External
+file checks remain separate.
+
+These campaigns overlapped on one machine using Astra medium, workspace
+permissions and a separate read-only Luna inspector for Relay. Both Relay
+variants used the experimental list proposal. The standard runner fixed
+continuous execution off before that choice became an explicit recorded option.
+Values are per-trial means, including cached input and all roles.
+
+| Configuration | Correct | Completed correctly | Tokens | Seconds | Requests |
+|---|---:|---:|---:|---:|---:|
+| CLI paired with standard | 3/3 | 3/3 | 29578 | 13.51 | 2 |
+| [Relay standard](many-standard.json) | 3/3 | 3/3 | 156854 | 167.33 | 6 |
+| CLI paired with continuous | 3/3 | 3/3 | 29526 | 13.24 | 2 |
+| [Relay continuous](many-continuous.json) | 3/3 | 3/3 | 182734 | 134.26 | 6.67 |
+
+All six Relay sessions reopened with 30 exact matches, 270 passed checks,
+zero gaps and no pending messages. Continuous execution averaged 19.8% less
+time and 16.5% more tokens than standard reporting. Its third trial made
+five worker requests instead of three, with 165713 cached worker input tokens
+versus 81860 and 81755. Planner and inspector request counts stayed constant.
+Both variants exceeded the 1.5× limits. Three repeats of one task cannot
+establish a general speed advantage.
