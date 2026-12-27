@@ -1440,3 +1440,24 @@ other workers used three requests each and about 60800 cached input tokens.
 All three plans used two requests. Planning took 25.13% of elapsed time,
 above the 20% target. The remaining gaps include 4.53× CLI tokens and 8.46×
 CLI time. This is a supplemental development comparison on one task.
+
+### Experiment retained outside the runtime — grouping compatible edits
+
+In a disposable checkout of af74bee apply [the experiment](many-batch.patch)
+with `git apply benchmark/many-batch.patch`, then repeat the overlapping
+readings command above with `RELAY_BATCH_HINT=1`. The extra instruction
+suggested grouping compatible edits, keeping independently witnessed reads
+and checking the final inventory in the same model turn when feasible.
+
+| Three runs, means | Correct and complete | Tokens | Seconds | Requests |
+|---|---:|---:|---:|---:|
+| Paired CLI | 3/3 | 29593 | 13.39 | 2 |
+| Previous overlapping readings | 3/3 | 133632 | 107.01 | 6.33 |
+| [Extra guidance](many-batch.json) | 3/3 | 145178 | 101.57 | 6.67 |
+
+All three checkpoints reopened with 30 exact requirements and 270 passes.
+The first worker used two tool calls including a separate final inventory.
+The other two used three each. No exact duplicate tool calls were reported.
+The 5.1% lower elapsed time came with 8.6% more tokens. This small sample
+does not establish a repeatable advantage. The experiment was removed from
+the runtime. A final inventory was part of the plan and remains required.

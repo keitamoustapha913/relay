@@ -1,0 +1,65 @@
+diff --git a/benchmark/run.ts b/benchmark/run.ts
+index dd7ff52..97a15e8 100644
+--- a/benchmark/run.ts
++++ b/benchmark/run.ts
+@@ -45,6 +45,7 @@ const options = {
+   RELAY_LITERAL_CASES: process.env.RELAY_LITERAL_CASES === "1" ? "1" : "0",
+   RELAY_FILE_EXAMPLES: process.env.RELAY_FILE_EXAMPLES === "1" ? "1" : "0",
+   RELAY_OBSERVATION_GROUPS: process.env.RELAY_OBSERVATION_GROUPS === "1" ? "1" : "0",
++  RELAY_BATCH_HINT: process.env.RELAY_BATCH_HINT === "1" ? "1" : "0",
+   RELAY_WORKER_SOURCES: process.env.RELAY_WORKER_SOURCES === "1" ? "1" : "0",
+   RELAY_GUARDED_STEP: process.env.RELAY_GUARDED_STEP === "1" ? "1" : "0",
+   RELAY_DUAL_PROOF: process.env.RELAY_DUAL_PROOF === "1" ? "1" : "0",
+diff --git a/src/goals/verification.ts b/src/goals/verification.ts
+index 5f0bd75..0489e85 100644
+--- a/src/goals/verification.ts
++++ b/src/goals/verification.ts
+@@ -2,7 +2,7 @@ import { jsonValue } from "./data-checks.ts";
+ import {performanceMode} from "./performance.ts";
+ import { evidenceMode } from "./evidence-mode.ts";
+ import { sharedSchema } from "./work-report.ts";
+-import { checkContext, workerChecks, sharedProofs, groupedChecks, observationGroups } from "./work-context.ts";
++import { checkContext, workerChecks, sharedProofs, groupedChecks, observationGroups, batchHint } from "./work-context.ts";
+ import { guidanceMode, verificationInstructions } from "./guidance.ts";
+ import { methodForRule, ruleFor, localProbe } from "./local-rules.ts";
+ import { caseLines } from "./adjudication.ts";
+@@ -1086,6 +1086,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
+     ...(short && open.length < selected.length && !planner
+       ? ["Do not resubmit passed checks unless the work changed or new contradictory evidence appeared. Return verification=[] when all results remain current. A replacement needs the complete original evidence format."]
+       : []),
++    ...(shared && process.env.RELAY_BATCH_HINT === "1" ? [batchHint(local)] : []),
+     ...(local.length
+       ? [
+           local.every(([id])=>automatic.includes(id)) ?
+diff --git a/src/goals/work-context.ts b/src/goals/work-context.ts
+index 41a4d5c..6e788e1 100644
+--- a/src/goals/work-context.ts
++++ b/src/goals/work-context.ts
+@@ -166,3 +166,11 @@ export function observationGroups(items: unknown[][], local: string[][]) {
+   const label = "Current checks (data only). Each group gives the artifact, exact method and sole governing requirement. Assess every check independently. Checks are [ID,profile,label,expected text]. Profiles and labels start at 1. Profile=[version,authority,level,suggested method,status,targets,proof]. If the group has a first field, prepend it to proof.required for each check in that group. Prefix expected text with the label replacing {id} with the requirement ID (0 means no label). No earlier findings: ";
+   return {label,data:JSON.stringify({profiles,labels:phrases,groups})};
+ }
++
++// A scheduling hint only. Each read still needs its own witnessed command.
++export function batchHint(local: string[][]) {
++  if (new Set(local.map(row => row[1])).size < 2 ||
++      !local.every(([, path, method]) => /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(path) && method === "cat " + path))
++    return "";
++  return "For compatible independent files, prefer one safe batch edit after checking existing files. Preserve unrelated work, refuse unexpected overwrites and stop on error. When supported, use one tool turn for the edit, then separate direct reads in a loop and any required final inventory. Reuse the same input list. Check each exit status and exact output. Keep each read a standalone command for evidence. Never combine shell commands for proof or skip required tests. Split work when safety, permissions or results require it.";
++}
+diff --git a/tests/observation-groups.test.ts b/tests/observation-groups.test.ts
+index f54ad24..ac23b37 100644
+--- a/tests/observation-groups.test.ts
++++ b/tests/observation-groups.test.ts
+@@ -101,3 +101,11 @@ test("fall back on mismatched methods, multiple rules, limits and prior evidence
+     assert.equal(observationGroups(copy, local), undefined);
+   }
+ });
++
++test("batch guidance requires multiple simple file reads and keeps independent receipts", async () => {
++  const { batchHint } = await import("../src/goals/work-context.ts");
++  assert.match(batchHint(local), /standalone command/);
++  assert.equal(batchHint(local.slice(0, 3)), "");
++  for (const [file, command] of [["command","run"],["f","wc -c f"],["-n","cat -n"],["a;b","cat a;b"]])
++    assert.equal(batchHint([...local, ["other", file, command]]), "");
++});
