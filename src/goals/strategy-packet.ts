@@ -33,14 +33,48 @@ export function strategyPacket(
   const index = new Map<string, number>();
   for (const [text, n] of counts)
     if (n > 1 && text.length >= 12) index.set(text, index.size);
-  if (!index.size) return plain;
+
   for (const field of fields)
     for (const [i, text] of field.entries()) {
       const n = index.get(text);
       if (n !== undefined) (field as (number | string)[])[i] = n;
     }
-  const packed =
-    "In each check [expected,method,proof], numbers ONLY inside proof.required and proof.faults refer to proofText starting at 0. Read every entry in order for that check. Other numbers are literal.\n" +
-    JSON.stringify({ ...base, proofText: [...index.keys()], batch: rows });
-  return packed.length < plain.length ? packed : plain;
+  const guidance = index.size
+    ? "In each check [expected,method,proof], numbers ONLY inside proof.required and proof.faults refer to proofText starting at 0. Read every entry in order for that check. Other numbers are literal.\n"
+    : "";
+  const data = {
+    ...base,
+    ...(index.size ? { proofText: [...index.keys()] } : {}),
+    batch: rows,
+  };
+  const packed = guidance + JSON.stringify(data);
+  const previous = packed.length < plain.length ? packed : plain;
+
+  // Multiple requirements can own the same workflow check. Reference the
+  // whole tuple only when the outcome, method and proof are identical.
+  const groups = (rows as { checks: unknown[][] }[]).map((row) =>
+    row.checks.map((check) => JSON.stringify(check)),
+  );
+  const seen = new Set<string>();
+  const repeated = new Map<string, number>();
+  for (const group of groups)
+    for (const key of group) {
+      if (seen.has(key) && !repeated.has(key)) repeated.set(key, repeated.size);
+      seen.add(key);
+    }
+  if (!repeated.size) return previous;
+  const sharedChecks = Array.from(repeated.keys(), (key) => JSON.parse(key));
+  const batchRefs = (rows as { checks: unknown[][] }[]).map((row, i) => ({
+    ...row,
+    checks: row.checks.map((check, j) =>
+      repeated.has(groups[i][j])
+        ? { shared: repeated.get(groups[i][j]) }
+        : check,
+    ),
+  }));
+  const pooled =
+    "An object {shared:n} in checks stands for the entire check sharedChecks[n] (zero-based). Evaluate it for EACH listed owner.\n" +
+    guidance +
+    JSON.stringify({ ...data, sharedChecks, batch: batchRefs });
+  return pooled.length < previous.length ? pooled : previous;
 }

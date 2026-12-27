@@ -42,3 +42,40 @@ test("unsupported, short and already indexed proofs use the ordinary representat
   ])
     assert.equal(strategyPacket(batch), JSON.stringify({ batch }));
 });
+test("shared workflow checks round trip per owner without merging different obligations", () => {
+  const check = (method: string, depth: number) => [
+    "Report the result for every input",
+    method,
+    {
+      depth,
+      required: ["Read the full result without relying on the builder"],
+      faults: ["An input is missing from the result"],
+    },
+  ];
+  const batch = Array.from({ length: 7 }, (_, i) => ({
+    id: "R" + i,
+    checks: [
+      check("scenario", 2),
+      check("logical", i + 1),
+      check("scenario", 2),
+    ],
+  }));
+  const before = structuredClone(batch);
+  const packet = strategyPacket(batch);
+  const data = JSON.parse(packet.split("\n").at(-1)!);
+  assert.equal(data.sharedChecks.length, 1);
+  for (const row of data.batch) {
+    row.checks = row.checks.map((item: { shared?: number }) =>
+      structuredClone(
+        item.shared === undefined ? item : data.sharedChecks[item.shared],
+      ),
+    );
+    for (const tuple of row.checks)
+      for (const key of ["required", "faults"])
+        tuple[2][key] = tuple[2][key].map((v: unknown) =>
+          typeof v === "number" ? data.proofText[v] : v,
+        );
+  }
+  assert.deepEqual(data.batch, before);
+  assert.deepEqual(batch, before);
+});

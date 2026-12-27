@@ -925,3 +925,19 @@ unknown/fail/unknown for the second command. Totals were 11669 tokens
 and 31.133 seconds before, 11634 tokens and 30.117 seconds after. This
 tests a single review stage with real commands and synthetic reports.
 It does not measure autonomous completion after the changes.
+
+### Shared workflow review replay
+
+With RELAY_STRATEGY_PACKET=1, identical whole checks can now be referenced
+by several owners. The first median-common trial had 54 owner/check entries
+and 33 distinct tuples. Replaying the two saved strategy batches together
+with their original scope, request and examples reduced the two Luna inputs
+from 15,973 + 8,301 characters to 14,584 characters. The same seven IDs
+were accepted in one fresh read-only Luna review (7,307 total tokens,
+8.87 seconds, versus 13,795 tokens in the original two sessions).
+Replacing the first odd-length expectation with the smallest value instead
+of the middle value produced needs_revision for R001 and acceptance for
+the other six IDs (7,380 tokens, 10.78 seconds). This is one isolated
+comparison and a negative control. It does not measure total planning
+or end-to-end performance. The format is opt-in and does not change
+the saved contracts or the independent reading threshold.
