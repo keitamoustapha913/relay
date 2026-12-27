@@ -1,3 +1,4 @@
+import { withinMethodBudget } from "./shell-argument.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { witness } from "./witness.ts";
 import { createHash } from "node:crypto";
@@ -225,7 +226,7 @@ export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evid
     at: Date.now(),
     ...(item.cwd ? { cwd: item.cwd } : {}),
     ...(Object.keys(details).length ? { details } : {}),
-    ...(method && method.length <= 1600 && safeText(method) ? { method } : {}),
+    ...(method && (command ? withinMethodBudget(method) : method.length <= 1600) && safeText(method) ? { method } : {}),
     ...(failed ? { failed: true } : {}),
     ...(data.trim().length > 1600 || (command && item.exitCode == null) ? { incomplete: true } : {}),
     artifact:

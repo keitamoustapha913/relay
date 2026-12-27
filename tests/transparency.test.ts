@@ -522,3 +522,39 @@ test("printed labels do not invent input files, while real paths with spaces rem
     assert.ok(trace(method.replace("'full main.cjs'", "fs.readFileSync('full main.cjs')")).gaps.length);
   }
 });
+
+test("literal shell rendering can add bytes without dropping the actual command or expanding proof limits", async t => {
+  const {withinMethodBudget} = await import("../src/goals/shell-argument.ts");
+  const {eventId} = await import("../src/goals/witness.ts");
+  const prior = process.env.RELAY_RENDERED_METHOD;
+  t.after(() => {
+    if (prior === undefined) delete process.env.RELAY_RENDERED_METHOD;
+    else process.env.RELAY_RENDERED_METHOD = prior;
+  });
+  const project = { files: new Map([["input.txt","data"]]), stamps: new Map(), limited:false };
+  const render = (s:string) => '/bin/bash -lc "' + s.replace(/["\\$`]/g,c=>'\\'+c) + '"';
+  const base = `timeout --foreground --signal=KILL 90s python3 -Bu -c 'print(open("input.txt").read())`;
+  const cmd = base + '\n# ' + '"'.repeat(1600 - base.length - 4) + "'";
+  const wrapped = render(cmd);
+  const proof = (command:string, aggregatedOutput="observed test result") => toolEvidence({
+    type:"commandExecution", cwd:home, exitCode:0, status:"completed", command, aggregatedOutput
+  }, "workspace-write");
+  assert.equal(cmd.length,1600);
+  assert.ok(wrapped.length > 1600);
+  process.env.RELAY_RENDERED_METHOD="0";
+  assert.equal(proof(wrapped)?.method,undefined);
+  process.env.RELAY_RENDERED_METHOD="1";
+  const evidence=proof(wrapped)!;
+  assert.equal(evidence.method,wrapped);
+  assert.ok(eventId(evidence));
+  const trace = traceMethod(project,{method:wrapped,output:evidence.text});
+  assert.deepEqual(trace.gaps,[]);
+  assert.deepEqual(trace.inputs.map(([name])=>name),["input.txt"]);
+  assert.equal(proof(render(cmd.replace("input.txt",".env"))),undefined);
+  assert.equal(proof(wrapped,"x".repeat(1601))?.incomplete,true);
+  for (const bad of [wrapped+" && true",wrapped.slice(0,-1),wrapped.replace("input.txt","$(pwd)"),render(cmd+" "),cmd+" "]) {
+    assert.equal(withinMethodBudget(bad),false);
+    assert.equal(proof(bad)?.method,undefined);
+  }
+  assert.ok(traceMethod(project,{method:render(cmd.replace("input.txt","other.py")),output:evidence.text}).gaps.length);
+});

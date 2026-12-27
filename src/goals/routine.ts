@@ -2,17 +2,8 @@ import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { commandResult, digest, type Evidence, type Snapshot } from "./evidence.ts";
 
-// Recognize a single shell-wrapped command as data. Never evaluate shell text.
-export function commandText(raw: string) {
-  const match = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c '(.*)'$/s.exec(raw);
-  if (!match) {
-    // Codex uses double quotes when the command itself contains single quotes.
-    // Accept one literal argument only. Reject expansions and trailing shell syntax.
-    const literal = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c "((?:[^"\\$`]|\\["\\$`])*)"$/.exec(raw);
-    return literal ? literal[1].replace(/\\(["\\$`])/g, "$1") : raw;
-  }
-  return match[1].replaceAll(`'"'"'`, "'").replaceAll("'\\''", "'");
-}
+import { commandText } from "./shell-argument.ts";
+export { commandText };
 const direct = /^(?:cat|wc -[cl]+|stat -c %[as]) (?:-- )?[\w][\w./-]*$/;
 
 // Repeated identical reads are one receipt, never independent methods. Keep

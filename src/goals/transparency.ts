@@ -3,7 +3,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, join, relative, isAbsolute, normalize } from "node:path";
 import { digest, safeText, type Snapshot } from "./evidence.ts";
-import { commandText } from "./routine.ts";
+import { traceArgument } from "./shell-argument.ts";
 import { safeFile } from "../adaptive/schedule.ts";
 
 export type Reading = {
@@ -104,26 +104,6 @@ function totals(text: string, path: string) {
   return result;
 }
 
-// Codex can split a single shell argument at !, e.g. "prefix"'!flag'"suffix".
-// Decode only adjacent literal segments, for tracing only. Never change the
-// authenticated command or use reconstructed text as an execution receipt.
-function traceArgument(raw: string) {
-  const decoded = commandText(raw);
-  if (decoded !== raw) return decoded;
-  const prefix = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c /.exec(raw);
-  if (!prefix || raw.length > 1600) return raw;
-  const part = /"((?:[^"\\$`]|\\["\\$`])*)"|'([^']*)'/y;
-  let index = prefix[0].length, value = "";
-  while (index < raw.length) {
-    part.lastIndex = index;
-    const match = part.exec(raw);
-    if (!match) return raw;
-    value += match[2] ?? match[1].replace(/\\(["\\$`])/g, "$1");
-    index = part.lastIndex;
-  }
-  return value;
-}
-
 export function traceMethod(project: Snapshot, reading: Reading, artifact = "", focus = ""): Trace {
   const trace: Trace = { files: [], inputs: [], gaps: [], independent: [] };
   const command = shell(reading.method);
@@ -172,8 +152,16 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
       ? traceArgument(reading.method) : reading.method;
     const literalShell = decoded !== reading.method || reading.method === command ||
       /^(?:\S*\/)?(?:bash|sh|zsh)\s+-[lc]+\s+'(?:[^']|'\\'')*'$/.test(reading.method);
-    const program = decoded !== reading.method ? decoded : line;
-    const inline = literalShell && depth===0 && program.length <= 1600 && program.match(
+    const literal = decoded !== reading.method ? decoded : line;
+    // Trace an inline interpreter inside a literal timeout invocation without
+    // removing its options from the authenticated method seen by the reviewer.
+    const program = process.env.RELAY_RENDERED_METHOD === "1" && literal.length <= 1600
+      ? literal.replace(/^timeout[ \t]+(?:(?:--foreground|--signal=[A-Za-z0-9]+|-s[ \t]+[A-Za-z0-9]+)[ \t]+)*\d+(?:\.\d+)?[smhd]?[ \t]+/, "")
+      : literal;
+    const traced = process.env.RELAY_RENDERED_METHOD === "1"
+      ? program.replace(/^(python(?:\d+(?:\.\d+)?)?)[ \t]+-[Bu]+[ \t]+-c[ \t]+/, "$1 -c ")
+      : program;
+    const inline = literalShell && depth===0 && program.length <= 1600 && traced.match(
       /^(?:node(?:js)?[ \t]+(?:-e|-p|--eval)|python(?:\d+(?:\.\d+)?)?[ \t]+-c|(?:ruby|perl)[ \t]+-e)[ \t]+(?:'((?:[^']|'\\''|'"'"')+)'|"((?:[^"\\$`]|\\["\\nrt()])+)")[ \t]*$/,
     );
     if (inline) {
@@ -197,6 +185,8 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
         gap("Nested commands require a direct check");
       return;
     }
+    if (depth===0 && reading.method.length > 1600)
+      gap("A longer rendered method needs a traceable literal program");
     const segments = line.split(/\s*(?:&&|;|\|\|?|\n)\s*/);
     if (segments.length > 16) gap("Long command chain needs a focused check");
     for (const segment of segments.slice(0, 16)) {
