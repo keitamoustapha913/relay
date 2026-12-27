@@ -702,3 +702,30 @@ requirement, which is why they are marked outdated. Neither path left a
 pending inspection. The order of the two conditions was reversed for
 the out-of-order file. This is one trial per file and measures only the
 review stage. The previous one-line guide campaign was not rerun here.
+
+## Whole-task check of combined review
+
+[Three new pairs](guide-joint.json) ran with `RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts guide`.
+Totals below exclude measured approval waits. The earlier sample is the
+guide subset of [the prior campaign](shared-results.json). Multiple changes
+and model variability prevent attributing elapsed differences to batching.
+
+| System | Correct and complete | Requests | Tokens | Seconds |
+|---|---:|---:|---:|---:|
+| Earlier Relay | 3/3 | 21 | 308948 | 412.300 |
+| Current Relay | 3/3 | 19 | 309871 | 434.545 |
+| Concurrent CLI | 3/3 | 6 | 85909 | 27.756 |
+
+Trials 1 and 3 combined reviews. Relay generated 20–22 checks per file.
+Planning took 33.1%, execution 31.1% and inspection 35.5%. The last
+worker response intervals alone totaled 95.803 seconds. Combining two
+requests did not deliver an overall token or time improvement here.
+
+The activity fields measure wall time between usage notifications from
+turn start, including transport and tools. Joint tokens are already in
+inspector usage. Tool counts use native call items within each session.
+An identical call can be justified, and one call can run many commands.
+Unmatched calls have no subsequent usage record in their turn. Of 18,641
+Relay output tokens, 17,733 came from responses without tool calls,
+including substantive planning and review. This is diagnostic information,
+not an estimate of unnecessary work or a pass on the repetition targets.

@@ -160,3 +160,50 @@ test("read-only workers with a scoped writer still count toward execution cost",
   assert.equal(planningReads([data]).requests,0);
   assert.throws(()=>usage(info,[meta+"\n"+session("b")]));
 });
+
+test("activity report separates request intervals, planner shutdown and joint response costs", async () => {
+  const { activityProfile } = await import("../benchmark/profile.ts");
+  const usage = { fresh: 8, cached: 4, input: 12, output: 6, observations: 2, intervalMs: 10 };
+  const log = [
+    { stage: "planner.usage", ...usage },
+    { stage: "planner.close.end", ms: 5 },
+    { stage: "worker.usage", ...usage },
+    { stage: "worker.usage", ...usage, intervalMs: 12 },
+    { stage: "inspection.joint", tokens: 30, ignored: "private" },
+  ]
+    .map((row) => "relay-metric " + JSON.stringify(row))
+    .join("\n");
+  const result = activityProfile(log)!;
+  assert.deepEqual(result.planner, [{ ms: 10, fresh: 8, cached: 4, output: 6, observations: 2 }]);
+  assert.deepEqual(
+    result.worker.map((i) => i.ms),
+    [10, 12],
+  );
+  assert.deepEqual(result.plannerCloseMs, [5]);
+  assert.deepEqual(result.jointResponseTokens, [30]);
+  assert.ok(!JSON.stringify(result).includes("private"));
+  assert.equal(activityProfile(""), undefined);
+  assert.throws(() => activityProfile(log.replace('"input":12', '"input":10')));
+  assert.throws(() => activityProfile(log.replace('"ms":5', '"ms":-1')));
+});
+
+test("tool diagnostics distinguish repeated calls, tool results and non-tool responses", async () => {
+  const { toolActivity } = await import("../benchmark/profile.ts");
+  const item = (type: string) =>
+    JSON.stringify({
+      type: "response_item",
+      payload: { type, name: "exec", input: "private" },
+    });
+  const call = item("custom_tool_call");
+  const usage = session("a").split("\n")[1];
+  const result = toolActivity([
+    [call, call, usage, item("custom_tool_call_output"), usage].join("\n"),
+    [call, usage, call].join("\n"),
+  ]);
+  assert.deepEqual(result, {
+    invocations: 4,
+    repeated: 2,
+    unmatched: 1,
+    outputTokens: { withTools: 4, withoutTools: 2 },
+  });
+});

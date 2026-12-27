@@ -143,3 +143,65 @@ export function inspectionRounds(log: string, a: { start: number; elapsedMs: num
   }
   return rounds;
 }
+
+// A usage notification closes the interval since turn start or the previous
+// notification. It can include local tool work and transport. Native session
+// records, not these notifications, determine the billed token totals.
+export function activityProfile(log: string) {
+  type Interval = { ms:number; fresh:number; cached:number; output:number; observations:number };
+  const planner:Interval[] = [], worker:Interval[] = [];
+  const closes:number[] = [], joint:number[] = [];
+  const count = (value:unknown) => {
+    if(typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+      throw Error("Invalid activity measurement");
+    return value;
+  };
+  for (const entry of log.matchAll(/relay-metric (\{[^\n]+?\})/g)) {
+    const row = JSON.parse(entry[1]);
+    if(row.stage==="planner.close.end") closes.push(count(row.ms));
+    if(row.stage==="inspection.joint") joint.push(count(row.tokens));
+    if(row.stage!=="planner.usage" && row.stage!=="worker.usage")continue;
+    const fresh=count(row.fresh),cached=count(row.cached);
+    if(fresh+cached!==count(row.input))throw Error("Inconsistent input counts");
+    (row.stage==="planner.usage"?planner:worker).push({
+      ms:count(row.intervalMs),fresh,cached,output:count(row.output),observations:count(row.observations)
+    });
+  }
+  if(!planner.length && !worker.length && !closes.length && !joint.length)return;
+  return {planner,worker,plannerCloseMs:closes,jointResponseTokens:joint};
+}
+
+// A repeated invocation can be a legitimate regression check. Count exact
+// matches for investigation only. Never include the invocation in the report.
+export function toolActivity(sessions: string[]) {
+  let invocations = 0, repeated = 0, withTools = 0, withoutTools = 0;
+  let unmatched = 0;
+  for (const session of sessions) {
+    const seen = new Set<string>();
+    let pending = 0;
+    for (const line of session.trimEnd().split("\n")) {
+      const { type, payload } = JSON.parse(line);
+      if (type === "turn_context") {
+        unmatched += pending;
+        pending = 0;
+      }
+      if (type === "response_item" && /^(custom_tool_call|function_call|web_search_call|local_shell_call)$/.test(payload.type)) {
+        invocations++;
+        pending++;
+        const args = payload.input ?? payload.arguments ?? payload.action;
+        if (args === undefined || args === null) continue;
+        const key = JSON.stringify([payload.type, payload.namespace, payload.name, args]);
+        if (seen.has(key)) repeated++;
+        seen.add(key);
+      }
+      if (type === "token_usage_record") {
+        const output = payload.usage.output_tokens;
+        if (pending) withTools += output;
+        else withoutTools += output;
+        pending = 0;
+      }
+    }
+    unmatched += pending;
+  }
+  return { invocations, repeated, unmatched, outputTokens: { withTools, withoutTools } };
+}
