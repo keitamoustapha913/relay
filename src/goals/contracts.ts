@@ -16,6 +16,9 @@ export const capabilities = [
   "reset",
 ] as const;
 type Capability = (typeof capabilities)[number];
+export function needsActionEvidence(required: readonly Capability[]) {
+  return required.some((c) => ["interact", "monitor", "perturb", "reset"].includes(c));
+}
 // These are observation profiles. A named profile is never evidence that
 // the tool is installed or that any of its capabilities were exercised.
 export const profiles = {

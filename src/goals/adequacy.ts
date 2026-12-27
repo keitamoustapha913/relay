@@ -10,7 +10,7 @@ import {metric,fitsReview,standardReviewLimit,performanceMode,groupReviews} from
 import { enabled } from "./optimizations.ts";
 import { factBook } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
-import { core } from "./contracts.ts";
+import { core, needsActionEvidence } from "./contracts.ts";
 import { ruleFor, localProbe } from "./local-rules.ts";
 import { observeLocal } from "./local-observation.ts";
 import { literalFile, literalVerdict } from "./literal-file.ts";
@@ -969,7 +969,7 @@ export async function evaluateMethods(
       if (
         primary.plainRead &&
         (!secondary || secondary.plainRead) &&
-        r.contract.capabilities.some((c) => ["interact", "monitor", "perturb", "reset"].includes(c))
+        needsActionEvidence(r.contract.capabilities)
       ) {
         audit.verdict = uncertain("Reading a file alone cannot prove the required actions.");
         continue;

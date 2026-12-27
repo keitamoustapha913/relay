@@ -1492,3 +1492,22 @@ test("the reviewer can distinguish separate duties quoted from one sentence acro
   assert.equal(seen,1);
   assert.equal(s.review!.readiness!.state,"retry");
 });
+
+test("action evidence guidance follows the review rule before the worker acts", async (t) => {
+  const { verificationGuide } = await import("../src/goals/verification.ts");
+  const old = process.env.RELAY_RECEIPT_INDEX;
+  t.after(() => {
+    if (old === undefined) delete process.env.RELAY_RECEIPT_INDEX;
+    else process.env.RELAY_RECEIPT_INDEX = old;
+  });
+  process.env.RELAY_RECEIPT_INDEX = "1";
+  const x = start();
+  assert.doesNotMatch(verificationGuide(x.goal), /Capture live evidence/);
+  const part = x.s.requirements![0].meaning!.formalization!.parts[0];
+  x.c.method = part.method = "scenario";
+  part.strategy = { ...strategy, kind: "functionality", surfaces: ["terminal"], depth: 2 };
+  assert.ok(verificationGuide(x.goal).includes("Capture live evidence for " + x.c.id));
+  assert.doesNotMatch(verificationGuide(x.goal, true), /Capture live evidence/);
+  process.env.RELAY_RECEIPT_INDEX = "0";
+  assert.doesNotMatch(verificationGuide(x.goal), /Capture live evidence/);
+});

@@ -7,7 +7,7 @@ import { guidanceMode, verificationInstructions } from "./guidance.ts";
 import { methodForRule, ruleFor, localProbe } from "./local-rules.ts";
 import { caseLines } from "./adjudication.ts";
 import { runGap, failureFor } from "./witness.ts";
-import { contract, compactContract } from "./contracts.ts";
+import { contract, compactContract, needsActionEvidence } from "./contracts.ts";
 import { noNewEvidence, violated, accepted, advice, attach, describe, replayed, userEvidence, type Audit } from "./adequacy.ts";
 import { binding, expectation, proofs } from "./methods.ts";
 import type { Evidence as ToolEvidence } from "./evidence.ts";
@@ -933,11 +933,15 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
   const spec = goal.specification;
   const { rows, gaps } = assessment(spec),
     allowed = verificationScope(goal, steps);
+  const actions: string[] = [];
   const local: string[][] = [];
   const governing = new Map<string, ReturnType<typeof expectation>["rules"][number]>();
   const targets = (c: Check) => {
     const target = expectation(spec, c);
-    const rule = spec.protocol && ruleFor(spec, contract(spec, c));
+    const proof = spec.protocol && contract(spec, c);
+    if (!planner && process.env.RELAY_RECEIPT_INDEX === "1" && proof && needsActionEvidence(proof.capabilities))
+      actions.push(c.id);
+    const rule = proof && ruleFor(spec, proof);
     if (rule && !planner)
       local.push([
         c.id,
@@ -948,7 +952,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
     for (const rule of target.rules) governing.set(rule.id, rule);
     return [
       target.targets,
-      ...(spec.protocol ? [compactContract(contract(spec, c))] : []),
+      ...(proof ? [compactContract(proof)] : []),
       target.rules.map((r) => r.id),
       ...(c.challenge?.limits.length ? [c.challenge.limits] : []),
     ];
@@ -1036,6 +1040,9 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
   );
   return [
     planner ? "" : discoveryGuide(spec),
+    ...(actions.length ? [
+      "Capture live evidence for " + actions.join(", ") + ". A file read alone cannot prove these actions. Cite the actual run in the same turn, including timing when required. Never replay side effects to replace lost evidence. Report any gap."
+    ] : []),
     ...(focused ? ["Recovery: return only unresolved checks with new evidence. If linking failed, correct the reference using a safe current read. Do not redo the original action. If no new evidence is possible, report the limitation."] : []),
     ...(short && open.length < selected.length && !planner
       ? ["Do not resubmit passed checks unless the work changed or new contradictory evidence appeared. Return verification=[] when all results remain current. A replacement needs the complete original evidence format."]
