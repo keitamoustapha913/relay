@@ -1,3 +1,4 @@
+import { groupedLines } from "./line-evidence.ts";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
@@ -43,18 +44,24 @@ function reviewSource(job: { data: string }) {
   return JSON.stringify(source);
 }
 
+export const standardReviewLimit = 16000;
+
 // Allow additional space only for judgments about the same complete evidence.
 // Never expand a repair, a parallel review or the normal case-count limit.
 export function fitsReview(
   batch: { data: string }[],
   size: number,
-  expand: boolean,
+  expand: boolean | "auto",
 ) {
-  if (size <= 16000) return true;
+  if (size <= standardReviewLimit) return true;
   if (!expand || size > 24000 || batch.length < 2 || batch.length > 12)
     return false;
   const key = reviewSource(batch[0]);
-  return !!key && batch.every((job) => reviewSource(job) === key);
+  return (
+    !!key &&
+    batch.every((job) => reviewSource(job) === key) &&
+    (expand !== "auto" || groupedLines(batch) !== undefined)
+  );
 }
 
 // Bring compatible cases together before the existing bounded packet builder.

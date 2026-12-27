@@ -14,6 +14,7 @@ import { lunaReader } from "../src/goals/inspection.ts";
 import { openInspector } from "../src/goals/inspector.ts";
 import type { Goal } from "../src/goals/goal.ts";
 
+const autoTrial = process.argv.includes("--auto");
 const overlapTrial = process.argv.includes("--overlap");
 const evidenceTrial = process.env.RELAY_EVIDENCE_LAST === "1";
 const live = process.argv.includes("--live");
@@ -179,7 +180,8 @@ const extra = [
 async function run(expand: boolean, fixture: typeof inventory) {
   const { name, codes, expected, output, text, wrong } = fixture;
   const other = name !== "inventory";
-  process.env.RELAY_SHARED_BATCH = expand ? "1" : "0";
+  process.env.RELAY_SHARED_BATCH =
+    autoTrial && expand ? "auto" : expand ? "1" : "0";
   const goal: Goal = {
     objective: text,
     step: 0,
@@ -329,7 +331,8 @@ async function run(expand: boolean, fixture: typeof inventory) {
       name,
       expand,
       sizes,
-      ...(process.env.RELAY_LINE_HINTS==="1" && {lineHints:true}),
+      ...(autoTrial && { automatic: expand }),
+      ...(process.env.RELAY_LINE_HINTS === "1" && { lineHints: true }),
       ...(evidenceTrial && { evidenceLast: true }),
       ...(overlapTrial && {
         overlap: process.env.RELAY_OVERLAP_REVIEWS === "1",
@@ -363,7 +366,9 @@ try {
       : process.argv.includes("--extended")
         ? extra
         : [inventory])
-    for (const option of [false, true]) {
+    for (const option of !overlapTrial && sample === extra[1]
+      ? [true, false]
+      : [false, true]) {
       if (overlapTrial)
         process.env.RELAY_OVERLAP_REVIEWS =
           option !== (sample === extra[1]) ? "1" : "0";
@@ -376,7 +381,11 @@ try {
 
 // Negative control. Only rearrange the serialized benchmark copy.
 function evidenceLast(payload: string) {
-  if (!payload.includes("Grouped fact keys by case:") || !payload.includes("Shared values are indexed from 0.")) return payload;
+  if (
+    !payload.includes("Grouped fact keys by case:") ||
+    !payload.includes("Shared values are indexed from 0.")
+  )
+    return payload;
   const start = payload.lastIndexOf("\n") + 1;
   const { shared, cases } = JSON.parse(payload.slice(start));
   const { evidence, ...tables } = shared;

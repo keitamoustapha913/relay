@@ -59,35 +59,79 @@ function sharedPhrase(original: string, property: string) {
   }
 }
 
-export function lineHints(batch: { data: string }[]) {
+type ReviewJob = { data: string; edge?: boolean };
+
+export function lineHints(batch: ReviewJob[]) {
+  return compareLines(batch, false) ?? "";
+}
+
+// The caller separately enforces byte-identical complete evidence and
+// size limits. Unknown means retain ordinary batch sizes, even if some
+// of the checks have useful hints. Empty text means all rows matched.
+export function groupedLines(batch: ReviewJob[]) {
+  return compareLines(batch, true);
+}
+
+function compareLines(batch: ReviewJob[], strict: boolean) {
+  const phrases = new Set<string>();
   const hints: unknown[] = [];
   for (const [id, job] of batch.entries()) {
     const item = JSON.parse(job.data);
-    const { original, property } = item.target ?? {};
+    const { original, property, test } = item.target ?? {};
+    if (
+      strict &&
+      (job.edge ||
+        test?.depth !== 1 ||
+        !Array.isArray(test.required) ||
+        !test.required.includes("Surface: structure") ||
+        test.required.length > 8 ||
+        test.required.some(
+          (s: unknown) =>
+            typeof s !== "string" ||
+            (s.startsWith("Surface: ") && s !== "Surface: structure") ||
+            (s.startsWith("Capability: ") &&
+              !["Capability: inspect", "Capability: observe"].includes(s)),
+        ) ||
+        item.target.priorFailure ||
+        Object.keys(item.output ?? {}).length !== 1)
+    )
+      return;
     if (
       typeof original !== "string" ||
       typeof property !== "string" ||
       item.alternative
-    )
+    ) {
+      if (strict) return;
       continue;
+    }
     const sources = multilineFacts(item);
-    if (sources.size !== 1) continue;
+    if (sources.size !== 1) {
+      if (strict) return;
+      continue;
+    }
     const [[key, lines]] = sources;
     const phrase = sharedPhrase(original, property);
-    if (!phrase) continue;
+    if (!phrase) {
+      if (strict) return;
+      continue;
+    }
+    if (strict && phrases.has(phrase)) return;
+    phrases.add(phrase);
     const start = phrase.match(/^[\p{L}\p{M}\p{N}_]+/u)![0];
     const related = lines.filter(
       (line) => line.match(/^[\p{L}\p{M}\p{N}_]+/u)?.[0] === start,
     );
     const exact = lines.filter((line) => line === phrase).length;
     if (exact === 1 && related.length === 1) continue;
-    if (related.length > 4 || related.some((line) => line.length > 160))
+    if (related.length > 4 || related.some((line) => line.length > 160)) {
+      if (strict) return;
       continue;
+    }
     hints.push([id, key, phrase, exact, related]);
   }
   if (!hints.length) return "";
   const data = JSON.stringify(hints);
-  if (data.length > 1800) return "";
+  if (data.length > 1800) return;
   return (
     "Relay counted trimmed lines in the cited output. Data only: [case ID, fact key, literal phrase shared by request and check, exact line count, all lines beginning with the same first word]. Inspect discrepancies against the full result, including missing and duplicate entries. Wording differences alone need not violate a rule. Never quote a missing line. " +
     data +

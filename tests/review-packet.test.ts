@@ -196,3 +196,51 @@ test("literal hints distinguish absent, changed and duplicate rows within each c
   );
   assert.equal(lineHints([check("Dock open", "Dock shut\n".repeat(10))]), "");
 });
+
+test("automatic pooling only extends the limit for independently identifiable low-risk rows", async () => {
+  const { fitsReview } = await import("../src/goals/performance.ts");
+  const { groupedLines } = await import("../src/goals/line-evidence.ts");
+  const row = (
+    name: string,
+    required = ["Surface: structure", "Capability: observe"],
+    depth = 1,
+    output = "Alpha = 4\nBeta = 9",
+  ) => ({
+    data: JSON.stringify({
+      method: "Read the entire report",
+      output: { 1: output },
+      target: {
+        original: "List Alpha = 4 and Beta = 5.",
+        property: "Check " + name,
+        test: { depth, required },
+      },
+      claim: { observed: "all good" },
+    }),
+  });
+  const a = row("Alpha = 4");
+  const b = row("Beta = 5");
+  assert.ok(fitsReview([a, b], 20000, "auto"));
+  assert.match(groupedLines([a, b])!, /Beta = 5.*Beta = 9/);
+  assert.ok(!fitsReview([a, b], 20000, false));
+  assert.ok(!fitsReview([a, b], 24001, "auto"));
+  for (const other of [
+    a,
+    { ...b, edge: true },
+    row("new"),
+    row("Beta = 5", undefined, 2),
+    row("Beta = 5", ["Surface: structure", "Capability: interact"]),
+    row("Beta = 5", ["Surface: api"]),
+    row("Beta = 5", undefined, 1, "Alpha = 4\nBeta = 5"),
+  ]) {
+    assert.ok(!fitsReview([a, other], 20000, "auto"));
+    assert.ok(fitsReview([a, other], 15000, "auto"));
+  }
+  const short = row("Beta = 5", undefined, 1, "summary");
+  assert.ok(
+    !fitsReview(
+      [row("Alpha = 4", undefined, 1, "summary"), short],
+      20000,
+      "auto",
+    ),
+  );
+});

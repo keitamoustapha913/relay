@@ -5,7 +5,7 @@ import {pathContext} from "./path-context.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { sourceExcerpt } from "./review-error.ts";
-import {fitsReview,performanceMode,groupReviews} from "./performance.ts";
+import {fitsReview,standardReviewLimit,performanceMode,groupReviews} from "./performance.ts";
 import { enabled } from "./optimizations.ts";
 import { factBook } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
@@ -1164,6 +1164,8 @@ export async function evaluateMethods(
   const parallelReview = !!spec.protocol && !!workers?.length;
   if (parallelReview) queue.sort((a,b) => citationCount(a) - citationCount(b));
   const recovering = new Set<Job>();
+  const grouping = process.env.RELAY_SHARED_BATCH ?? "auto";
+  const automatic = grouping === "auto" && process.env.RELAY_LINE_HINTS !== "0";
   const takeBatch = () => {
     const batch = [queue.shift()!];
     let payload = pack(batch);
@@ -1178,7 +1180,7 @@ export async function evaluateMethods(
       if (parallelReview && citationCount(queue[0]) !== citationCount(batch[0])) break;
       const proposed = [...batch, queue[0]];
       const next = spec.protocol ? packet(proposed, pack(proposed)) : pack(proposed);
-      const expand = process.env.RELAY_SHARED_BATCH === "1" && !!spec.protocol && !repair && !parallelReview;
+      const expand = !!spec.protocol && !repair && !parallelReview && (automatic ? "auto" : grouping === "1");
       if (!fitsReview(proposed, next.length, expand)) break;
       payload = next;
       batch.push(queue.shift()!);
@@ -1220,9 +1222,11 @@ export async function evaluateMethods(
         state.calls++;
         if (s) s.calls++;
         const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote);
+        const compare = process.env.RELAY_LINE_HINTS === "1" || (automatic && batch.length > 1 && payload.length > standardReviewLimit);
+        const hints = quote && compare ? lineHints(selection) : "";
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
-          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + (quote && process.env.RELAY_LINE_HINTS==="1" ? lineHints(selection) : "") + hint + body,
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + hints + hint + body,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
           compact ? jointEligible(schema) : schema,
         );

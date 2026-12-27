@@ -635,3 +635,37 @@ controlling for model variability. It does not measure full-task speed
 or establish a general detection rate. The stricter nonempty rejection
 quote check was added during the experiment. A follow-up audit of the
 affected live responses found no mismatched quotes.
+
+### Automatic grouping for low-risk checks of the same output
+
+The default now allows a larger packet with literal hints for a limited
+set of independent checks of the same multiline output. It requires the
+same method and evidence, depth 1, only structural inspection or observation,
+at most eight required citations per check, and distinct phrases traceable
+to the request. An edge challenge, changed evidence, prior failure, repair,
+alternative method, ambiguous phrase or unsupported surface retains the
+ordinary packet limit. No checks are dropped. Even when the group qualifies,
+the larger packet is limited to 12 cases and 24,000 characters before
+instructions. Disabling either shared batching or hints with an explicit
+0 disables automatic expansion. Explicit 1 settings retain their broader
+experimental meanings. This supersedes the earlier off-by-default notes
+only for the eligible subset.
+
+[Controlled paired trial](shared-lines.json) using
+`RELAY_LINE_HINTS=1 RELAY_OVERLAP_REVIEWS=0 node benchmark/inspector-batch.ts --extended --live`
+on the three simulated reports, Luna read-only. Deployment ran larger
+packets first. Each condition used the same checks, output and worker
+claims. The automatic selector subsequently reproduced all three larger
+prompts byte for byte against the live session logs. Run
+`node benchmark/inspector-batch.ts --extended --auto` to check automatic
+selection offline against ordinary packets without forced hints.
+
+| With literal hints | Calls | Tokens | Seconds | Correct accepted | Defects identified | Wrong accepted |
+|---|---:|---:|---:|---:|---:|---:|
+| Ordinary | 6 | 41757 | 102.756 | 27 | 9 | 0 |
+| Larger shared packets | 3 | 27792 | 83.270 | 27 | 9 | 0 |
+
+These are single paired observations per report. They measure review only.
+A separate offline replay of the archived median case order estimated
+26 to 20 packets under forced expansion. The automatic selector excludes
+those deeper behavior checks, so the estimate does not describe the default.

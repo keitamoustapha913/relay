@@ -20,7 +20,7 @@ function sourceHash() {
 }
 const revision = sourceHash();
 const options = {
-  RELAY_LINE_HINTS: process.env.RELAY_LINE_HINTS === "1" ? "1" : "0",
+  RELAY_LINE_HINTS: process.env.RELAY_LINE_HINTS ?? "auto",
   RELAY_OVERLAP_REVIEWS: process.env.RELAY_OVERLAP_REVIEWS === "1" ? "1" : "0",
   RELAY_SECTION_REUSE: process.env.RELAY_SECTION_REUSE === "1" ? "1" : "0",
   RELAY_OUTPUT_QUOTE: process.env.RELAY_OUTPUT_QUOTE === "1" ? "1" : "0",
@@ -33,7 +33,7 @@ const options = {
   RELAY_SHARED_OBSERVATION: process.env.RELAY_SHARED_OBSERVATION === "1" ? "1" : "0",
   RELAY_HISTORY_REVIEW: process.env.RELAY_HISTORY_REVIEW === "1" ? "1" : "0",
   RELAY_SHARED_PROOFS: process.env.RELAY_SHARED_PROOFS === "1" ? "1" : "0",
-  RELAY_SHARED_BATCH: process.env.RELAY_SHARED_BATCH === "1" ? "1" : "0",
+  RELAY_SHARED_BATCH: process.env.RELAY_SHARED_BATCH ?? "auto",
   RELAY_WORKER_TABLE: process.env.RELAY_WORKER_TABLE === "1" ? "1" : "0",
   RELAY_LINKED_PLAN: process.env.RELAY_LINKED_PLAN === "1" ? "1" : "0",
 };
