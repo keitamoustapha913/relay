@@ -81,6 +81,22 @@ export function measurementPlan(c: Pick<Challenge, "focus" | "limits">, meaning?
   const triggers = groups.filter(g => g.role === "when").flatMap(g => g.terms);
   const same = (a: Term, b: Term) => a.field === b.field && a.unit === b.unit &&
     a.operator === b.operator && a.value === b.value;
+  // A saturation operation has two distinct observations. Do not infer it
+  // from an arbitrary maximum (e.g. latency) or from an input condition.
+  const [group] = groups;
+  const [limit] = c.limits;
+  if (meaning && (meaning.kind === "required" || meaning.kind === "constraint") &&
+      groups.length === 1 && group.role === "outcome" && group.join === "all" &&
+      group.terms.length === 1 && c.limits.length === 1 && same(limit, group.terms[0]) &&
+      limit.field.length <= 786 &&
+      ((limit.operator === "<=" && c.focus === "above" && /^\s*(?:cap|clamp)\b/i.test(group.quote)) ||
+       (limit.operator === ">=" && c.focus === "below" && /^\s*(?:set (?:a |the )?floor\b|clamp\b)/i.test(group.quote)))) {
+    return [
+      {...limit, field: "before limit: " + limit.field, stage: "before",
+        instruction: "Measure the actual pre-limit value on the requested side. Show field = value and unit in attempt."},
+      {...limit, stage: "after", measure: "Measure the actual output equal to the bound. Show the result as field = value and unit in observed. Use the same run for both measurements."},
+    ];
+  }
   const applies = meaning?.kind === "required" && triggers.length > 0 &&
     groups.every(g => g.role !== "unless" && g.join === "all") &&
     triggers.every(t => {
@@ -111,9 +127,11 @@ function supportsResult(text: string, t: Term, value: string) {
   const values = [...quantitiesIn(text, t.unit)];
   const field = t.field.trim().toLowerCase().replace(/[_\s]+/g, " ");
   const named = values.filter(({at}) => namesField(text, at, field));
+  if ("stage" in t && !named.length) return false;
   const selected = named.length ? named : values;
   return selected.length > 0 && selected.every(n => {
     const clause = text.slice(0, n.at).split(/[,;\n]/).at(-1)!;
+    if ("stage" in t && t.stage === "after" && /before limit:/i.test(clause)) return false;
     return !/\b(?:expected|planned|target|instead of|should be)\b/i.test(clause) &&
       compare("eq", n.value, value);
   });
@@ -121,13 +139,13 @@ function supportsResult(text: string, t: Term, value: string) {
 
 export function measurementGap({ focus, limits }: Challenge, inputs: Measurement[] | undefined, attempt: string,
   meaning?: Parameters<typeof measurementPlan>[1], observed = "") {
-  const fields = new Map(limits.map((t) => [JSON.stringify([t.field, t.unit]), t]));
+  const plan = measurementPlan({focus, limits}, meaning);
+  const fields = new Map(plan.map((t) => [JSON.stringify([t.field, t.unit]), t]));
   if (!fields.size) return;
   if (!Array.isArray(inputs) || inputs.length !== fields.size)
     return "Record one actual measurement per tested field with the original unit.";
-  const plan = measurementPlan({focus, limits}, meaning);
   for (const t of plan) {
-    const output = "measure" in t;
+    const output = "measure" in t && !!t.measure;
     const hits = inputs.filter((m) => m?.field === t.field && m.unit === t.unit);
     const value = hits[0]?.value;
     if (
@@ -148,6 +166,8 @@ export function measurementGap({ focus, limits }: Challenge, inputs: Measurement
         t.unit +
         " using the original unit."
       );
+    if ("stage" in t && t.stage === "before" && !supportsResult(attempt, t, value))
+      return "Show the actual pre-limit value and unit in the attempt.";
     if (output && !supportsResult(observed, t, value))
       return "Show the actual " + t.field + " result and unit in the observation.";
   }

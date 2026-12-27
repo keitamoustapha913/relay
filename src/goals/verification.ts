@@ -402,8 +402,8 @@ function contradictsOmission(original: string, evidence: string) {
   });
 }
 
-function readMeasurements(raw: unknown, challenge: Challenge): Measurement[] {
-  if (!Array.isArray(raw) || raw.length > challenge.limits.length) return [];
+function readMeasurements(raw: unknown, maxFields: number): Measurement[] {
+  if (!Array.isArray(raw) || raw.length > maxFields) return [];
   const valid = (s: unknown) => typeof s === "string" && s.length <= 800 && !/[\x00-\x1f\x7f-\x9f]/.test(s);
   if (!raw.every((m) => valid(m?.field) && valid(m?.unit) && valid(m?.value))) return [];
   return raw.map(({ field, value, unit }) => ({ field, value, unit }));
@@ -850,7 +850,7 @@ export function recordVerification(goal: Goal, raw: unknown, steps?: number[]) {
       const p = item.probe;
       if (p && probeFindings.includes(p.finding))
         report.probe = {
-          measurements: readMeasurements(p.measurements, check.challenge),
+          measurements: readMeasurements(p.measurements, measurementPlan(check.challenge, probeRule(spec, check)?.meaning).length),
           attempt: plain(p.attempt),
           finding: p.finding,
           reason: plain(p.reason),

@@ -795,3 +795,34 @@ test("combined edge probes retain their primary rule after sorting members", asy
   assert.equal(primaryRule("above",edge.action,rows.slice(0,1)),undefined);
   assert.equal(primaryRule("below",edge.action,rows),undefined);
 });
+
+test("an explicit clamp needs both the real crossing and the bounded output", async () => {
+  const { measurementGap, measurementPlan } = await import("../src/goals/counterexamples.ts");
+  for (const [operator, focus, quote, initial] of [
+    ["<=", "above", "Cap the final charge at 200 cents.", "215"],
+    [">=", "below", "Clamp the result to at least 200 cents.", "199.99"],
+  ] as const) {
+    const term = { field: "result", operator, value: "200", unit: "cents" };
+    const group = { role: "outcome" as const, join: "all" as const, quote, terms: [term] };
+    const rule = { kind: "constraint" as const, groups: [group] };
+    const edge = { focus, limits: [term], example: "hypothetical output" };
+    const before = { field: "before limit: result", value: initial, unit: term.unit };
+    const after = { field: "result", value: "200", unit: term.unit };
+    const attempt = before.field + " = " + initial + " cents";
+    const observed = "result = 200 cents";
+    const probe = (values: typeof after[], a = attempt, o = observed) =>
+      measurementGap(edge, values, a, rule, o);
+    assert.deepEqual(measurementPlan(edge, rule).map(t => t.field), [before.field, after.field]);
+    assert.equal(probe([before, after]), undefined);
+    assert.ok(probe([after]));
+    assert.ok(probe([before, before]));
+    assert.ok(probe([{ ...before, value: "200" }, after]));
+    assert.ok(probe([before, { ...after, value: initial }]));
+    assert.ok(probe([before, after], "planned " + attempt));
+    assert.ok(probe([before, after], attempt, "result = " + initial + " cents instead of 200 cents"));
+    assert.ok(probe([before, after], attempt, "result = 200 dollars"));
+    assert.ok(probe([before, after], attempt, "before limit: result = 200 cents"));
+    for (const other of [{ ...group, role: "when" as const }, { ...group, quote: "Maximum latency" }])
+      assert.deepEqual(measurementPlan(edge, { ...rule, groups: [other] }), [term]);
+  }
+});
