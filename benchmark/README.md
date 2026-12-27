@@ -1947,3 +1947,28 @@ many-paragraph, many-quotes, many-pairs and quota-warnings retained 16
 completed Relay trials with 3,540 recorded passes. Five timed-out Relay
 trials stayed incomplete. These are repeated development experiments on
 three inputs, not an independent campaign or a live performance measurement.
+
+### Indexed source citations
+
+Repeat the 30-file paragraph configuration with RELAY_PASSAGE_READING=1.
+Both readers still receive the complete request and independently select
+individual citations. They can provide full interpretations for contextual
+or compound duties. Relay expands numbered references before reconciliation.
+Only unique passages from an unrevised inline source qualify. The ordinary
+approval, rule comparison and evidence checks still apply.
+
+| Three runs | Previous quote reuse | Indexed citations | Paired CLI |
+|---|---:|---:|---:|
+| Correct and completed | 3 | 3 | 3 |
+| Total tokens | 60,451 | 58,540 | 88,472 |
+| Fresh input | 56,359 | 58,090 | 11,658 |
+| Output | 4,092 | 450 | 792 |
+| Elapsed seconds including approval | 75.267 | 38.106 | 41.079 |
+| Planning seconds | 66.225 | 28.849 | — |
+
+In many-passages.json all six reader replies cited every clause in order.
+All 810 recorded checks passed after reopening. Each side made six requests.
+After excluding 15 ms of approval time Relay took 0.927 times CLI time.
+Fresh input was 4.98 times CLI input, and planning consumed 75.7% of Relay
+time. These remain failures. This repeated supplemental fixture is outside
+the core campaign. Indexed citations remain off by default.

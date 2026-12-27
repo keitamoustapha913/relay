@@ -1746,3 +1746,59 @@ test("numbered acknowledgments still require each individual offered check",asyn
   assert.equal(ok(numbers),false);
   assert.doesNotMatch(reviewPrompt(false,offer),/integer suffix/);
 });
+
+test("passage citations preserve selected text, omissions, ordering, duplicates and explicit interpretations",async t=>{
+  const {quoteReading}=await import("../src/goals/quote-reading.ts");
+  const {draftSchema}=await import("../src/goals/meaning.ts");
+  const original=structuredClone(draftSchema);
+  const old=process.env.RELAY_PASSAGE_READING;
+  t.after(()=>{if(old===undefined)delete process.env.RELAY_PASSAGE_READING;else process.env.RELAY_PASSAGE_READING=old});
+  process.env.RELAY_PASSAGE_READING="1";
+  const lines=["Do not publish.","Write a report.","Use plain language.","Cite sources.","Include costs.","Exclude private data."];
+  function draft(objective:string){
+    const goal:Goal={objective,references:[],step:0,status:"paused",autonomous:{revisions:[]}};
+    preserve(goal);
+    return goal;
+  }
+  const goal=draft(lines.join("\n"));
+  const reader=quoteReading(goal)!;
+  const full={source:"P",quote:lines[1],text:"Write the requested report."};
+  const item=(n:number)=>({source:"P",quote:lines[n-1],text:lines[n-1]});
+  const data={requirements:[5,full,1,1],guidance:["authority"]};
+  assert.deepEqual(reader.expand(data),{...data,requirements:[item(5),full,item(1),item(1)]});
+  assert.equal(data.requirements[0],5);
+  for(const n of [0,7,1.5,-1,NaN])assert.throws(()=>reader.expand({requirements:[n]}),/passage/);
+  assert.deepEqual(draftSchema,original);
+  assert.equal(quoteReading(draft([...lines,lines[0]].join("\n")))?.advice.includes("citation index")??false,false);
+  goal.autonomous!.revisions.push("Change the report.");
+  assert.equal(quoteReading(goal)?.advice.includes("citation index")??false,false);
+});
+
+test("numbered citations cannot turn a missed, reordered or qualified duty into an approved list",async t=>{
+  const {quoteReading}=await import("../src/goals/quote-reading.ts");
+  const {listProposal}=await import("../src/goals/list-plan.ts");
+  const {candidates}=await import("../src/goals/reconciliation.ts");
+  for(const key of ["RELAY_PASSAGE_READING","RELAY_FILE_EXAMPLES"]){
+    const old=process.env[key];
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+    process.env[key]="1";
+  }
+  const dir=mkdtempSync(join(root,"citations-"));
+  const clauses=Array.from({length:6},(_,i)=>'File result-'+i+'.txt must contain exactly "value '+i+'".');
+  function propose(lines:string[],other:unknown[]){
+    const objective=lines.join("\n");
+    const goal:Goal={objective,references:[],step:0,status:"paused",autonomous:{revisions:[]}};
+    preserve(goal);
+    const reader=quoteReading(goal)!;
+    const extract=(requirements:unknown[])=>candidates(reader.expand({requirements}).requirements);
+    return listProposal(objective,{first:extract(lines.map((_,i)=>i+1)),second:extract(other),
+      reason:"independent",ms:1,unmatched:0},dir);
+  }
+  const ids=[1,2,3,4,5,6];
+  assert.ok(propose(clauses,ids));
+  for (const other of [ids.slice(1),[1,2,3,4,5,5],[2,1,3,4,5,6],
+    [{source:"P",quote:clauses[0],text:"Optional"},...ids.slice(1)]]){
+    assert.equal(propose(clauses,other),undefined);
+  }
+  assert.equal(propose([...clauses,"Do not create any file before confirmation."],[...ids,7]),undefined);
+});

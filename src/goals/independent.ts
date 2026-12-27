@@ -95,7 +95,7 @@ async function readSecond(
   reader.start();
   const start = Date.now();
   // Never resume the planner or include the draft, previous plan or chat history.
-  const quote=quoteReading();
+  const quote=quoteReading(goal);
   const text =
     readingPrompt(goal) + (quote?.advice??"") +
     "\nRead independently. Start with prohibitions, exceptions, boundaries, design constraints and observable results, then check the full request for required actions. Use only supplied sources. Do not look up prior conversations, plans, reviews or other agents' work.";

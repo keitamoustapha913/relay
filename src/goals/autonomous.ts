@@ -289,7 +289,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const joined = prepared ?? (combine
     ? unpackPlan(goal.objective,await read([text,planningContext(goal),combinedGuide(goal)].join("\n"),
         combinedSchema(compactFormat()!,goal.objective),true)) : undefined);
-  const quote=quoteReading();
+  const quote=quoteReading(goal);
   async function understand(started?:(id:string)=>void) {
     const data=await read(understandingPrompt(goal)+(quote?.advice??""),understandingSchema(quote?.schema??draftSchema),false,true,started);
     return quote ? quote.expand(data) : data;
