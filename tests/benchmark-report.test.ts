@@ -303,3 +303,14 @@ test("a correct quote from the wrong review case is reported separately from a m
   assert.equal(r.unmatchedQuotes,2);
   assert.equal(r.otherCaseQuotes,1);
 });
+
+test("evidence diagnostics separate worker turns, count recall pages and omit all source text", async()=>{
+  const {evidenceActivity}=await import("../benchmark/profile.ts");
+  const metric=(stage:string,chars?:number)=>"relay-metric "+JSON.stringify({stage,chars});
+  const gap="Still left: Required checks still open · VER-0001 · Missing evidence. Cite a successful result from this turn. Private contents";
+  assert.deepEqual(evidenceActivity([metric("worker.start"),metric("worker.usage"),gap,gap,
+    metric("worker.start"),metric("worker.recall",32082),metric("worker.recall",178),metric("worker.unavailable")].join("\n")),[
+    {requests:1,recallCharacters:0,unavailableNotices:0,linkGap:true},
+    {requests:0,recallCharacters:32260,unavailableNotices:1,linkGap:false}
+  ]);
+});

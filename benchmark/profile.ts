@@ -232,3 +232,27 @@ export function reportActivity(sessions: string[]) {
   }
   return reports;
 }
+
+// A missing link is a diagnostic, never a reason to waive verification.
+// Count each affected worker report once, even if the TUI repeats a notice.
+export function evidenceActivity(log:string) {
+  const turns:{requests:number;recallCharacters:number;unavailableNotices:number;linkGap:boolean}[]=[];
+  for(const line of log.split("\n")){
+    if(line.startsWith("relay-metric ")){
+      const row=JSON.parse(line.slice("relay-metric ".length));
+      if(row.stage==="worker.start")turns.push({requests:0,recallCharacters:0,unavailableNotices:0,linkGap:false});
+      const turn=turns.at(-1);
+      if(!turn)continue;
+      if(row.stage==="worker.usage")turn.requests++;
+      if(row.stage==="worker.unavailable")turn.unavailableNotices++;
+      if(row.stage==="worker.recall"){
+        if(!Number.isSafeInteger(row.chars)||row.chars<0)throw Error("Invalid recall size");
+        turn.recallCharacters+=row.chars;
+      }
+    }else if(turns.length && line.startsWith("Still left: Required checks still open") &&
+      /Missing evidence\. Cite|Quote an exact result from a successful tool|Relay could not link/.test(line)){
+      turns.at(-1)!.linkGap=true;
+    }
+  }
+  return turns;
+}
