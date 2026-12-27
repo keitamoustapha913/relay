@@ -644,10 +644,15 @@ test("one review entry point serves saved goals without treating old shortcuts a
   assert.equal(reviewRequest(g, "structure the project"), undefined);
 });
 
-test("an isolated reading receives only original sources and revisions before the joint review", async () => {
+for(const split of [false,true]) test("isolated readings preserve sources and remain separate before joint review, split="+split, async t => {
+  const {planningMemory}=await import("../src/goals/focus.ts");
+  const archive:string[]=[];
+  const old=process.env.RELAY_FIRST_READER;
+  t.after(()=>{if(old===undefined)delete process.env.RELAY_FIRST_READER;else process.env.RELAY_FIRST_READER=old;});
+  process.env.RELAY_FIRST_READER="1";
   const g = goal();
   g.objective = "# Exports\nApply Section 2.\n# 2. Privacy\nNever include emails.";
-  g.autonomous = { revisions: ["Use CSV."] };
+  g.autonomous = { revisions: split ? [] : ["Use CSV."] };
   preserve(g);
   const first = { text: "FIRST_DRAFT_ONLY", quote: "Apply Section 2.", source: "P" };
   const second = { text: "SECOND_DRAFT_ONLY", quote: "Never include emails.", source: "P" };
@@ -661,20 +666,21 @@ test("an isolated reading receives only original sources and revisions before th
   };
   const order: string[] = [];
   const controller = new AbortController();
-  const events = (reply: unknown) =>
+  const events = (reply: unknown, id="child") =>
     (async function* () {
-      yield { type: "thread.started", thread_id: "child" };
+      yield { type: "thread.started", thread_id: id };
       yield { type: "item.completed", item: { type: "agent_message", text: JSON.stringify(reply) } };
       yield { type: "turn.completed", usage: { input_tokens: 100, output_tokens: 8 } };
     })();
   const parent = {
-    id: "parent",
+    id: split?null:"parent",
     async runStreamed(input: any) {
       if (!order.length) {
         order.push("first");
         return { events: events({ requirements: [first] }) };
       }
       order.push("review");
+      if(split) Object.assign(parent,{id:"joint"});
       assert.match(input[0].text, /FIRST_DRAFT_ONLY/);
       assert.match(input[0].text, /SECOND_DRAFT_ONLY/);
       return {
@@ -705,7 +711,7 @@ test("an isolated reading receives only original sources and revisions before th
           steps: ["Hide emails"],
           overview: [],
           needs: [],
-        }),
+        },split?"joint":"parent"),
       };
     },
   } as unknown as Thread;
@@ -713,6 +719,21 @@ test("an isolated reading receives only original sources and revisions before th
     home,
     options: { model: "demo", sandboxMode: "danger-full-access" as const },
     start: () => order.push("independent"),
+    openBundled(opts: import("@openai/codex-sdk").ThreadOptions){
+      assert.ok(split);
+      assert.equal(opts.sandboxMode,"read-only");
+      assert.equal(opts.approvalPolicy,"never");
+      if(order.length)return reader.open(opts);
+      return {
+        id:null,
+        async runStreamed(input:unknown){
+          assert.doesNotMatch(JSON.stringify(input),/DRAFT_ONLY/);
+          order.push("first");
+          Object.assign(this,{id:"first"});
+          return {events:events({requirements:[first],guidance:[]},"first")};
+        },
+      } as unknown as Thread;
+    },
     open: (opts: import("@openai/codex-sdk").ThreadOptions) => {
       assert.equal(opts.model, "demo");
       assert.equal(opts.sandboxMode, "read-only");
@@ -723,16 +744,18 @@ test("an isolated reading receives only original sources and revisions before th
         async runStreamed(input: any, options: any) {
           assert.equal(options.signal, controller.signal);
           assert.match(input[0].text, /Never include emails/);
-          assert.match(input[0].text, /Use CSV/);
+          if(!split) assert.match(input[0].text, /Use CSV/);
           assert.doesNotMatch(JSON.stringify(input), /FIRST_DRAFT_ONLY/);
           return { events: events({ requirements: [second] }) };
         },
       } as unknown as Thread;
     },
   };
-  g.autonomous.plan = await makePlan(parent, g, "workspace", undefined, controller.signal, false, reader);
+  g.autonomous.plan = await makePlan(parent, g, "workspace", undefined, controller.signal, false, reader,planningMemory(archive));
   assert.deepEqual(order, ["first", "independent", "review"]);
-  assert.equal(readFileSync(join(home, "terminal-builders", "parent.txt"), "utf8"), "child\n");
+  assert.equal(readFileSync(join(home, "terminal-builders", split?"joint.txt":"parent.txt"), "utf8"), split?"first\nchild\n":"child\n");
+  assert.match(archive[0],/FIRST_DRAFT_ONLY/);
+  assert.equal(archive.length,2);
   approve(g);
   saveGoal("independent", g);
   const restored = loadGoal("independent")!;

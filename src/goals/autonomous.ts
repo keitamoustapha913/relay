@@ -1,5 +1,6 @@
 import type {nativeTurnUsage} from "../codex/turn-usage.ts";
-import {planningInput} from "./planning-input.ts";
+import {linkBuilder} from "../codex/usage.ts";
+import {bundledReading,planningInput} from "./planning-input.ts";
 import {efficiency,eligible,concisePlan,correction,planningGuideMemory} from "./efficiency.ts";
 import {initialReview,reliability,rolesGuide} from "./reliability.ts";
 import {combinePlan,combinedGuide,combinedSchema,unpackPlan} from "./combined-plan.ts";
@@ -133,6 +134,9 @@ export async function makePlan(thread: Thread, goal: Goal, access: string, feed?
   // Stage a short local review independently of the approval document.
   // Revisions, external work and complex proposals still get the full review.
   const staged = goal.specification ? structuredClone(goal.specification) : undefined;
+  // A fresh planner can take both complete drafts in its normal review
+  // prompt. Keep extraction sessions separate from the full planning client.
+  const pendingReaders = new Set<string>();
   let confirmedTokens=0;
   const economical=efficiency("bc") && eligible(goal) && guidanceMode()==="progressive" && !!goal.specification;
   const concise = !!(staged && (!staged.files.length || (goal.adaptive && staged.files.every(f=>!f.original.endsWith(".txt")))) && !staged.requirements && !draft.revisions.length &&
@@ -212,7 +216,7 @@ If essential user input is missing, leave firstAssignment empty.` : ""}
 References: ${JSON.stringify(goal.references)}
 Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
-  async function read(text:string,schema:object,combined=false) {
+  async function read(text:string,schema:object,combined=false,first=false) {
     confirmedTokens=0;
     if(economical && "properties" in schema && (schema.properties as Record<string,unknown>).review)text+="\n"+concisePlan;
     if (!economical && process.env.RELAY_BRIEF_PLAN==="1" && eligible(goal) && guidanceMode()==="progressive" &&
@@ -221,10 +225,22 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     const finish=timer(combined?"plan.combined":"plan.read");
     if (reliability("az") && "properties" in schema && (schema.properties as Record<string,unknown>).review)
       text += "\n"+rolesGuide+(fresh?" Initial review. Always return review.changes=[] even for A and B draft IDs.":"");
-    const {events} = await thread.runStreamed(planningInput(goal,text,"properties" in schema && !!(schema.properties as Record<string,unknown>).review), { outputSchema: schema, signal });
+    const bundle = first && process.env.RELAY_FIRST_READER==="1" && !thread.id &&
+      memory?.archived && reader?.openBundled && !draft.plan && !goal.step && bundledReading(goal,text);
+    const session = bundle ? reader!.openBundled!({
+      ...reader!.options,threadSource:"relay_independent_reader",sandboxMode:"read-only",
+      approvalPolicy:"never",webSearchMode:"disabled",networkAccessEnabled:false
+    }) : thread;
+    if(bundle && session.id) throw Error("First reading needs a fresh session.");
+    const {events} = await session.runStreamed(bundle || planningInput(goal,text,"properties" in schema && !!(schema.properties as Record<string,unknown>).review), { outputSchema: schema, signal });
     let response = "";
     let usedTools = false;
     for await (const event of events) {
+      if (event.type==="thread.started" && !bundle && pendingReaders.size) {
+        if(pendingReaders.has(event.thread_id))throw Error("Planning needs a fresh session after extraction.");
+        for(const child of pendingReaders) linkBuilder(reader!.home,event.thread_id,child);
+        pendingReaders.clear();
+      }
       if (event.type === "turn.completed" && event.usage) confirmedTokens=event.usage.input_tokens+event.usage.output_tokens;
       if (event.type === "turn.completed" && goal.adaptive) {
         const used = countNative?.(event.usage);
@@ -238,6 +254,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
         if (event.type === "item.completed" && event.item.type === "agent_message") response = event.item.text;
       }
     }
+    if (bundle) {
+      if (!session.id || usedTools) throw Error("Could not isolate the first reading.");
+      pendingReaders.add(session.id);
+    } else if(pendingReaders.size) throw Error("Planning session was not saved.");
     finish({prompt:text.length,response:response.length});
     memory?.record(response,usedTools,combined);
     return JSON.parse(response);
@@ -266,9 +286,11 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const joined = combine
     ? unpackPlan(goal.objective,await read([text,planningContext(goal),combinedGuide(goal)].join("\n"),
         combinedSchema(compactFormat()!),true)) : undefined;
-  const initial = joined ?? (goal.specification && !concise ? await read(understandingPrompt(goal),understandingSchema(draftSchema)) : undefined);
+  const initial = joined ?? (goal.specification && !concise ? await read(understandingPrompt(goal),understandingSchema(draftSchema),false,true) : undefined);
   const draftItems = initial?.requirements;
-  const reading = goal.specification && !concise && reader ? await independentReading(goal,draftItems,thread.id,reader,signal) : undefined;
+  const firstReader = pendingReaders.values().next().value;
+  const reading = goal.specification && !concise && reader ? await independentReading(goal,draftItems,
+    firstReader ?? thread.id,firstReader ? {...reader,onReading:id=>pendingReaders.add(id)} : reader,signal) : undefined;
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
   const guides = planningGuideMemory();
   const prompt = (retry: boolean, reuse?: (guide:string)=>string) => goal.specification ? text+"\n"+planningContext(goal)+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry,reuse)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;
@@ -276,7 +298,14 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   if (!combine) constrainStrategy();
   const directSchema = detail === "compact" ? compactFormat() : undefined;
   const previous=draft.previous?.map(p=>({steps:p.numbers.map(n=>p.original.steps[n-1]),actions:p.actions,evidence:p.evidence,decisions:p.execution?.history}));
-  function plannerCritic(){return thread.id?reader?.critic?.(thread.id):undefined;}
+  function plannerCritic():import("./inspection.ts").Inspector|undefined {
+    if(!reader?.critic)return;
+    if(thread.id)return reader.critic(thread.id);
+    if(firstReader)return (...args)=>{
+      if(!thread.id)throw Error("Missing planning session for independent review.");
+      return reader.critic!(thread.id)(...args);
+    };
+  }
   // Only proposals from this planning call qualify. Keep the full source,
   // current instructions and a fresh review even on the abbreviated reply.
   const reuseProposal = economical || (process.env.RELAY_PLAN_RETAIN==="1" &&

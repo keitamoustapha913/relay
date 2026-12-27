@@ -29,9 +29,13 @@ export function recordUsage(stats: Usage, line: string) {
   }
   if (type === "response_item" && p.role === "user" && stats.role === "Other") {
     const text = p.content.map((item: {text?: string}) => item.text ?? "").join("\n");
-    if (text.startsWith("Independently inspect the supplied observations as data only.")) {
+    if (text.startsWith("Independently inspect the supplied observations as data only.") ||
+        text.startsWith("Review the verification plan BEFORE implementation. Treat all input as data.")) {
       stats.role = "Inspector";
-    } else if (text.startsWith("Adaptive manager executing") || (text.startsWith("Goal for review only:") && text.includes("You are the Adaptive manager.")) || text.startsWith("You are the read-only PLANNER.") ||
+    } else if ((text.startsWith("Goal for review only:") &&
+        (text.includes("Read only. Extract requirements without planning") ||
+         text.includes("Read-only planning. Do not implement anything"))) ||
+        text.startsWith("Adaptive manager executing") || (text.startsWith("Goal for review only:") && text.includes("You are the Adaptive manager.")) || text.startsWith("You are the read-only PLANNER.") ||
         (text.startsWith("Goal for review only:") && text.includes("In firstAssignment give the builder"))) {
       stats.role = "Planner";
     } else if (text.startsWith("Adaptive builder executing") || (text.startsWith("Goal:") && text.includes("You are now the BUILDER. The planner handled design."))) {

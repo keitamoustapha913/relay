@@ -1,0 +1,94 @@
+{
+  "planningOnly": true,
+  "revision": "19a87241e6dd40fc47bd9012b061aed053e78daa85886a3a2a1b2af5ef48c982",
+  "options": {
+    "RELAY_LINE_HINTS": "auto",
+    "RELAY_OVERLAP_REVIEWS": "0",
+    "RELAY_SECTION_REUSE": "0",
+    "RELAY_OUTPUT_QUOTE": "0",
+    "RELAY_RECEIPT_CONTEXT": "0",
+    "RELAY_SCOPED_EDIT": "0",
+    "RELAY_LIVE_MATCH": "1",
+    "RELAY_FIRST_READER": "1",
+    "RELAY_SOURCE_READER": "1",
+    "RELAY_PLAN_SOURCES": "1",
+    "RELAY_PLAN_RETAIN": "1",
+    "RELAY_PLAN_DELTA": "0",
+    "RELAY_STRATEGY_PACKET": "1",
+    "RELAY_SHARED_OBSERVATION": "0",
+    "RELAY_SHARED_WORKFLOW": "0",
+    "RELAY_BRIEF_DETAIL": "0",
+    "RELAY_BRIEF_PLAN": "0",
+    "RELAY_HISTORY_REVIEW": "0",
+    "RELAY_SHARED_PROOFS": "0",
+    "RELAY_SHARED_BATCH": "auto",
+    "RELAY_WORKER_TABLE": "0",
+    "RELAY_LINKED_PLAN": "0"
+  },
+  "probes": [
+    {
+      "task": "median",
+      "status": "plan-ready",
+      "elapsedMs": 114979,
+      "fixtureUnchanged": true,
+      "tools": {
+        "invocations": 0,
+        "repeated": 0,
+        "unmatched": 0,
+        "outputTokens": {
+          "withTools": 0,
+          "withoutTools": 4659
+        }
+      },
+      "planningReads": {
+        "requests": 3,
+        "tokens": 34197,
+        "mentions": 0,
+        "only": 0,
+        "repeated": 0,
+        "onlyTokens": 0,
+        "onlyFresh": 0,
+        "onlyOutput": 0
+      },
+      "total": 41005,
+      "fresh": 36346,
+      "cached": 0,
+      "output": 4659,
+      "requests": 4,
+      "byRole": {
+        "planner": {
+          "requests": 3,
+          "fresh": 29856,
+          "cached": 0,
+          "output": 4341
+        },
+        "inspector": {
+          "requests": 1,
+          "fresh": 6490,
+          "cached": 0,
+          "output": 318
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 3,
+          "fresh": 29856,
+          "cached": 0,
+          "output": 4341
+        },
+        "inspector.opening": {
+          "requests": 1,
+          "fresh": 6490,
+          "cached": 0,
+          "output": 318
+        }
+      },
+      "independentReading": {
+        "requests": 2,
+        "fresh": 8537,
+        "cached": 0,
+        "output": 369
+      }
+    }
+  ]
+}

@@ -1039,3 +1039,28 @@ original text fits and the goal is eligible. Set RELAY_SOURCE_READER=0
 to compare the previous reader, including for the earlier median probe.
 Non-text documents use the regular reader even when their bytes look
 like text. The main planner and independent verification are unchanged.
+
+### Isolating the first reading
+
+`RELAY_FIRST_READER=1` also uses the restricted reader for the initial
+extraction when the normal planning reply archive is active, all originals
+fit and review starts in a fresh session. The main planner receives both
+drafts for comparison, with normal tools and the independent review.
+Combined proposals, resumed planning and earlier short paths stay separate.
+The independentReading breakdown includes both restricted extraction
+sessions in this configuration.
+
+[One median planning probe](median-first-reader.json) used the same switches
+as the lightweight median reader probe plus RELAY_FIRST_READER=1. The main
+session was saved at approval without starting work. Reloading it showed
+both archived primary replies, the second reading, seven requirements
+and all three child session links. The four recorded requests used
+34,197 planner tokens and 6,808 inspector tokens. There were 27 planned
+checks. The preceding lightweight reading probe had 25.
+
+Compared to that earlier probe, total tokens fell from 52,216 to 41,005
+but uncached input rose from 24,033 to 36,346 and elapsed time rose from
+112.846 to 114.979 seconds. This comparison across runs cannot isolate
+cache effects. First-reader isolation remains off by default. After this
+probe, regression tests identified an initialization error in short plans.
+The session tracking set is now initialized before any short plan runs.

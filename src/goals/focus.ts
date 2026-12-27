@@ -7,6 +7,7 @@ export function planningMemory(archive?:string[]) {
   const replies: string[] = [];
   let available = true, joined = false;
   return {
+    archived: !!archive,
     record(response: string, usedTools: boolean, combined=false) {
       archive?.push(response);
       joined ||= combined;

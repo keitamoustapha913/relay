@@ -20,6 +20,7 @@ export type Reader = {
   critic?: (thread: string) => import("./inspection.ts").Inspector;
   open: (options: ThreadOptions) => import("../execution/workflows.ts").SessionThread;
   openBundled?: Reader["open"];
+  onReading?: (id:string)=>void;
   options: ThreadOptions;
   home: string;
   start: () => void;
@@ -75,7 +76,8 @@ export async function independentReading(
   for await (const event of events) {
     if (event.type === "thread.started") {
       if (event.thread_id === parent) throw new Error("The independent reader reused the main session.");
-      linkBuilder(reader.home, parent, event.thread_id);
+      if (reader.onReading) reader.onReading(event.thread_id);
+      else linkBuilder(reader.home, parent, event.thread_id);
     }
     if (event.type === "turn.failed") throw new Error(event.error.message);
     if (event.type === "error") throw new Error(event.message);
