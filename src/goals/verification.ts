@@ -941,6 +941,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
   const { rows, gaps } = assessment(spec),
     allowed = verificationScope(goal, steps);
   const actions: string[] = [];
+  let negativeTest = false;
   const local: string[][] = [];
   const governing = new Map<string, ReturnType<typeof expectation>["rules"][number]>();
   const targets = (c: Check) => {
@@ -948,6 +949,8 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
     const proof = spec.protocol && contract(spec, c);
     if (!planner && process.env.RELAY_RECEIPT_INDEX === "1" && proof && needsActionEvidence(proof.capabilities))
       actions.push(c.id);
+    if (!planner && process.env.RELAY_RECEIPT_INDEX === "1" && proof &&
+        proof.kinds.some(kind => kind === "negative" || kind === "temporal")) negativeTest = true;
     const rule = proof && ruleFor(spec, proof);
     if (rule && !planner)
       local.push([
@@ -1067,6 +1070,9 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
   );
   return [
     planner ? "" : discoveryGuide(spec),
+    ...(negativeTest ? [
+      "For an expected rejection or timeout, use a visible test that records the actual status, output and timing and succeeds only when the expected behavior and cause match. Never mask failures. An interrupted or failed test cannot establish success."
+    ] : []),
     ...(actions.length ? [
       "Capture live evidence for " + actions.join(", ") + ". A file read alone cannot prove these actions. Cite the actual run in the same turn, including timing when required. Never replay side effects to replace lost evidence. Report any gap."
     ] : []),

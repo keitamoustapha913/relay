@@ -774,3 +774,25 @@ test("a protected name in a comparison withholds the command and explains why wi
   assert.doesNotMatch(notice,/private content|\.codex|python3|listdir/);
   assert.doesNotMatch(receiptNotice(4,{...item,command:"ls -A"},[])!,/privacy filter/);
 });
+
+test("a negative test needs a successful observer, including the actual cause and status", async () => {
+  if (!evidenceMode("ax")) return;
+  const {spawnSync}=await import("node:child_process");
+  const check = (status:number, reason:string) => {
+    const script = `const {spawnSync}=require("node:child_process");
+const start=performance.now();
+const result=spawnSync(process.execPath, ["-e", 'console.error("${reason}"); process.exit(${status})'], {encoding:"utf8"});
+console.log(result.status, result.stderr.trim(), performance.now()-start);
+if(result.status !== 7 || result.stderr.trim() !== "missing input") process.exit(1);`;
+    const run=spawnSync(process.execPath,["-e",script],{encoding:"utf8",cwd:root});
+    const tool=toolEvidence({type:"commandExecution",command:"node -e "+JSON.stringify(script),
+      status:run.status===0?"completed":"failed",exitCode:run.status,aggregatedOutput:run.stdout,cwd:root},"workspace-write")!;
+    nameResult(tool,1);
+    return resolve("@E1",[tool]);
+  };
+  assert.match(check(7,"missing input")!.text,/^7 missing input /);
+  assert.equal(check(0,"missing input"),undefined);
+  assert.equal(check(7,"access denied"),undefined);
+  assert.equal(check(8,"missing input"),undefined);
+  assert.equal(resolve("@E1",[command("missing input",7,1)]),undefined);
+});

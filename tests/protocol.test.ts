@@ -1511,6 +1511,10 @@ test("action evidence guidance follows the review rule before the worker acts", 
   x.c.method = part.method = "scenario";
   part.strategy = { ...strategy, kind: "functionality", surfaces: ["terminal"], depth: 2 };
   assert.ok(verificationGuide(x.goal).includes("Capture live evidence for " + x.c.id));
+  assert.doesNotMatch(verificationGuide(x.goal), /expected rejection or timeout/);
+  part.strategy.kind = "temporal";
+  assert.match(verificationGuide(x.goal), /expected rejection or timeout/);
+  assert.doesNotMatch(verificationGuide(x.goal, true), /expected rejection or timeout/);
   assert.doesNotMatch(verificationGuide(x.goal, true), /Capture live evidence/);
   process.env.RELAY_RECEIPT_INDEX = "0";
   assert.doesNotMatch(verificationGuide(x.goal), /Capture live evidence/);
