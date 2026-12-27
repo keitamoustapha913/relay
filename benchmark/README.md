@@ -1188,3 +1188,9 @@ At cd3e415, run `RELAY_FILE_EXAMPLES=1 RELAY_LITERAL_CASES=1 RELAY_SHARED_WORKFL
 | [Concurrent Codex](guide-examples.json) | — | — | 27.223 | 86048 | 6 | 3/3 |
 
 All three saved plans contained the nine proposed scenarios plus the main requirement check. All 30 checks were verified locally. Trial three used one additional discovery request (4,162 tokens, 5.004 seconds) after a Python file creation command outside the independently recognized operations. The discovery safeguard remains in place. Planning took 38.1% of elapsed time. Fewer planner output tokens did not translate into fewer total tokens on this sample. Keep the experiment opt-in.
+
+### Worker tool sequencing experiment
+
+At 139ec85, run `RELAY_TOOL_SEQUENCE=1 RELAY_FILE_EXAMPLES=1 RELAY_LITERAL_CASES=1 RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts guide sort`. All six workers received an extra instruction to group safe sequential actions in one model turn with separate tool results. The actual calls remained separate in every run. The instruction and flag were removed after measurement.
+
+[Six development pairs](tool-sequence.json) completed correctly on both systems. Relay used 748646 tokens, 44 requests and 461.008 seconds versus 259480 tokens, 18 requests and 79.610 seconds for Codex. Each sorting planner used four requests including two tool continuations. Each file creation worker used three requests and each sorting worker used four. No causal comparison for sorting without the hint was available on this revision.

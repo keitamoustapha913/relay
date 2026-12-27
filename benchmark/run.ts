@@ -38,7 +38,6 @@ const options = {
   RELAY_SHARED_WORKFLOW: process.env.RELAY_SHARED_WORKFLOW === "1" ? "1" : "0",
   RELAY_LITERAL_CASES: process.env.RELAY_LITERAL_CASES === "1" ? "1" : "0",
   RELAY_FILE_EXAMPLES: process.env.RELAY_FILE_EXAMPLES === "1" ? "1" : "0",
-  RELAY_TOOL_SEQUENCE: process.env.RELAY_TOOL_SEQUENCE === "1" ? "1" : "0",
   RELAY_BRIEF_DETAIL: process.env.RELAY_BRIEF_DETAIL === "1" ? "1" : "0",
   RELAY_BRIEF_PLAN: process.env.RELAY_BRIEF_PLAN === "1" ? "1" : "0",
   RELAY_HISTORY_REVIEW: process.env.RELAY_HISTORY_REVIEW === "1" ? "1" : "0",
