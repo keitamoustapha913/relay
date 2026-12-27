@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { performanceMode, groupReviews } from "../src/goals/performance.ts";
+import { performanceMode, groupReviews, arrangeReviews } from "../src/goals/performance.ts";
 import { connectedPlanner } from "../src/codex/planner.ts";
 import { combinePlan, unpackPlan } from "../src/goals/combined-plan.ts";
 import { jointInspection, jointEligible } from "../src/goals/joint-inspection.ts";
@@ -284,4 +284,31 @@ test("computed file cases require an unchanged reading and explicit agreement on
   assert.equal(declined.result.review.scenarios.length,1);
   process.env.RELAY_FILE_EXAMPLES="0";
   assert.deepEqual(unpackPlan(request,plan())?.guidance,["all"]);
+});
+
+test("inspection packing saves a call only across identical evidence without losing a claim", () => {
+  const job = (size:number, method="a", depth=2) => ({
+    data: JSON.stringify({method,output:{1:"shared"},target:{test:{depth}},claim:"x".repeat(size)}),
+    size,
+  });
+  type Job = ReturnType<typeof job>;
+  function take(queue: Job[]) {
+    let length = 0;
+    while (queue.length && length + queue[0].size <= 10) length += queue.shift()!.size;
+    return {payload:"x".repeat(length)};
+  }
+  const jobs = [job(3),job(7),job(2),job(8)];
+  const kept = jobs.slice();
+  arrangeReviews(kept,take);
+  assert.deepEqual(kept,jobs);
+  const a=job(3), b=job(8), c=job(5), d=job(2);
+  const packed=[a,b,c,d];
+  arrangeReviews(packed,take);
+  assert.deepEqual(packed,[b,c,a,d]);
+  assert.ok(packed.every((item,i)=>item===[b,c,a,d][i]));
+  for (const boundary of [job(8,"other"),job(8,"a",3)]) {
+    const separate=[a,boundary,c,d];
+    arrangeReviews(separate,take);
+    assert.deepEqual(separate,[a,boundary,c,d]);
+  }
 });

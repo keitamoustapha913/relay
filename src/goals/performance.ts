@@ -108,3 +108,37 @@ export function requestGain() {
     },
   };
 }
+
+// Compare using the production packet builder, including its exact size,
+// evidence and case-count constraints. Only reorder within a contiguous run
+// sharing the complete source. Keep original job objects and their bindings.
+export function arrangeReviews<T extends { data: string }>(
+  queue: T[],
+  take: (queue: T[]) => { payload: string },
+) {
+  if (queue.length < 3 || queue.length > 48) return;
+  const keys = queue.map(reviewSource);
+  const candidate = queue.slice();
+  for (let start = 0, end; start < queue.length; start = end) {
+    end = start + 1;
+    while (keys[start] && keys[end] === keys[start]) end++;
+    if (end - start < 3) continue;
+    const run = queue.slice(start, end).sort((a, b) => b.data.length - a.data.length);
+    candidate.splice(start, run.length, ...run);
+  }
+  if (candidate.every((job, i) => job === queue[i])) return;
+  function cost(jobs: T[]) {
+    let calls = 0, chars = 0;
+    while (jobs.length) {
+      chars += take(jobs).payload.length;
+      calls++;
+    }
+    return { calls, chars };
+  }
+  const original = cost(queue.slice());
+  if (original.calls < 2) return;
+  const proposed = cost(candidate.slice());
+  if (proposed.calls >= original.calls || proposed.chars > original.chars) return;
+  queue.splice(0, queue.length, ...candidate);
+  metric("inspection.packing", { saved: original.calls - proposed.calls, chars: original.chars - proposed.chars });
+}

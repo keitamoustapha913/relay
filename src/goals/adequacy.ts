@@ -6,7 +6,7 @@ import {pathContext} from "./path-context.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { sourceExcerpt } from "./review-error.ts";
-import {metric,fitsReview,standardReviewLimit,performanceMode,groupReviews} from "./performance.ts";
+import {metric,fitsReview,standardReviewLimit,performanceMode,groupReviews,arrangeReviews} from "./performance.ts";
 import { enabled } from "./optimizations.ts";
 import { factBook } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
@@ -1220,7 +1220,7 @@ export async function evaluateMethods(
   const recovering = new Set<Job>();
   const grouping = process.env.RELAY_SHARED_BATCH ?? "auto";
   const automatic = grouping === "auto" && process.env.RELAY_LINE_HINTS !== "0";
-  const takeBatch = () => {
+  const takeBatch = (queue: Job[]) => {
     const batch = [queue.shift()!];
     let payload = pack(batch);
     const simple = (job: Job) => {
@@ -1323,10 +1323,12 @@ export async function evaluateMethods(
     }
   };
   const overlap = process.env.RELAY_OVERLAP_REVIEWS === "1" && !!spec.protocol;
+  if (factsFor && spec.protocol && !parallelReview && performanceMode("av") && grouping !== "0")
+    arrangeReviews(queue, takeBatch);
   while (queue.length) {
     signal.throwIfAborted();
-    const wave = [takeBatch()];
-    if (overlap && !wave[0].repair && queue.length && !recovering.has(queue[0])) wave.push(takeBatch());
+    const wave = [takeBatch(queue)];
+    if (overlap && !wave[0].repair && queue.length && !recovering.has(queue[0])) wave.push(takeBatch(queue));
     // Each batch has its own schema, numbering and read-only reviewer. Drain
     // both requests before publishing in order or propagating cancellation.
     const results = await Promise.all(wave.map(inspect));
