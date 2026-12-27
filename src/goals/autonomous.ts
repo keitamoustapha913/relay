@@ -110,6 +110,8 @@ function planningContext(goal: Goal) {
     if (!/\d/.test(goal.objective))
       context += " No literal digits. Keep written quantities verbatim in checks. Use groups=[] for them.";
   }
+  if (goal.specification?.files?.length)
+    context += " Distinguish final-state preservation from restrictions on actions. Use before/after comparisons for final-state claims. Require history for restrictions throughout execution. Do not invent a history requirement or drop an explicit one.";
   if (emptyWorkspace()) context += " Relay checked the current workspace just now. It is empty.";
   return (
     context +

@@ -10,8 +10,17 @@ import type { assessment } from "./verification.ts";
 
 // Independently account for names omitted by the normal bounded content
 // scan (ignored files, links, private paths). Never read those contents.
-export function inventory(s: Snapshot) {
+export function inventory(s: Snapshot, identities?:Map<string,string>) {
   if (!s.root || s.limited) return;
+  // Index directories once instead of rescanning all filenames per folder.
+  const directories = new Set<string>();
+  for (const file of s.files.keys()) {
+    for (let i=file.lastIndexOf("/"); i>0; i=file.lastIndexOf("/",i-1)) {
+      const dir=file.slice(0,i);
+      if (directories.has(dir)) break;
+      directories.add(dir);
+    }
+  }
   const modes = new Map<string, number>();
   let left = 4000;
   function walk(dir: string, depth: number) {
@@ -24,7 +33,7 @@ export function inventory(s: Snapshot) {
         if (--left < 0 || entry.name.startsWith(".")) throw Error();
         const stat = lstatSync(join(s.root!, path));
         if (stat.isDirectory()) {
-          if (![...s.files.keys()].some((f) => f.startsWith(path + "/"))) throw Error();
+          if (!directories.has(path)) throw Error();
           modes.set(path + "/", stat.mode);
           walk(path + "/", depth + 1);
         } else {
@@ -35,6 +44,7 @@ export function inventory(s: Snapshot) {
             s.modified?.get(path) !== Math.max(stat.mtimeMs, stat.ctimeMs)
           )
             throw Error();
+          if (identities) identities.set(path,digest(JSON.stringify([stat.dev,stat.ino,stat.ctimeMs,stat.mtimeMs,stat.size])));
           modes.set(path, stat.mode);
         }
       }

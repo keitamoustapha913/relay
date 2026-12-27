@@ -8,7 +8,21 @@ import { digest, safeText, type Snapshot } from "./evidence.ts";
 
 // Never establish the baseline from a worker claim or from a resumed goal.
 // This context supports inspection only. It cannot certify intermediate actions.
+function counts(entries:Map<string,string>) {
+  let directories=0;
+  for (const name of entries.keys()) if (name.endsWith("/")) directories++;
+  return {files:entries.size-directories,directories};
+}
+
+function breakdown(before:Map<string,string>,after:Map<string,string>) {
+  const start=counts(before), current=counts(after);
+  if (start.directories || current.directories)
+    return {start,current,unit:"before and after count files plus directories, excluding the workspace root and Git metadata"};
+}
+
 type Summary = {
+  fileHistory?: {basis:string; changed:string[]; stable:number};
+  breakdown?: ReturnType<typeof breakdown>;
   basis: string;
   kernelEvents?: EventSummary;
   editor?: {scope:string; file:string; attempts:number; writes:number; matches:boolean};
@@ -21,10 +35,12 @@ const summaries = new WeakMap<Snapshot, Summary>();
 export function workspaceComparison(now: Snapshot) {
   return summaries.get(now);
 }
-function entries(snapshot: Snapshot) {
-  if (snapshot.files.size > 64 || snapshot.limited) return;
-  const modes = inventory(snapshot);
-  if (!modes || modes.size > 64) return;
+// Keep the live watcher small. Durable recovery uses the ordinary snapshot
+// and directory traversal limits, with an additional checkpoint byte budget.
+function entries(snapshot: Snapshot, recovery=false, identities?:Map<string,string>) {
+  if (snapshot.files.size > (recovery ? 1500 : 64) || snapshot.limited) return;
+  const modes = inventory(snapshot,identities);
+  if (!modes || (!recovery && modes.size > 64)) return;
   const result = new Map<string, string>();
   for (const [path, mode] of modes) {
     if (!safeText(path)) return;
@@ -35,15 +51,20 @@ function entries(snapshot: Snapshot) {
 // The authenticated goal contains only names already admitted by the
 // inventory, modes and content digests. A resumed comparison never inherits
 // the original process's file watcher, editor authority or command receipts.
-export type StartInventory = { entries: [string,string][]; binding: string };
+export type StartInventory = { entries: [string,string][]; binding: string; identities?: (string|null)[] };
 
 export function startingFiles(spec:Specification, start:Snapshot, approval:string) {
   if (!start.root || !approval || spec.inspection || !start.files.size) return;
   const identity=workspaceBinding(spec,start.root);
   if (!identity) return;
-  const before=entries(start);
+  const stamps=new Map<string,string>();
+  const before=entries(start,true,stamps);
   if (!before || workspaceBinding(spec,start.root)!==identity) return;
   const files=[...before];
+  if (Buffer.byteLength(JSON.stringify(files)) > 256*1024) return;
+  const identities=files.map(([path])=>stamps.get(path)??null);
+  if(Buffer.byteLength(JSON.stringify([files,identities]))<=256*1024)
+    return {entries:files,identities,binding:digest(JSON.stringify([identity,approval,files,identities]))};
   return { entries:files, binding:digest(JSON.stringify([identity,approval,files])) };
 }
 
@@ -58,15 +79,32 @@ export function recoveredComparison(spec:Specification,now:Snapshot,approval:str
   const saved=spec.inspection?.startingFiles;
   if (!approval || !saved || !now.root || spec.integrityIssue) return;
   const identity=workspaceBinding(spec,now.root);
-  if (!identity || digest(JSON.stringify([identity,approval,saved.entries]))!==saved.binding) return;
-  const after=entries(now);
+  const bound=saved.identities ? [identity,approval,saved.entries,saved.identities] : [identity,approval,saved.entries];
+  if (!identity || digest(JSON.stringify(bound))!==saved.binding) return;
+  const stamps=new Map<string,string>();
+  const after=entries(now,true,stamps);
   if (!after || workspaceBinding(spec,now.root)!==identity) return;
   const before=new Map(saved.entries);
   const changed=differences(before,after);
   if (!changed) return;
+  let fileHistory:Summary["fileHistory"];
+  if(saved.identities) {
+    const changed:string[]=[];
+    let stable=0;
+    for(const [i,[path]] of saved.entries.entries()) {
+      if(path.endsWith("/")) continue;
+      if(saved.identities[i]!==stamps.get(path))changed.push(path);
+      else stable++;
+    }
+    if(JSON.stringify(changed).length<=1024)fileHistory={
+      basis:"Original regular files compared by device, inode, change time, modification time and size. Changed includes missing files and metadata changes, even when text matches. Stable means matching observations, not a continuous trace. Temporary files created and removed between observations may be invisible.",
+      changed,stable,
+    };
+  }
   const summary={
+    fileHistory,
     basis:"Relay compared paths, contents and modes at execution start with the current workspace after recovery, excluding Git metadata. Net changes only. Cannot establish authorship, intermediate actions or absence of temporary edits.",
-    changed,before:before.size,after:after.size,
+    changed,before:before.size,after:after.size,breakdown:breakdown(before,after),
   };
   summaries.set(now,summary);
   return summary;
@@ -131,6 +169,7 @@ export function compareWorkspace(start: Snapshot, observe = false, detailed = fa
       changed,
       before: before.size,
       after: after.size,
+      breakdown:breakdown(before,after),
     });
   };
   async function sample(now: Snapshot) {

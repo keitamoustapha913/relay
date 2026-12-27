@@ -1893,8 +1893,35 @@ changed, preserved keep.txt and passed 8/8 checks. Both resumed workers
 received the original comparison. This tests application restarts only.
 
 Relay stores the initial comparison in the authenticated goal on fresh
-approval for eligible, fully inventoried workspaces with up to 64 entries.
+approval for eligible, fully inventoried workspaces with up to 64 entries in that original version. See the larger-project test below.
 It compares paths, modes and content digests, excluding Git metadata.
 Incomplete inventories, a different directory or approval, or an oversized
 change list suppress this hint. The comparison cannot prove authorship,
 temporary changes, command execution or successful verification.
+
+### Larger project recovery
+
+Run `node benchmark/recovery.ts --large-crash` on Linux. Each trial starts
+with 102 files and one subdirectory. Relay replaces one word, then the
+probe forces two process crashes. Both checkpoints must retain the initial
+inventory. The final state must preserve all 101 other files and the
+edited file's change time across restarts.
+
+| Development trial | Saved checks | Outcome |
+|---|---:|---|
+| Expanded inventory | 8/8 | Completed, worker questioned file vs entry counts |
+| Separate file and directory counts | 6/7 | Blocked for lack of continuous history |
+| File identity observations and planning clarification | 8/8 | Completed with one approval |
+
+Plans differed across trials. These results do not establish a recovery rate.
+The last trial also checked both saved comparisons for 101 matching file
+identities and one changed identity. The comparison uses device, inode,
+change time, modification time and size. A replacement may be detectable
+even with identical bytes. Matching metadata cannot prove uninterrupted
+preservation. Explicit restrictions on actions still need appropriate evidence.
+
+The live watcher keeps its 64-entry limit. Recovery uses the normal snapshot
+limits (up to 1,500 files and 16 MiB total), a bounded directory scan and
+a 256 KiB serialized inventory budget. If extra metadata exceeds the
+budget, only the paths, modes and content digests are retained when they
+fit. Incomplete inventories do not establish project-wide preservation.

@@ -6,6 +6,7 @@ import {
   writeFileSync,
   existsSync,
   mkdtempSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   statSync,
@@ -23,7 +24,8 @@ import assert from "node:assert/strict";
 const cwd = mkdtempSync(join(tmpdir(), "relay-memory-"));
 const reportedCrash = process.argv.includes("--reported-crash");
 const stepCrash = reportedCrash || process.argv.includes("--step-crash");
-const existing = process.argv.includes("--existing-crash");
+const large = process.argv.includes("--large-crash");
+const existing = large || process.argv.includes("--existing-crash");
 const crash = existing || stepCrash || process.argv.includes("--crash");
 // Validate the execution environment in the same project as the child.
 // Reading from the repository should deliberately invalidate those receipts.
@@ -37,6 +39,20 @@ const other=join(cwd,"keep.txt");
 if (existing) {
   writeFileSync(file,"amber lantern\n");
   writeFileSync(other,"Keep this unchanged.\n");
+}
+const unchanged = new Map<string,bigint>();
+if (large) {
+  mkdirSync("docs");
+  for(let n=0;n<100;n++) {
+    const path=join("docs",n+".txt");
+    writeFileSync(path,"Reference "+n+"\n");
+    unchanged.set(path,statSync(path,{bigint:true}).ctimeNs);
+  }
+}
+function verifyReferences() {
+  if(!large)return;
+  assert.equal(readdirSync("docs").length,unchanged.size);
+  for(const [path,time] of unchanged)assert.equal(statSync(path,{bigint:true}).ctimeNs,time);
 }
 const otherStamp=existing ? statSync(other,{bigint:true}).ctimeNs : undefined;
 const request = existing
@@ -156,8 +172,15 @@ try {
       if (existing) {
         const observed=recoveredComparison(saved.goal.specification,snapshot(cwd),saved.goal.autonomous.approved);
         assert.deepEqual(observed?.changed,["marker.txt"]);
-        assert.equal(observed.before,2);
-        assert.equal(observed.after,2);
+        assert.equal(observed.before,large?103:2);
+        assert.equal(observed.fileHistory?.stable,large?101:1);
+        assert.deepEqual(observed.fileHistory?.changed,["marker.txt"]);
+        assert.equal(observed.after,observed.before);
+        if(large) {
+          assert.deepEqual(observed.breakdown?.start,{files:102,directories:1});
+          assert.deepEqual(observed.breakdown?.current,observed.breakdown?.start);
+        }
+        verifyReferences();
         assert.equal(statSync(other,{bigint:true}).ctimeNs,otherStamp);
       }
       const current = {
@@ -207,7 +230,8 @@ try {
     assert.equal(readFileSync(plan, "utf8"), approved);
     assert.equal(statSync(file, { bigint: true }).ctimeNs, stamp);
     if (existing) {
-      assert.deepEqual(readdirSync(cwd).sort(),["keep.txt","marker.txt"]);
+      assert.deepEqual(readdirSync(cwd).sort(),large?["docs","keep.txt","marker.txt"]:["keep.txt","marker.txt"]);
+      verifyReferences();
       assert.equal(readFileSync(file,"utf8"),"violet lantern\n");
       assert.equal(readFileSync(other,"utf8"),"Keep this unchanged.\n");
       assert.equal(statSync(other,{bigint:true}).ctimeNs,otherStamp);
