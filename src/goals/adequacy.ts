@@ -375,7 +375,7 @@ export function reviewContext(method: string, failure?: string) {
       ...(splitShellArgument(method) && {outerShell:"Adjacent quoted segments form one literal shell argument. Inspect the inner command and its observed output separately."}),
   };
 }
-export function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false, quote=false, briefDetail=false) {
+export function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false, quote=false, briefDetail=false, separateWorkspace=false) {
   const { id, ...rest } = fields;
   const citations={
     ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
@@ -384,7 +384,10 @@ export function reviewSchema(ids: string[], edge: boolean, protocol: boolean, ke
   const properties = {
     id,
     ...(protocol ? {citations:repair?{anyOf:[citations,{...matrixField,maxItems:0}]}:citations} : {}),
-    facts: { type: "array", items: { type: "integer", enum: keys } },
+    ...(separateWorkspace ? {
+      outputFacts:{type:"array",items:{type:"integer",enum:keys.filter(n=>n!==9)}},
+      workspaceFact:{type:"boolean"},
+    } : {facts: { type: "array", items: { type: "integer", enum: keys } }}),
     ...(quote ? {quote:str} : {}),
     observed: str,
     outcome: options(...outcomes),
@@ -413,6 +416,15 @@ Trace actual arguments and branches in visible methods against the corresponding
 Check identified instance for singular duties, entire applicable set for universal duties, relevant behavior for capabilities. Inspect provenance, helpers, filters, inputs, outputs, exclusions, overrides, ignored failures and side effects. Printed claims, opaque scripts, file presence, static code or exit codes alone cannot prove behavior. Exclusions need observed defining criterion. Verify measurement method; Relay evaluates logic. Human decisions require explicit approval.
 Support only if a violation would be detected. Score sufficient basis primary, alternative, both if independently sufficient, else neither. Implementation details and outputs of one method belong to primary. Use both only for two independently sufficient methods. Primary limitations need sufficient alternative. Only material unresolved gaps in assumptions. For supported leave assumptions, missing, recommendation and counterexample empty.\n`;
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
+// A workspace observation is supplementary. Never supply an output
+// citation on behalf of the reviewer or infer a verdict from the keys.
+export function joinReviewFacts(row:Record<string,unknown>) {
+  const {outputFacts,workspaceFact,...rest}=row;
+  if (!Array.isArray(outputFacts) || outputFacts.includes(9) ||
+      typeof workspaceFact!=="boolean" || Object.hasOwn(rest,"facts"))
+    throw Error("Invalid separated evidence");
+  return {...rest,facts:workspaceFact?[...outputFacts,9]:outputFacts};
+}
 function parseRow(row: Record<string, unknown>): Verdict {
   // A positive-only response shape can coerce a contradiction into "met".
   if (Object.hasOwn(row,"confirmed")) throw Error("Explicit independent verdict required");
@@ -1286,14 +1298,18 @@ export async function evaluateMethods(
 
         const citationGuide=spec.protocol
           ? "Required citation counts by case ID: "+JSON.stringify(counts)+". For each supported finding, every position needs a positive key from that case. Reuse keys. Zero means missing evidence and requires an unsupported or uncertain conclusion.\n" : "";
-        const workspaceGuide = factKeys.some(keys => keys.includes(9))
+        const separate = process.env.RELAY_LIVE_METHODS==="1" && !!spec.protocol &&
+          factKeys.some(keys=>keys.includes(9)) && factKeys.every(keys=>keys.some(n=>n!==9));
+        const workspaceGuide = separate
+          ? "Facts are split. Give actual command result keys in outputFacts, even for edit scope. Set workspaceFact true only when using supplementary workspace key 9. Include 9 in citations only for scope it supports. Compare writer, events and changes. Never use 9 alone or as runtime evidence. If no result supports a required observation, mark unverified.\n"
+          : factKeys.some(keys => keys.includes(9))
           ? "Where present, key 9 is Relay’s independent workspace observation. Cite it for edit scope alongside actual command output for behavior. Compare the restricted writer, events and changes together. Distinguish worker file edits from sandbox directory setup. Reject contrary evidence or gaps material to the requested scope. Never use 9 alone or as runtime evidence.\n" : "";
         const keyGuide = citationGuide + workspaceGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";
         signal.throwIfAborted();
         state.calls++;
         if (s) s.calls++;
         const briefDetail = process.env.RELAY_BRIEF_DETAIL === "1" && !!spec.protocol && !hint && !repair;
-        const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote,briefDetail);
+        const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote,briefDetail,separate);
         const compare = process.env.RELAY_LINE_HINTS === "1" || (automatic && batch.length > 1 && payload.length > standardReviewLimit);
         const hints = quote && compare ? lineHints(selection) : "";
         if (!compact && !repair && !hint) snapshotReview(schema, selection, history);
@@ -1307,7 +1323,10 @@ export async function evaluateMethods(
         state.tokens += result.tokens;
         if (s) charge(s, "evidence", result);
         signal.throwIfAborted();
-        const decode = briefDetail ? (row:Record<string,unknown>) => parseRow(expandDetail(row)) : parseRow;
+        const decode = (row:Record<string,unknown>) => {
+          const full = briefDetail ? expandDetail(row) : row;
+          return parseRow(separate ? joinReviewFacts(full) : full);
+        };
         const partial = reliability("ba") && spec.protocol
           ? reviewBatch(result.response,selection.length,decode) : undefined;
         const verdicts = partial?.valid ?? parse(result.response, selection.length, decode);

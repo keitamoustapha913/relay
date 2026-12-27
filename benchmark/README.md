@@ -2151,3 +2151,19 @@ truncated evidence keeps the ordinary partial history. No extra commands
 or outputs are written to the Relay progress journal. Review inputs can
 still appear in the model provider's session logs. Incomplete saved
 histories are never reconstructed on restart.
+
+### Live restricted command history
+
+clamp-methods.json used 5005be7 with the scoped clamp settings and
+RELAY_LIVE_METHODS=1. All three Relay outputs were correct, one completed
+autonomously and two paused. Relay used 89 requests, 1,950,523 tokens and
+1,209.90 seconds. CLI used 9 requests, 132,639 tokens and 45.40 seconds.
+The scoped comparison without live methods also completed one of three,
+with fewer tokens and lower time. These runs do not justify enabling it
+by default.
+
+Both pauses involved reviews citing workspace observation 9 alone. After
+this run, the optional mode separates actual output keys from an explicit
+workspace evidence flag. Relay reconstructs the cited set and still
+rejects workspace-only support, including on retries. This subsequent
+format change has unit coverage and is not included in the live figures.

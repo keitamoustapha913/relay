@@ -95,3 +95,20 @@ test("restricted edit evidence accounts for temporary files without blaming unre
     assert.equal(scopeUnclear(entry,{...target,focus:["R1"]}),false);
   }
 });
+
+test("separating command facts preserves explicit citations and never fills in a missing result", async()=>{
+  const {joinReviewFacts,reviewSchema}=await import("../src/goals/adequacy.ts");
+  const schema=reviewSchema(["R1"],false,true,[1,9,11],[2],false,false,false,false,true);
+  const fields=schema.properties.reviews.items.properties;
+  assert.ok("outputFacts" in fields);
+  assert.deepEqual(fields.outputFacts.items.enum,[1,11]);
+  assert.ok("citations" in fields);
+  const base={citations:[1,9],outputFacts:[1],workspaceFact:true};
+  assert.deepEqual(joinReviewFacts(base),{facts:[1,9],citations:[1,9]});
+  assert.deepEqual(joinReviewFacts({...base,workspaceFact:false}).facts,[1]);
+  const noResult=joinReviewFacts({...base,outputFacts:[]});
+  assert.deepEqual(noResult.facts,[9]);
+  assert.ok(matrixIssue({required:["result","scope"],depth:2},noResult as Verdict));
+  for (const patch of [{outputFacts:[9]},{facts:[1]},{workspaceFact:"true"}])
+    assert.throws(()=>joinReviewFacts({...base,...patch}));
+});
