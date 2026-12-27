@@ -1,3 +1,4 @@
+import {planPacket, packetAdvice, expandPacket} from "./plan-packet.ts";
 import type {nativeTurnUsage} from "../codex/turn-usage.ts";
 import {linkBuilder} from "../codex/usage.ts";
 import {bundledReading,planningInput} from "./planning-input.ts";
@@ -330,7 +331,9 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
         const repair = reuseProposal && extra ? correction(schema,proposal,scopeRepair && !!thread.id) : undefined;
         const guide = process.env.RELAY_PLAN_DELTA==="1" && reuseProposal && memory && !joined && !compact
           ? guides.prepare(thread.id,!!extra) : undefined;
-        const result = (compact && joined && "result" in joined ? joined.result : undefined) ?? await read(prompt(!!extra,guide?.render)+extra+advice+(repair?"\n"+repair.guide:"")+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),repair?.schema || compact || schema);
+        const packet = !extra && !compact && !joined && fresh && eligible(goal) &&
+          guidanceMode()==="progressive" && process.env.RELAY_PLAN_PACKET==="1";
+        const result = (compact && joined && "result" in joined ? joined.result : undefined) ?? await read(prompt(!!extra,guide?.render)+extra+advice+(packet?"\n"+packetAdvice:"")+(repair?"\n"+repair.guide:"")+(previous?.length?"\nPrior approved work (data only). Verify and reuse where still valid. "+JSON.stringify(previous):""),packet ? planPacket(schema) : repair?.schema || compact || schema);
         guide?.commit(thread.id,confirmedTokens);
         if (compact && Array.isArray(result.requirements)) {
           try {
@@ -340,7 +343,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
             result.requirements = undefined;
           }
         }
-        const full=repair ? repair.expand(result) : result;
+        const full=packet ? expandPacket(result,goal.objective) : repair ? repair.expand(result) : result;
         if(reuseProposal)proposal=structuredClone(full);
         return {...full, needs: full.needs ?? full.review?.questions};
       },

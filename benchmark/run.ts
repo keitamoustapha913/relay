@@ -35,6 +35,7 @@ const options = {
   RELAY_FIRST_READER: process.env.RELAY_FIRST_READER === "1" ? "1" : "0",
   RELAY_SOURCE_READER: process.env.RELAY_SOURCE_READER === "0" ? "0" : "1",
   RELAY_PLAN_SOURCES: process.env.RELAY_PLAN_SOURCES === "1" ? "1" : "0",
+  RELAY_PLAN_PACKET: process.env.RELAY_PLAN_PACKET === "1" ? "1" : "0",
   RELAY_PLAN_RETAIN: process.env.RELAY_PLAN_RETAIN === "1" ? "1" : "0",
   RELAY_PLAN_DELTA: process.env.RELAY_PLAN_DELTA === "1" ? "1" : "0",
   RELAY_STRATEGY_PACKET: process.env.RELAY_STRATEGY_PACKET === "1" ? "1" : "0",
