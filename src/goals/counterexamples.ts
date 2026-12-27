@@ -79,12 +79,40 @@ export function boundaryConflicts(rows: Row[], cases: Scenario[]) {
 }
 
 export type Measurement = Pick<Term, "field" | "value" | "unit">;
-export function measurementGap({ focus, limits }: Challenge, inputs: Measurement[] | undefined, attempt: string) {
+// Derive the measurement role from the governing rule, never the report.
+// Keep the stored challenge unchanged so saved evidence can be reassessed.
+export function measurementPlan(c: Pick<Challenge, "focus" | "limits">, meaning?: Pick<NonNullable<Row["meaning"]>, "groups" | "kind">) {
+  const groups = meaning?.groups ?? [];
+  const triggers = groups.filter(g => g.role === "when").flatMap(g => g.terms);
+  const same = (a: Term, b: Term) => a.field === b.field && a.unit === b.unit &&
+    a.operator === b.operator && a.value === b.value;
+  const applies = meaning?.kind === "required" && triggers.length > 0 &&
+    groups.every(g => g.role !== "unless" && g.join === "all") &&
+    triggers.every(t => {
+      if (t.operator === "is" || t.operator === "is not") return true;
+      if (!c.limits.some(l => same(l,t))) return false;
+      // Do not impose an outcome on the inactive side of a condition.
+      if (c.focus === "below") return ["<","<=","!="].includes(t.operator);
+      if (c.focus === "above") return [">",">=","!="].includes(t.operator);
+      return c.focus === "equal" && ["<=",">=","="].includes(t.operator);
+    });
+  return c.limits.map(t => {
+    const fixed = applies && t.operator === "=" &&
+      !triggers.some(x => x.field === t.field) &&
+      groups.some(g => g.role === "outcome" && g.terms.some(x => same(x,t)));
+    return fixed ? {...t, measure: "actual output must equal this value in an applicable case; show it in observed"} : t;
+  });
+}
+
+export function measurementGap({ focus, limits }: Challenge, inputs: Measurement[] | undefined, attempt: string,
+  meaning?: Parameters<typeof measurementPlan>[1], observed = "") {
   const fields = new Map(limits.map((t) => [JSON.stringify([t.field, t.unit]), t]));
   if (!fields.size) return;
   if (!Array.isArray(inputs) || inputs.length !== fields.size)
     return "Record one actual measurement per tested field with the original unit.";
-  for (const t of limits) {
+  const plan = measurementPlan({focus, limits}, meaning);
+  for (const t of plan) {
+    const output = "measure" in t;
     const hits = inputs.filter((m) => m?.field === t.field && m.unit === t.unit);
     const value = hits[0]?.value;
     if (
@@ -92,24 +120,27 @@ export function measurementGap({ focus, limits }: Challenge, inputs: Measurement
       typeof value !== "string" ||
       value.length > 800 ||
       !/^-?\d+(?:\.\d+)?$/.test(value) ||
-      !matchesBoundary(focus, value, t.value)
+      !matchesBoundary(output ? "equal" : focus, value, t.value)
     )
       return (
         "Record the actual " +
         t.field +
         " value " +
-        focus +
+        (output ? "output equal to" : focus) +
         " " +
         t.value +
         " " +
         t.unit +
         " using the original unit."
       );
+    if (output && ![...quantitiesIn(observed, t.unit)].some(n => compare("eq", n.value, value)))
+      return "Show the actual " + t.field + " result and unit in the observation.";
   }
   // Prose can expose a conflict, never supply a missing measurement.
-  for (const unit of new Set(limits.map((t) => t.unit))) {
+  const tested = plan.filter(t => !("measure" in t));
+  for (const unit of new Set(tested.map((t) => t.unit))) {
     for (const {value:n} of quantitiesIn(attempt, unit)) {
-      if (!inputs.some((m) => m.unit === unit && compare("eq", n, m.value)))
+      if (!inputs.some((m) => m.unit === unit && tested.some(t => t.field === m.field && t.unit === unit) && compare("eq", n, m.value)))
         return "The attempt and measurements disagree. Report only the inputs actually tested.";
     }
   }

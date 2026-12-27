@@ -753,3 +753,30 @@ test("reporting help retains full instructions without repeating the assigned ta
   assert.ok(full.endsWith(help.slice(help.indexOf("Give each check"))));
   assert.equal(verificationGuide(g, false, undefined, true), full);
 });
+
+test("edge probes distinguish tested inputs from required results without treating a hypothetical failure as proof", async () => {
+  const { measurementGap, measurementPlan } = await import("../src/goals/counterexamples.ts");
+  const input = {field:"position",operator:"<=",value:"5",unit:""} as const;
+  const output = {field:"price",operator:"=",value:"20",unit:""} as const;
+  const when = {role:"when" as const,join:"all" as const,quote:"next 5",terms:[input]};
+  const outcome = {role:"outcome" as const,join:"all" as const,quote:"cost 20 each",terms:[output]};
+  const rule = {kind:"required" as const,groups:[when,outcome]};
+  const edge = {focus:"below" as const,example:"4 units cost 80",limits:[input,output]};
+  const actual = [{...input,value:"4"},output];
+  assert.equal(measurementGap(edge,actual,"position 4",rule,"price 20 each"),undefined);
+  assert.ok(measurementGap(edge,actual,"position 4",rule,"price 19 each"));
+  assert.ok(measurementGap(edge,[actual[0],{...output,value:"19"}],"position 4",rule,"price 19 each"));
+  assert.ok(measurementGap(edge,[input,output],"position 5",rule,"price 20 each"));
+  assert.ok(measurementGap(edge,actual,"position 6",rule,"price 20 each"));
+  assert.ok(measurementGap(edge,actual,"position 20",rule,"price 20 each"));
+  assert.deepEqual(measurementPlan({...edge,focus:"above"},rule),edge.limits);
+  assert.deepEqual(measurementPlan(edge,{...rule,kind:"prohibited"}),edge.limits);
+  assert.deepEqual(measurementPlan(edge,{...rule,groups:[when,{...outcome,join:"any"}]}),edge.limits);
+  assert.deepEqual(measurementPlan(edge,{...rule,groups:[when,outcome,{...when,role:"unless"}]}),edge.limits);
+  assert.deepEqual(measurementPlan(edge),edge.limits);
+  const percent = {...output,field:"discount",unit:"percent"};
+  const member = {...rule,groups:[{...when,terms:[{...input,operator:"is" as const,value:"member"}]},{...outcome,terms:[percent]}]};
+  const discount = {...edge,limits:[percent]};
+  assert.equal(measurementGap(discount,[percent],"member",member,"20 percent discount"),undefined);
+  assert.ok(measurementGap(discount,[percent],"member",member,"20 dollars"));
+});

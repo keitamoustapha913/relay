@@ -12,7 +12,7 @@ import { noNewEvidence, violated, accepted, advice, attach, describe, replayed, 
 import { binding, expectation, proofs } from "./methods.ts";
 import type { Evidence as ToolEvidence } from "./evidence.ts";
 import { authorityConflicts } from "./source-authority.ts";
-import { challengeCases, measurementGap, type Measurement, type Challenge } from "./counterexamples.ts";
+import { challengeCases, measurementGap, measurementPlan, type Measurement, type Challenge } from "./counterexamples.ts";
 import {
   discoveredScopes,
   eligibleRows,
@@ -433,9 +433,10 @@ function probeGap(check: Check, report: Evidence, spec: Specification) {
   if (!p || p.finding !== "rule held") return "Check the actual result and explain whether the rule held.";
   const values = [p.attempt, report.observed, p.reason].map((v) => finding(plain(v)));
   const { example } = check.challenge!;
-  const gap = measurementGap(check.challenge!, p.measurements, plain(p.attempt));
+  const row = spec.requirements?.find(r => r.id === check.requirement);
+  const gap = measurementGap(check.challenge!, p.measurements, plain(p.attempt), row?.meaning, plain(report.observed));
   if (gap) return gap;
-  const original = spec.requirements?.find((r) => r.id === check.requirement)?.quote ?? "";
+  const original = row?.quote ?? "";
   if ([report.observed, p.reason].some((v) => contradictsOmission(original, plain(v))))
     return "The observation or explanation contradicts the claimed result. Check the actual output against the original rule.";
   const copied = [
@@ -963,7 +964,7 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
       target.targets,
       ...(proof ? [compactContract(proof)] : []),
       target.rules.map((r) => r.id),
-      ...(c.challenge?.limits.length ? [c.challenge.limits] : []),
+      ...(c.challenge?.limits.length ? [measurementPlan(c.challenge, spec.requirements?.find(r => r.id === c.requirement)?.meaning)] : []),
     ];
   };
   const selected = rows
