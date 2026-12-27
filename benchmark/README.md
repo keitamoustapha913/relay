@@ -2221,3 +2221,11 @@ Lookup alone regressed from 267 to 368 seconds. Both focused clamp and lookup
 tried to skip unrequested variants against mandatory targets and received
 unrelated link advice. These probes precede the decision feedback fix.
 One sample per task cannot establish a stable speedup or implementation quality.
+
+At f968047, planning-decisions.json used the same focused settings. All
+fixtures stayed unchanged, usage audits complete. Two plans reached approval
+in 124 and 182 seconds. Lookup stopped before approval (380 seconds). It
+resolved conflicting status codes by distinguishing the triggering conditions,
+then exhausted the repair budget differentiating an attempted action from its
+actual effect. Total 37 requests, 443843 tokens, 684.88 seconds. Lower totals
+with a failed plan are not an equivalent-quality gain.
