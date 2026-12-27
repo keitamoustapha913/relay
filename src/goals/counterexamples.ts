@@ -20,7 +20,7 @@ export const counterexampleGuide = `In review.scenarios try to break the extract
 1. Can an implementation satisfy the entire FIRST draft (A) but violate the source? Keep every other rule satisfied and break just the rule under test.
 2. Can an implementation comply with the source but be rejected by that draft? Try a valid alternative, exception or boundary.
 For each example, independently judge the SAME behavior under the original (including revisions), first draft alone, and corrected final list. "allowed" means consistent with those rules, not authorization for extra work. "forbidden" means inconsistent. Use "unclear" if genuinely uncertain. If a draft omits a prohibition and the behavior meets everything else in it, that draft allows the behavior. Preserve the actual draft verdict even after fixing the final list. Record real discrepancies in findings and correct the requirements and plan before returning. Recheck until final agrees with original. Ask only for essential unresolved decisions.
-targets are one-based FINAL requirement positions, main rule first, then any interacting rules. Give short examples and a plain-language why grounded in the source. Use focus below/equal/above at numerical limits with a concrete decimal value and the original unit spelling in each example, exception for exemptions, alternative for OR choices, combined for interacting rules (at least two targets), behavior otherwise. Check each relevant exception and linked restriction in context. A false trigger does not prohibit the action. Never turn examples or preferences into demands. Combine compatible checks where possible. If a check cannot be made, explain in limitations. These are hypothetical tests, never implementation steps.`;
+targets are one-based FINAL requirement positions, main rule first, then any interacting rules. Give short examples and a plain-language why grounded in the source. Use focus below/equal/above at numerical limits with a concrete decimal value and the original unit spelling in each example. Name the measured field next to its value. Do not use a different quantity with the same unit to establish a boundary. Use exception for exemptions, alternative for OR choices, combined for interacting rules (at least two targets), behavior otherwise. Check each relevant exception and linked restriction in context. A false trigger does not prohibit the action. Never turn examples or preferences into demands. Combine compatible checks where possible. If a check cannot be made, explain in limitations. These are hypothetical tests, never implementation steps.`;
 
 type Row = NonNullable<Specification["requirements"]>[number];
 const binding = (r: Row) =>
@@ -39,7 +39,7 @@ function* quantitiesIn(text: string, unit: string) {
   for (const m of text.matchAll(/(?<![\p{L}\d.,+-])-?\d+(?:\.\d+)?(?!\d|[.,]\d)/gu)) {
     const rest = text.slice(m.index! + m[0].length).trimStart();
     if (unit && (!rest.startsWith(unit) || /[\p{L}\d]/u.test(rest[unit.length] ?? ""))) continue;
-    yield m[0];
+    yield {value:m[0], at:m.index!};
   }
 }
 function matchesBoundary(focus: Scenario["focus"], value: string, threshold: string) {
@@ -47,7 +47,35 @@ function matchesBoundary(focus: Scenario["focus"], value: string, threshold: str
   return !!op && /^-?\d+(?:\.\d+)?$/.test(threshold) && compare(op, value, threshold);
 }
 export function numericExample(c: Pick<Scenario, "example" | "focus">, t: Term) {
-  return [...quantitiesIn(c.example, t.unit)].some((value) => matchesBoundary(c.focus, value, t.value));
+  return [...quantitiesIn(c.example, t.unit)].some(({value}) => matchesBoundary(c.focus, value, t.value));
+}
+
+// A second quantity in the same unit can accidentally qualify a scenario.
+// Flag a clear mismatch before approval, without rewriting the scenario,
+// guessing at ambiguous wording, or retiring any existing check on resume.
+export function boundaryConflicts(rows: Row[], cases: Scenario[]) {
+  const issues = new Set<string>();
+  for (const c of cases) {
+    const row = rows[c.targets[0] - 1];
+    if (!row || !binding(row) || !boundaries.some(b => b === c.focus)) continue;
+    for (const term of quantities(row)) {
+      const field = term.field.trim().toLowerCase().replace(/[_\s]+/g, " ");
+      if (!field) continue;
+      const values = [...quantitiesIn(c.example, term.unit)];
+      if (values.length < 2 || !values.some(v=>matchesBoundary(c.focus,v.value,term.value))) continue;
+      const named = values.filter(({at}) => {
+        const label = c.example.slice(0,at).trimEnd().toLowerCase().replace(/[_\s]+/g," ")
+          .replace(/(?: *(?:=|:)| (?:is|was|of|set to))$/, "").trimEnd();
+        if (!label.endsWith(field)) return false;
+        return !/[\p{L}\p{N}]/u.test(label.at(-field.length - 1) ?? "");
+      });
+      if (named.length !== 1 || matchesBoundary(c.focus,named[0].value,term.value)) continue;
+      issues.add(row.id + " · The example labels " + term.field + " as " + named[0].value +
+        " but uses a different quantity to claim " + c.focus + " " + term.value + " " + term.unit +
+        ". Give a separate example for the named field. Keep the original constraint unchanged.");
+    }
+  }
+  return [...issues];
 }
 
 export type Measurement = Pick<Term, "field" | "value" | "unit">;
@@ -80,7 +108,7 @@ export function measurementGap({ focus, limits }: Challenge, inputs: Measurement
   }
   // Prose can expose a conflict, never supply a missing measurement.
   for (const unit of new Set(limits.map((t) => t.unit))) {
-    for (const n of quantitiesIn(attempt, unit)) {
+    for (const {value:n} of quantitiesIn(attempt, unit)) {
       if (!inputs.some((m) => m.unit === unit && compare("eq", n, m.value)))
         return "The attempt and measurements disagree. Report only the inputs actually tested.";
     }

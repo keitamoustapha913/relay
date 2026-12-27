@@ -1719,3 +1719,25 @@ test("small source files retain exact line coverage across restarts without pars
   notes[0].ids.push("F1:B002");
   assert.deepEqual(passageAudit(next,notes).gaps,[]);
 });
+
+test("a second quantity cannot stand in for the named field during plan review", async () => {
+  const {policy} = await import("../src/goals/contracts.ts");
+  const {boundaryConflicts} = await import("../src/goals/counterexamples.ts");
+  const g = goal();
+  g.objective = rule.quote;
+  preserve(g);
+  g.specification!.protocol = policy(rule.quote);
+  const c = {targets:[1],focus:"below" as const,example:"The report is 9 MB with file size set to 10 MB.",
+    original:"allowed" as const,draft:"allowed" as const,final:"allowed" as const,why:"Non-preview"};
+  applyReview(g,[{...rule,groups:[trigger]}],{...review,scenarios:[c]});
+  const s = g.specification!;
+  assert.equal(s.review!.readiness!.state,"retry");
+  assert.match(s.review!.readiness!.repair.join(" "),/file size as 10.*below 10 MB/);
+  const rows=s.requirements!;
+  for(const example of ["File size: 9 MB, limit 10 MB.", "A 9 MB file.", "Profile size is 10 MB and input 9 MB."])
+    assert.deepEqual(boundaryConflicts(rows,[{...c,example}]),[]);
+  const term=rows[0].meaning!.groups![0].terms[0];
+  Object.assign(term,{field:"hard_timeout",value:"390",unit:"seconds",operator:"="});
+  assert.equal(boundaryConflicts(rows,[{...c,example:"Finished in 150 seconds with a hard timeout set to 390 seconds."}]).length,1);
+  assert.deepEqual(boundaryConflicts(rows,[{...c,focus:"equal",example:"Finished in 150 seconds with a hard timeout set to 390 seconds."}]),[]);
+});

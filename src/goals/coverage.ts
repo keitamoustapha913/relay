@@ -19,7 +19,7 @@ import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
 import { register, identityGuide, historyIssue } from "./registry.ts";
 import { assess, validationGuide, needsRecheck } from "./readiness.ts";
 import { fidelityAudit } from "./fidelity.ts";
-import { counterexampleGuide, auditScenarios } from "./counterexamples.ts";
+import { counterexampleGuide, auditScenarios, boundaryConflicts } from "./counterexamples.ts";
 import { passageGuide } from "./passages.ts";
 import { candidates, comparisonGuide, checkComparison, numbered } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
@@ -258,6 +258,8 @@ export function applyReview(
     review.scenarios !== undefined ? auditScenarios(next.requirements!, review.scenarios) : undefined;
   if (passages) next.review.passageSummary = passages.summary;
   if (examples) next.review.scenarioSummary = examples.summary;
+  if (next.protocol && review.scenarios)
+    next.review.recheck!.push(...boundaryConflicts(next.requirements!,review.scenarios));
   if(next.protocol&&passages?.gaps.length)next.review.recheck!.push(...passages.gaps.slice(0,5));
   next.review.readiness = assess(next, passages, examples);
   if (drafts) {
