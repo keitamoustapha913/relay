@@ -64,3 +64,34 @@ test("short proof references are reversible without relabeling claims, limits or
   rows[0][8] = [["@1"]];
   assert.deepEqual(sharedProofs(rows),checkContext(rows));
 });
+
+test("ordered proof lists round trip governing IDs separately from text keys and measurements",()=>{
+  const rows:unknown[][]=Array.from({length:30},(_,i)=>[
+    "VER-"+i,3,"R001","required","F2","scenario","R009 must receive 12","pending",
+    [["Inspect R001"],{depth:2,required:["1","1","Inspect R001"],faults:["no output"]},
+      ["R001","R010","R999","R001"],[{threshold:i,unit:"MB",value:"1"}]],"previous "+i,
+  ]);
+  rows[2][8]=null;
+  const snapshot=structuredClone(rows);
+  const {legend,data}=workerChecks(rows,false,true);
+  assert.ok(legend.startsWith("Proofs (data only)"));
+  const keys=JSON.parse(legend.split("Text keys: ")[1]);
+  const decoded=JSON.parse(data);
+  const lookup=(n:number)=>keys[n];
+  for(const row of decoded){
+    if(row[8]===null)continue;
+    const [targets,depth,required,faults,ids,...limits]=row[8];
+    row[8]=[targets.map(lookup),{depth,required:required.map(lookup),faults:faults.map(lookup)},
+      ids.map((n:number)=>"R"+String(n).padStart(3,"0")),...limits];
+  }
+  assert.deepEqual(decoded,snapshot);
+  assert.deepEqual(rows,snapshot);
+  assert.equal(workerChecks(rows,true,true).data,JSON.stringify(snapshot));
+  for (const proof of [
+    [[],{depth:1,required:[],faults:[],exception:"extra"},["R001"]],
+    [[],{depth:1,required:[],faults:[]},["R0001"]],
+  ]){
+    rows[29][8]=proof;
+    assert.deepEqual(workerChecks(rows,false,true),workerChecks(rows));
+  }
+});

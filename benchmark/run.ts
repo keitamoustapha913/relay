@@ -68,6 +68,7 @@ const options = {
   RELAY_HISTORY_REVIEW: process.env.RELAY_HISTORY_REVIEW === "1" ? "1" : "0",
   RELAY_SHARED_PROOFS: process.env.RELAY_SHARED_PROOFS === "1" ? "1" : "0",
   RELAY_SHARED_BATCH: process.env.RELAY_SHARED_BATCH ?? "auto",
+  RELAY_PROOF_TUPLES: process.env.RELAY_PROOF_TUPLES === "1" ? "1" : "0",
   RELAY_WORKER_TABLE: process.env.RELAY_WORKER_TABLE === "1" ? "1" : "0",
   RELAY_LINKED_PLAN: process.env.RELAY_LINKED_PLAN === "1" ? "1" : "0",
 };

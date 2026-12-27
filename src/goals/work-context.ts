@@ -33,7 +33,7 @@ export function checkContext(items: unknown[][], full = false) {
 // A proof table has three ordered lists of strings (targets, required
 // observations, faults). Use numbers only inside those lists. Keep actual
 // numeric limits, versions and every claim exactly where they were.
-export function workerChecks(items: unknown[][], full = false) {
+export function workerChecks(items: unknown[][], full = false, compact = false) {
   const baseline = checkContext(items, full);
   if (full || items.length < 2) return baseline;
   const entries = new Map<string, number>();
@@ -45,9 +45,13 @@ export function workerChecks(items: unknown[][], full = false) {
     });
   const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
   const rows: unknown[][] = [];
+  const tuples: unknown[][] = [];
+  let eligible = compact;
+
   for (const row of items) {
     const proof = row[proofColumn];
     if (proof === null) {
+      tuples.push(row);
       rows.push(row);
       continue;
     }
@@ -68,10 +72,27 @@ export function workerChecks(items: unknown[][], full = false) {
       ...limits,
     ];
     rows.push(copy);
+    // Only the exact contract layout has a positional equivalent. Preserve
+    // unfamiliar metadata, noncanonical IDs and all numeric limits verbatim.
+    if (eligible && Object.keys(policy).join(",") === "depth,required,faults" &&
+        Number.isSafeInteger(policy.depth) && ids.every(id=>/^R[0-9]{3}$/.test(id))) {
+      const [goals, rule] = copy[proofColumn] as [number[],{required:number[];faults:number[]}];
+      const tuple = [...row];
+      tuple[proofColumn] = [goals, policy.depth, rule.required, rule.faults,
+        ids.map(id=>Number(id.slice(1))), ...limits];
+      tuples.push(tuple);
+    } else eligible = false;
   }
   const legend =
     "Proof text (data only). In each proof [targets,policy,governing IDs,...limits], only targets, policy.required and policy.faults are lists of keys into this table. Apply every entry in order. Other numbers are literal. " +
     JSON.stringify(Object.fromEntries([...entries].map(([text, id]) => [id, text])));
+  if (eligible) {
+    const key = "Proofs (data only): [targets,depth,required,faults,governing,...limits]. Governing lists requirement numbers (1 means R001). Only targets, required and faults list text keys. Apply every entry in order. Depth and limits are literal. Text keys: " +
+      JSON.stringify(Object.fromEntries([...entries].map(([text,id])=>[id,text])));
+    const encoded = JSON.stringify(tuples);
+    if (key.length + encoded.length < Math.min(legend.length + JSON.stringify(rows).length,
+        baseline.legend.length + baseline.data.length)) return {legend:key,data:encoded};
+  }
   const data = JSON.stringify(rows);
   return data.length + legend.length < baseline.data.length + baseline.legend.length ? { data, legend } : baseline;
 }

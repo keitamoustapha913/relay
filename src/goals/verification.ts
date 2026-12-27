@@ -1058,7 +1058,8 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
   ]);
   const compactWorker = !planner && !full &&
     guidanceMode()==="progressive" && !!goal.autonomous?.approved && !goal.pair && !goal.adaptive;
-  const context = compactWorker && process.env.RELAY_SHARED_PROOFS==="1" ? sharedProofs(items)
+  const context = compactWorker && process.env.RELAY_PROOF_TUPLES==="1" ? workerChecks(items,false,true)
+    : compactWorker && process.env.RELAY_SHARED_PROOFS==="1" ? sharedProofs(items)
     : compactWorker && process.env.RELAY_WORKER_TABLE==="1" ? workerChecks(items)
     : checkContext(items, full || guidanceMode() === "original");
   const grouped = compactWorker && process.env.RELAY_FILE_EXAMPLES==="1" &&

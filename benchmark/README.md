@@ -2048,3 +2048,29 @@ did not justify shipping it. These are character counts, not billed tokens
 or a latency comparison. Keep the existing passes format. Future work
 should address the collection of repeated evidence across the report
 and formal observations rather than adding another model output shape.
+
+### Ordered worker proof lists
+
+Set RELAY_PROOF_TUPLES=1 to try an alternative to RELAY_WORKER_TABLE
+in progressive autonomous handoffs. It uses the same text dictionary,
+puts the contract fields in fixed order and writes canonical governing
+requirement IDs as numbers within that list only. The original source,
+expected results, prior findings, limits and stored records stay intact.
+Full context requests retain the long form.
+
+Run `node benchmark/proof-replay.ts < expanded.jsonl` with one complete
+expanded check array per line. The replay decodes each selected compact
+table independently and compares it with the original input. The December
+development archive yielded 171 matching worker tables, including repeat
+requests. One two-check table retained the existing representation.
+Across the other 170 tables all 4,081 check rows round-tripped exactly.
+
+| Format | Characters including legend |
+| --- | ---: |
+| Standard | 2,245,983 |
+| Indexed | 1,775,577 |
+| Ordered lists | 1,571,039 |
+
+This measures serialized check tables, excluding other prompt sections.
+It does not establish whether models follow shorter instructions equally
+well or reduce actual tokens. Leave disabled pending live comparisons.
