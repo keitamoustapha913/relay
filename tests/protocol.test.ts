@@ -95,6 +95,7 @@ async function run(
     contrary?: boolean;
     unavailable?: boolean;
     shared?: boolean;
+    dual?: string;
     count?: number;
   } = {},
 ) {
@@ -124,7 +125,10 @@ async function run(
     alternativeReceipt: options.both ? "Good sample matched" : "",
     limitation: "",
   }));
-  const entries = options.shared ? workReport(s.verification!.checks)([{
+  const entries = options.dual !== undefined ? workReport(s.verification!.checks,[],false,reports.map(r=>r.id))([{
+    artifact:"guide.md", source:"cat guide.md", alternativeReceipt:options.dual,
+    passes:reports.map(({id, observed})=>({id, observed})),
+  }], receipts) : options.shared ? workReport(s.verification!.checks)([{
     artifact:"guide.md", method:"cat guide.md", receipt:"",
     passes:reports.map(({id, observed})=>({id, observed})),
   }], receipts) : reports;
@@ -1546,4 +1550,36 @@ test("using a single live table for high-risk work preserves fault controls and 
   s.protocol!.criteria[0] += " added condition";
   assert.equal(liveCriteriaOnly(goal),false);
   assert.throws(()=>instructions(goal,true),/saved plan has changed/);
+});
+
+test("two shared results preserve independent review for each high-depth claim", async t => {
+  const prior = process.env.RELAY_DUAL_PROOF;
+  t.after(() => {
+    if (prior === undefined) delete process.env.RELAY_DUAL_PROOF;
+    else process.env.RELAY_DUAL_PROOF = prior;
+  });
+  const {dualIds,withVerification} = await import("../src/goals/verification.ts");
+  const make = () => start(rule, ["Has command", "Has flag"], {...strategy,depth:3});
+  const x = make();
+  x.goal.autonomous = {revisions:[],plan:{understanding:"Write help",steps:["Write"],needs:[]}};
+  approve(x.goal);
+  process.env.RELAY_DUAL_PROOF = "0";
+  assert.deepEqual(dualIds(x.goal),[]);
+  process.env.RELAY_DUAL_PROOF = "1";
+  const ids = dualIds(x.goal);
+  assert.deepEqual(ids, x.s.verification!.checks.map(c=>c.id));
+  const fields = withVerification(x.goal,{properties:{},required:[]},true).properties as any;
+  const formats=fields.verification.items.anyOf.filter((f:any)=>f.properties.passes);
+  assert.equal(formats.length,1);
+  assert.ok(formats[0].required.includes("alternativeReceipt"));
+  assert.deepEqual(formats[0].properties.passes.items.properties.id.enum,ids);
+  const both={both:true,count:2,dual:"Good sample matched"};
+  assert.equal((await run(x,both)).decision,"SUPPORTED");
+  assert.equal(assessment(x.s).passed,2);
+  for(const change of [{dual:""}, {dual:text}, {dual:"not actually measured"}, {fake:true}, {mutant:true}]) {
+    const bad=make();
+    await run(bad,{...both,...change});
+    assert.equal(assessment(bad.s).passed,0);
+    assert.notEqual(completion(bad.goal).state,"clear");
+  }
 });

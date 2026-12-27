@@ -44,6 +44,7 @@ const options = {
   RELAY_FILE_EXAMPLES: process.env.RELAY_FILE_EXAMPLES === "1" ? "1" : "0",
   RELAY_WORKER_SOURCES: process.env.RELAY_WORKER_SOURCES === "1" ? "1" : "0",
   RELAY_GUARDED_STEP: process.env.RELAY_GUARDED_STEP === "1" ? "1" : "0",
+  RELAY_DUAL_PROOF: process.env.RELAY_DUAL_PROOF === "1" ? "1" : "0",
   RELAY_RENDERED_METHOD: process.env.RELAY_RENDERED_METHOD === "1" ? "1" : "0",
   RELAY_LIVE_CRITERIA: process.env.RELAY_LIVE_CRITERIA === "1" ? "1" : "0",
   RELAY_CHECK_LOOKUP: process.env.RELAY_CHECK_LOOKUP === "1" ? "1" : "0",

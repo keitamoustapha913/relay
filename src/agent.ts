@@ -8,7 +8,7 @@ import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.t
 import {contextMode, corrections, fullHistory, recallGuide, workingContext} from "./goals/working-context.ts";
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { sharedWorkflows, workflowGuide } from "./goals/shared-workflow.ts";
-import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
+import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, dualGuide } from "./goals/work-report.ts";
 import { guidanceMode, separateGuide, checksLine, gapGuide, specificGuide } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
 import { coversPlan, liveCriteriaOnly, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
@@ -23,7 +23,7 @@ import {savedLogicIssues} from "./goals/governing.ts";
 import {authorize} from "./goals/witness.ts";
 import {completion,guardResume,inspectSaved} from "./goals/completion.ts";
 import {inspect,capture,regressionGuide} from "./goals/regression.ts";
-import {assessment,directIds,ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
+import {assessment,directIds,dualIds,ensureChecks,recordDiscoveries,recordVerification,verificationGuide,withVerification} from "./goals/verification.ts";
 import {linkFiles,changeSummary} from "./goals/changes.ts";
 import { reviseApproved, reviseDefault } from "./goals/revision.ts";
 import { reconcileCounts, decide, decisionPrompt, decisionSchema, executionGuide, readySteps, reportConflict, waitForDecision, withConflict } from "./goals/execution.ts";
@@ -1158,9 +1158,10 @@ relay --version        Show the installed version`);
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning,undefined,false,automatic),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
         if (offer) input.push({type:"text", text:reviewPrompt(continuous)});
+        const dual = shared ? dualIds(goal) : [];
         const expand = shared && guidanceMode() !== "original"
-          ? workReport(goal.specification!.verification!.checks,direct,compactReports) : undefined;
-        if (expand) input.push({type:"text", text:(evidenceMode("ay")?sourceGuide:sharedReportGuide)+(!continuous && direct.length?" "+compactReportGuide()+" Eligible: "+direct.join(", "):"")});
+          ? workReport(goal.specification!.verification!.checks,direct,compactReports,dual) : undefined;
+        if (expand) input.push({type:"text", text:(evidenceMode("ay")?dualGuide(dual):sharedReportGuide)+(!continuous && direct.length?" "+compactReportGuide()+" Eligible: "+direct.join(", "):"")});
         if (monitor) {
           input.push({type:"text",text:continuousGuide});
           const recent=monitor.recent();

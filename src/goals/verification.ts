@@ -740,6 +740,13 @@ export function directIds(goal:Goal) {
     !report && !c.retired && !c.workflow && !c.outdated && !c.challenge?.limits.length &&
     ruleFor(spec,contract(spec,c)) ? [c.id] : []);
 }
+export function dualIds(goal: Goal) {
+  const spec = goal.specification;
+  if (process.env.RELAY_DUAL_PROOF !== "1" || !evidenceMode("ay") || !spec?.protocol ||
+      !goal.autonomous?.approved || goal.pair || goal.adaptive) return [];
+  return (spec.verification?.checks ?? []).filter(c => !c.retired && c.level !== "F3" &&
+    c.method !== "human" && contract(spec,c).depth >= 3).map(c => c.id);
+}
 export function withVerification(goal: Goal, schema: { required: string[]; properties: object }, shared = false, brief=false) {
   const checks = goal.specification?.verification?.checks.filter((c) => !c.retired);
   if (!checks?.length) return schema;
@@ -766,7 +773,7 @@ export function withVerification(goal: Goal, schema: { required: string[]; prope
       },
       verification: {
         type: "array",
-        items: shared ? sharedSchema(properties,directIds(goal),brief,checks) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
+        items: shared ? sharedSchema(properties,directIds(goal),brief,checks,dualIds(goal)) : { type: "object", additionalProperties: false, required: Object.keys(properties), properties },
       },
     },
   };

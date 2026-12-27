@@ -16,6 +16,11 @@ export const sharedReportGuide =
 export const sourceGuide =
   "Prefer {artifact,source,passes} for shared successes. Source is the exact unique command/tool name or an available receipt ID. Give distinct id, observed and any required probe or workflow per pass. Relay links the actual output and versions. Leave current verified IDs out unless something changed or contradicts them. Use full reports for failures, limitations and second methods.";
 
+export function dualGuide(ids: string[]) {
+  if (!ids.length) return sourceGuide;
+  return "Each of these IDs requires TWO independent methods: " + ids.join(", ") + ". A pass with empty alternativeReceipt is invalid, even in a full report. If both methods support several IDs on the same artifact, return ONE group {artifact,source,alternativeReceipt,passes}. Source is the first receipt ID or exact unique command. Set alternativeReceipt to the SECOND receipt ID or a unique exact quote from its output. Include separate known-good and faulty controls in the actual evidence. Give each check its own observation and applicable probe or workflow. Use ordinary single-source groups only for other IDs. Use full reports for gaps, contradictions, failures or limitations. Never repeat side effects.";
+}
+
 export function compactReportGuide() {
   return (evidenceMode("ax") ? "Use receipt='@method' literally for directIds only when the exact method has one complete successful result this turn. Never append the command to the receipt. For repeated methods use ordinary reports with specific evidence. " : "") +
   "For listed Direct checks only, prefer {artifact,method,receipt,directIds:[...]} for the IDs you individually tested and confirmed from that exact complete result. Each ID explicitly asserts implementation, pass and (for a direct edge) the supplied attempt, rule held, reason and no measurements. Relay reconstructs these records and independently verifies them. Otherwise use ordinary groups or full records. Keep observations and reasons concise.";
@@ -37,6 +42,7 @@ export function sharedSchema(
   direct: string[] = [],
   brief = false,
   checks: Check[] = [],
+  dual: string[] = [],
 ) {
   const record = (properties: Record<string, unknown>) => ({
     type: "object",
@@ -47,7 +53,8 @@ export function sharedSchema(
   const { id, observed, workflow, probe, artifact, method, receipt } = fields;
   // Constrain the short forms to the exact IDs the decoder can expand.
   // Never emit empty enums. Full reports remain available for every check.
-  const allowed=brief ? checks.filter(briefEligible) : [];
+  const single = dual.length ? checks.filter(c=>!c.retired && !dual.includes(c.id)) : checks;
+  const allowed=brief ? single.filter(briefEligible) : [];
   const ids=(rows:Check[])=>({type:"string",enum:rows.map(c=>c.id)});
   const normal=allowed.filter(c=>!c.challenge);
   const edges=allowed.filter(c=>c.challenge);
@@ -55,15 +62,21 @@ export function sharedSchema(
     ...(normal.length?[record({id:ids(normal),observed})]:[]),
     ...(edges.length?[record({id:ids(edges),observed,attempt:observed,reason:observed})]:[]),
   ];
-  const finding = record({
-    id,
+  const finding = (field:unknown) => record({
+    id:field,
     observed,
     ...(workflow ? { workflow } : {}),
     ...(probe ? { probe } : {}),
   });
+  const singleFinding = finding(dual.length ? ids(single) : id);
+  const allowSingle = !dual.length || single.length > 0;
   return {
     anyOf: [
-      ...(brief && groupedObservation() && sharedWorkflows(checks) ? [workflowShape(checks)] : []),
+      ...(dual.length ? [record({
+        artifact, source:receipt, alternativeReceipt:receipt,
+        passes:{type:"array", minItems:1, items:finding({type:"string",enum:dual})},
+      })] : []),
+      ...(brief && groupedObservation() && sharedWorkflows(single) ? [workflowShape(single)] : []),
       ...(allowed.length>=2 && groupedObservation()
         ? [
             record({
@@ -106,21 +119,21 @@ export function sharedSchema(
             }),
           ]
         : []),
-      ...(evidenceMode("ay")
+      ...(allowSingle && evidenceMode("ay")
         ? [
             record({
               artifact,
               source: receipt,
-              passes: { type: "array", minItems: 1, items: finding },
+              passes: { type: "array", minItems: 1, items: singleFinding },
             }),
           ]
         : []),
-      record({
+      ...(allowSingle ? [record({
         artifact,
         method,
         receipt,
-        passes: { type: "array", minItems: 1, items: finding },
-      }),
+        passes: { type: "array", minItems: 1, items: singleFinding },
+      })] : []),
       record(fields),
     ],
   };
@@ -152,6 +165,7 @@ export function workReport(
   checks: Check[],
   direct: string[] = [],
   brief = false,
+  dual: string[] = [],
 ) {
   const versions = new Map(
     checks.filter((c) => !c.retired).map((c) => [c.id, c.version]),
@@ -282,6 +296,16 @@ export function workReport(
         };
       }
       if (!("passes" in group)) return [group];
+      let alternativeReceipt = "";
+      if ("alternativeReceipt" in group) {
+        const {alternativeReceipt: second, ...rest} = group;
+        if (!("source" in rest) || !Array.isArray(rest.passes) ||
+            !rest.passes.every((p: {id?:string}) => p?.id && dual.includes(p.id)) ||
+            typeof second !== "string" || second.length > 800)
+          throw Error("Invalid shared second result.");
+        alternativeReceipt = second.trim();
+        group = rest;
+      }
       let unresolved = false;
       let issueHint: string | undefined;
       if (evidenceMode("ay") && "source" in group) {
@@ -353,7 +377,7 @@ export function workReport(
           method,
           artifact,
           receipt: quote,
-          alternativeReceipt: "",
+          alternativeReceipt,
           limitation: quote.trim() ? "" : issue,
         };
       });
