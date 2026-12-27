@@ -1705,3 +1705,22 @@ test("coverage accepts complete paragraphs without dropping or reordering clause
     assert.equal(coversClauses(request+" Do not publish.",[a,b]),false);
   }
 });
+
+test("verbatim readings expand explicit null only and retain qualifications and original input",async t=>{
+  const {quoteReading}=await import("../src/goals/quote-reading.ts");
+  const {draftSchema}=await import("../src/goals/meaning.ts");
+  const old=process.env.RELAY_QUOTE_READING;
+  t.after(()=>{if(old===undefined)delete process.env.RELAY_QUOTE_READING;else process.env.RELAY_QUOTE_READING=old});
+  delete process.env.RELAY_QUOTE_READING;
+  assert.equal(quoteReading(),undefined);
+  process.env.RELAY_QUOTE_READING="1";
+  const reader=quoteReading()!;
+  assert.notDeepEqual(reader.schema,draftSchema);
+  const requirements=[{text:null,quote:"Do not publish.",source:"P"},
+    {text:"Only after approval.",quote:"after approval",source:"V1"},
+    {text:null,quote:"",source:"F1"},{quote:"Omitted",source:"P"}];
+  const result=reader.expand({requirements,guidance:["authority"]});
+  assert.deepEqual(result.requirements,[{...requirements[0],text:"Do not publish."},...requirements.slice(1)]);
+  assert.equal(requirements[0].text,null);
+  assert.deepEqual(result.guidance,["authority"]);
+});

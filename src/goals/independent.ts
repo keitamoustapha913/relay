@@ -1,3 +1,4 @@
+import {quoteReading} from "./quote-reading.ts";
 import { localList, ruleClauses } from "./local-rules.ts";
 import { bundledReading, planningInput } from "./planning-input.ts";
 import { metric } from "./performance.ts";
@@ -94,8 +95,9 @@ async function readSecond(
   reader.start();
   const start = Date.now();
   // Never resume the planner or include the draft, previous plan or chat history.
+  const quote=quoteReading();
   const text =
-    readingPrompt(goal) +
+    readingPrompt(goal) + (quote?.advice??"") +
     "\nRead independently. Start with prohibitions, exceptions, boundaries, design constraints and observable results, then check the full request for required actions. Use only supplied sources. Do not look up prior conversations, plans, reviews or other agents' work.";
   const bundled = reader.openBundled && bundledReading(goal, text);
   if (requireBundle && !bundled)
@@ -113,7 +115,7 @@ async function readSecond(
   const { events } = await fresh.runStreamed(
     bundled ?? planningInput(goal, text),
     {
-      outputSchema: draftSchema,
+      outputSchema: quote?.schema??draftSchema,
       signal,
     },
   );
@@ -145,7 +147,8 @@ async function readSecond(
     throw new Error(
       "Independent reading returned no requirements. Use /goal resume to retry.",
     );
-  const second = candidates(JSON.parse(response).requirements);
+  const data=JSON.parse(response);
+  const second = candidates((quote ? quote.expand(data) : data).requirements);
   return { second, tokens, ms: Date.now() - start };
 }
 

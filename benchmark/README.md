@@ -1818,3 +1818,31 @@ the first token in milliseconds when both are available. Concurrent turns
 overlap. Do not sum these to estimate elapsed time. The earlier 415.159s
 plan included 392.508s before its primary reader's first token. The logs
 cannot distinguish model, service and transport delays during that interval.
+
+### Reading format experiments
+
+Use the paragraph flags plus RELAY_QUOTE_READING=1 for many-quotes.json.
+Readers may explicitly reuse an exact quotation as the complete requirement.
+Raw responses remain archived. Expanded requirements go through the ordinary
+review. Other wording, conditions, visual evidence and missing fields never
+get inferred. This option is experimental and off by default.
+
+| Three runs | Paragraph | Quote reuse | CLI paired with reuse |
+|---|---:|---:|---:|
+| Completed correctly | 3 | 3 | 3 |
+| Requests | 6 | 6 | 6 |
+| Fresh input | 55,144 | 56,359 | 11,662 |
+| Output | 5,637 | 4,092 | 772 |
+| Total tokens | 60,781 | 60,451 | 88,480 |
+| Planning seconds | 83.713 | 66.225 | — |
+| Elapsed seconds including approval | 92.697 | 75.267 | 41.633 |
+
+Quote reuse retained all 810 checks after reload. Less output helped little
+with total tokens because the extra instructions increased input. Time
+remains 1.81 times CLI and planning accounts for 88% of Relay time.
+
+many-pairs.json records a discarded intermediate design that requested
+alternating filenames and contents from both readers. Any disagreement
+forced full review. Despite correct file bytes in all three trials, two
+timed out at 550 seconds. The 799,630 recorded tokens are a lower bound.
+This format was removed and cannot be selected.

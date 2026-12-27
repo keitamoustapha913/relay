@@ -1,3 +1,4 @@
+import {quoteReading} from "./quote-reading.ts";
 import { exactProposal } from "./exact-proposal.ts";
 import { emptyWorkspace } from "./workspace-context.ts";
 import {listProposal} from "./list-plan.ts";
@@ -286,12 +287,17 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const joined = prepared ?? (combine
     ? unpackPlan(goal.objective,await read([text,planningContext(goal),combinedGuide(goal)].join("\n"),
         combinedSchema(compactFormat()!,goal.objective),true)) : undefined);
+  const quote=quoteReading();
+  async function understand(started?:(id:string)=>void) {
+    const data=await read(understandingPrompt(goal)+(quote?.advice??""),understandingSchema(quote?.schema??draftSchema),false,true,started);
+    return quote ? quote.expand(data) : data;
+  }
   const concurrent = !joined && goal.specification && !concise && reader && eligible(goal) &&
     !thread.id && process.env.RELAY_OVERLAP_READINGS==="1" && process.env.RELAY_FIRST_READER!=="1"
-    ? await overlapReadings(goal,reader,signal,started=>read(understandingPrompt(goal),understandingSchema(draftSchema),false,true,started))
+    ? await overlapReadings(goal,reader,signal,understand)
     : undefined;
   if (concurrent?.parent && concurrent.parent!==thread.id) throw Error("The planning session changed during independent reading.");
-  const initial = concurrent?.initial ?? joined ?? (goal.specification && !concise ? await read(understandingPrompt(goal),understandingSchema(draftSchema),false,true) : undefined);
+  const initial = concurrent?.initial ?? joined ?? (goal.specification && !concise ? await understand() : undefined);
   const draftItems = initial?.requirements;
   const firstReader = pendingReaders.values().next().value;
   const reading = concurrent?.reading ?? (goal.specification && !concise && reader ? await independentReading(goal,draftItems,
