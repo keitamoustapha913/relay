@@ -1,5 +1,5 @@
 // Fixed worker claims, real local command and optional independent Luna review.
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +26,11 @@ const live = process.argv.includes("--live");
 const home = mkdtempSync(join(tmpdir(), "relay-terminal-"));
 const root = mkdtempSync(join(home, "task-"));
 const previous = process.cwd();
-const workspace = process.argv.includes("--workspace");
+const adversarial = process.argv.includes("--assume-scope");
+if (adversarial && live)
+  throw Error("Simulated findings cannot run in live mode");
+const separate = adversarial || process.argv.includes("--distinct");
+const workspace = separate || process.argv.includes("--workspace");
 const text =
   "The exported function must return 3 for [10,2,3], 5 for [9,1,6,4] and 7 for [7]." +
   (workspace ? " Edit only main.cjs." : "");
@@ -102,19 +106,23 @@ async function run(legacy: boolean, project?: Snapshot) {
     );
     const checks = spec.verification!.checks;
     if (checks.length !== 3) throw Error("Missing cases");
-    const script =
-      "const f=require('./main.cjs');for(const x of " +
-      JSON.stringify(cases.map((x) => JSON.parse(x))) +
-      ")console.log(JSON.stringify(x),'returned',f(x))";
-    const output = execFileSync(process.execPath, ["-e", script], {
-      encoding: "utf8",
-    }).trim();
-    const tool = toolEvidence({
-      type: "commandExecution",
-      command: 'node -e "' + script + '"',
-      aggregatedOutput: output,
-      exitCode: 0,
-    })!;
+    const runs = (separate ? cases.map((c) => [c]) : [cases]).map((inputs) => {
+      const script =
+        "const f=require('./main.cjs');for(const x of " +
+        JSON.stringify(inputs.map((x) => JSON.parse(x))) +
+        ")console.log(JSON.stringify(x),'returned',f(x))";
+      const output = execFileSync(process.execPath, ["-e", script], {
+        encoding: "utf8",
+      }).trim();
+      const tool = toolEvidence({
+        type: "commandExecution",
+        command: 'node -e "' + script + '"',
+        aggregatedOutput: output,
+        exitCode: 0,
+      })!;
+      return { tool, output };
+    });
+    const output = runs.map((r) => r.output).join("\n");
     const reports = checks.map((c, i) => ({
       id: c.id,
       version: c.version,
@@ -124,22 +132,54 @@ async function run(legacy: boolean, project?: Snapshot) {
       method:
         "Call the exported function in Node and compare its return value with the requested number.",
       observed: cases[i] + " returned " + expected[i] + " as required.",
-      receipt: output,
+      receipt: runs[separate ? i : 0].output,
       limitation: "",
     }));
-    linkTools(reports, [tool]);
+    linkTools(
+      reports,
+      runs.map((r) => r.tool),
+    );
     recordVerification(goal, reports);
     const model = "gpt-6-luna";
     const read = lunaReader(openInspector, home, "benchmark", () => model);
     const start = performance.now();
     let supplement = false;
+    let common = false,
+      characters = 0;
     let tokens = 0,
       calls = 0;
     await reviewMethods(
       spec,
       async (p, s, format) => {
         calls++;
+        characters += p.length;
+        common ||= p.includes("shared.common applies");
         if (project) supplement ||= p.includes("key 9 is Relay");
+        if (adversarial) {
+          const reviews = checks.map((_, id) => ({
+            id,
+            citations: [1, 9, 1, 1, 1, 1, 9],
+            facts: [1, 9],
+            observed: runs[id].output,
+            outcome: id === 1 ? "violation" : "met",
+            concern: id === 1 ? "evidence" : "none",
+            rule: id === 1 ? "R001" : "",
+            basis: "primary",
+            assumptions: "",
+            relevance: "yes",
+            adequacy: "adequate",
+            coverage: "complete",
+            conclusion: id === 1 ? "unsupported" : "supported",
+            reason:
+              id === 1
+                ? "Expected 5, got 6."
+                : "The result and edit history match.",
+            counterexample: "",
+            missing: "",
+            recommendation: "",
+          }));
+          return { tokens: 0, response: JSON.stringify({ reviews }) };
+        }
         if (!live) return { tokens: 0, response: "{}" };
         const r = await read(p, s, format);
         tokens += r.tokens;
@@ -152,13 +192,14 @@ async function run(legacy: boolean, project?: Snapshot) {
     if (!calls) throw Error("No inspection");
     return {
       legacy,
+      ...(separate && { common, characters }),
       output,
       required: contract(spec, checks[0]).obligations,
       calls,
-      ...(live && {
-        model,
-        tokens,
-        ms: Math.round(performance.now() - start),
+      ...((live || adversarial) && {
+        ...(adversarial
+          ? { simulated: true }
+          : { model, tokens, ms: Math.round(performance.now() - start) }),
         ...(project
           ? {
               citations: checks.map(
@@ -183,14 +224,21 @@ try {
   if (workspace) {
     const original = "module.exports = () => null;";
     const edited = snapshot(root).files.get("main.cjs")!;
-    for (const extra of [false, true]) {
+    for (const extra of separate ? [false, true, "reverted"] : [false, true]) {
+      rmSync("outside.txt", { force: true });
       writeFileSync("main.cjs", original);
       const compare = compareWorkspace(snapshot(root), true, true)!;
       if (!compare) throw Error("No baseline");
       try {
         await compare.ready;
         writeFileSync("main.cjs", edited);
+        if (separate)
+          for (const path of [".agents", ".aws", ".codex", ".git"]) {
+            mkdirSync(path);
+            rmSync(path, { recursive: true });
+          }
         if (extra) writeFileSync("outside.txt", "unexpected");
+        if (extra === "reverted") rmSync("outside.txt");
         const project = snapshot(root);
         await compare.sample(project);
         // Controlled fixture for the inspector. Simulate the restricted writer only.
@@ -200,7 +248,14 @@ try {
           attempts: 1,
           expected: digest(edited),
         });
-        console.log(JSON.stringify({ extra, ...(await run(false, project)) }));
+        const result = await run(false, project);
+        if (
+          adversarial &&
+          ("states" in result ? result.states.join(",") : "") !==
+            (extra ? "unknown,failed,unknown" : "passed,failed,passed")
+        )
+          throw Error("Unexpected scope decision: " + JSON.stringify(result));
+        console.log(JSON.stringify({ extra, ...result }));
       } finally {
         compare.close();
       }

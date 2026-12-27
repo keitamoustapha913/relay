@@ -259,3 +259,35 @@ test("two adjacent lines can substantiate a violation only from one cited output
   for(const wrong of ["Aurora = failed\nAurora = ready","Aurora = ready\nOther = failed!","A\nOther = failed","A\n"+pair])
     assert.equal(groundedLine(item,[1,11],wrong,true),false);
 });
+
+test("distinct runs share only identical workspace context and preserve local facts", () => {
+  const workspace = { editor: { file: "module.js", matches: true }, activity: "activity ".repeat(120) };
+  for (const distinct of [true, false]) {
+    const batch = [1, 2, 3].map((id) => ({
+      data: JSON.stringify({
+        method: "run " + id,
+        target: { property: "compare " + id },
+        claim: { observed: "shared.common" },
+        recentTools: [{ description: "history ".repeat(100) }],
+        output: {
+          1: id === 2 ? "contradiction" : "expected",
+          9: distinct && id === 3 ? { ...workspace, otherFileNames: 1 } : workspace,
+        },
+        alternative: { output: { 11: "alternative " + id } },
+      }),
+    }));
+    const plain = JSON.stringify(batch);
+    const payload = packet(batch, plain);
+    assert.ok(payload.length < plain.length);
+    const { shared, cases } = JSON.parse(payload.split("\n").at(-1)!);
+    assert.equal(shared.evidence.length, 3);
+    assert.equal(!!shared.common.output, !distinct);
+    for (const { id, evidence, target, claim } of cases) {
+      const local = shared.evidence[evidence];
+      assert.deepEqual(
+        { ...shared.common, ...local, output: { ...shared.common.output, ...local.output }, target, claim },
+        JSON.parse(batch[id].data),
+      );
+    }
+  }
+});

@@ -1,3 +1,4 @@
+import { exclusiveFile } from "../goals/edit-scope.ts";
 import { statSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { safeFile } from "../adaptive/schedule.ts";
@@ -155,12 +156,7 @@ export function scopedEditor(
   if (!prior && process.env.RELAY_SCOPED_EDIT !== "1") return;
   const spec = goal.specification;
   const plan = goal.autonomous;
-  const clauses = [
-    ...goal.objective.matchAll(
-      /(?:^|[.!?]\s+|\n)\s*(?:edit|modify|update) only [`"']?([a-z0-9_][a-z0-9_.-]*[a-z0-9_-]|[a-z0-9_])[`"']?(?=\.(?:\s|$)|$)/gi,
-    ),
-  ];
-  const file = clauses.length === 1 ? clauses[0][1] : undefined;
+  const file = exclusiveFile(goal.objective);
   const source = spec?.files.find((s) => s.original === join(root, file ?? ""));
   if (
     !file ||

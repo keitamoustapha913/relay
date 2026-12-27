@@ -75,3 +75,23 @@ test("workspace context cannot be the whole test, a control or a second method",
   assert.ok(check([1, 9], 2, "Isolated fault"));
   assert.ok(check([11, 9], 3));
 });
+
+test("restricted edit evidence accounts for temporary files without blaming unrelated checks",async()=>{
+  const {scopeUnclear}=await import("../src/goals/workspace-comparison.ts");
+  const target={focus:["R2"],rules:[{id:"R2",original:"Fix the calculation. Edit only main.cjs."}]};
+  const record={
+    basis:"observed",changed:["main.cjs"],before:1,after:1,
+    editor:{file:"main.cjs",scope:"one file",attempts:1,writes:1,matches:true},
+    kernelEvents:{scope:"top level",fileNames:["main.cjs"],otherFileNames:0,directoryNames:4,matchingCyclesPerMetadataDirectory:1},
+  };
+  assert.equal(scopeUnclear(record,target),false);
+  for(const entry of [
+    {...record,changed:["main.cjs","other"]},
+    {...record,editor:{...record.editor,matches:false}},
+    {...record,kernelEvents:{...record.kernelEvents,otherFileNames:1}},
+    {...record,kernelEvents:{...record.kernelEvents,fileNames:["other"]}}
+  ]){
+    assert.equal(scopeUnclear(entry,target),true);
+    assert.equal(scopeUnclear(entry,{...target,focus:["R1"]}),false);
+  }
+});

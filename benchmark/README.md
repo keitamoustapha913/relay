@@ -824,3 +824,44 @@ All three subsequent workers completed in one turn with two tool calls
 each. Planning took 36.8% of the final sample. Total tokens, fresh input,
 elapsed time and request ratios remain above target. These sequential
 samples cover one development task, not a general speed estimate.
+
+## Separate commands with a common workspace record
+
+Run `node benchmark/terminal-behavior.ts --distinct --live` on Linux.
+Three different Node invocations exercise the same implementation. One
+returns the wrong value. The other two return correct values. Each check
+also requires an exclusive edit. The fixtures use real file operations,
+Linux notifications, simulated restricted-writer metadata and deliberately
+incorrect worker success claims. The fixture creates and removes four
+empty metadata directories in the temporary workspace to exercise the
+sandbox setup pattern. It then tests no extra file, a permanent extra file
+and a temporary extra file removed before the final snapshot.
+
+[Results](distinct-workspace.json) with one run per condition. The previous
+runtime is 4c1586a with this fixture. The first baseline invocation lacked
+its launcher and made no model requests. The table uses the restored
+checkout. Some baseline and shared requests overlapped in time.
+
+| Format | Prompt characters | Tokens | Seconds | Clean correct passes | Extra file passes | Reverted file passes | Wrong calculation failed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Previous | 32319 | 19857 | 43.451 | 2/2 | 0/2 | 2/2 | 3/3 |
+| Shared history | 24460 | 18384 | 45.623 | 2/2 | 0/2 | 2/2 | 3/3 |
+| Shared with scope check | 24460 | 18346 | 44.113 | 2/2 | 0/2 | 0/2 | 2/3 |
+
+No wrong calculation passed. Luna left the third disputed calculation
+unresolved in the permanent extra file case. The local safeguard cannot
+identify who wrote another file, so a supported finding for the focused
+edit restriction becomes uncertain. It does not erase negative verdicts.
+This requires recorded scoped writer evidence. Missing notifications,
+nested activity and unrelated actors remain limitations.
+
+Run `node benchmark/terminal-behavior.ts --assume-scope` to inject a
+simulated reviewer that ignores contrary edit history but flags the
+incorrect computation. The probe checks all nine decisions without a
+model. It is separate from the live trials.
+
+Offline regrouping of the seven archived scoped median stages (114 cases)
+at the standard 16000-character limit yielded 23 batches versus 26. The
+replay used the original ordering and earlier workspace format. This is
+a sizing estimate only. No end-to-end debugging speed or completion rate
+can be inferred from it.

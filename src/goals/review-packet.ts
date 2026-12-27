@@ -33,12 +33,53 @@ export function packet(batch: { data: string }[], plain: string) {
   // A worker often cites the same long command for every finding. Share only
   // literal method strings. Observations, probes and evidence IDs stay local.
   let best = pooled.length < plain.length ? pooled : plain;
+  const records = shared.evidence as Record<string, unknown>[];
+  const common: Record<string, unknown> = {};
+  const commonGuide =
+    "shared.common applies identically to each evidence entry. Its output[9], when present, is supplementary workspace evidence for every case. All other output keys and commands remain local to each evidence index.\n";
+  if (records.length > 1) {
+    // Lift only whole, identical fields at fixed positions. Never merge
+    // different histories, command outputs, timestamps or alternative runs.
+    for (const key of [
+      "workspaceComparison",
+      "recentTools",
+      "toolScope",
+      "originalInput",
+      "exactFileContents",
+    ]) {
+      const first = records[0][key];
+      if (first === undefined || !records.every((r) => JSON.stringify(r[key]) === JSON.stringify(first)))
+        continue;
+      common[key] = first;
+      for (const row of records) delete row[key];
+    }
+    const outputs = records.map((r) => r.output as Record<string, unknown> | undefined);
+    const workspace = outputs[0]?.[9];
+    if (
+      workspace &&
+      typeof workspace === "object" &&
+      outputs.every((out) => JSON.stringify(out?.[9]) === JSON.stringify(workspace))
+    ) {
+      common.output = { 9: workspace };
+      for (const out of outputs) delete out![9];
+    }
+  }
+  const hasCommon = Object.keys(common).length > 0;
+  const encode = (extra: string) =>
+    guide +
+    (hasCommon ? commonGuide : "") +
+    extra +
+    JSON.stringify({ shared: hasCommon ? { common, ...shared } : shared, cases });
+  if (hasCommon) {
+    const compact = encode("");
+    if (compact.length < best.length) best = compact;
+  }
   if (cases.every(({ claim }) => claim?.method === undefined || typeof claim.method === "string")) {
-    for (const { claim } of cases) if (claim?.method !== undefined) claim.method = ref("methods", claim.method);
-    const compact =
-      guide +
-      "Each present claim.method is a zero-based index into shared.methods (the worker’s reported method, not proof).\n" +
-      JSON.stringify({ shared, cases });
+    for (const { claim } of cases)
+      if (claim?.method !== undefined) claim.method = ref("methods", claim.method);
+    const compact = encode(
+      "Each present claim.method is a zero-based index into shared.methods (the worker’s reported method, not proof).\n",
+    );
     if (compact.length < best.length) best = compact;
   }
   return best;

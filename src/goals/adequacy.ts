@@ -1,7 +1,7 @@
 import { detailFields, detailGuide, expandDetail } from "./review-detail.ts";
 import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
 import { jointEligible, snapshotReview } from "./joint-inspection.ts";
-import {workspaceComparison} from "./workspace-comparison.ts";
+import {workspaceComparison,scopeUnclear} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
@@ -498,7 +498,7 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
       edge: "unclear",
     };
 
-  const { output, alternative, target } = JSON.parse(job.data);
+  const { output, alternative, target, workspaceComparison: workspace } = JSON.parse(job.data);
   const { facts, observed, outcome } = v;
   if (
     !outcome ||
@@ -545,6 +545,8 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
   }
   if (independent && (backed || (outcome === "violation" && !!quote)) && !groundedLine({output,alternative},facts,quote,outcome === "violation"))
     return uncertain("The reviewer did not quote a complete line from the cited result. Recheck the observed evidence.");
+  if (backed && independent && target?.test && scopeUnclear(output[9] ?? workspace,target))
+    return uncertain("The workspace record does not confirm the approved edit scope. Check unexpected file events, including temporary changes. Their origin is unknown. Do not undo unrelated work.");
   if (backed && target?.test) {
     // Supporting lines can be different from the decisive facts of the
     // overall verdict. Validate each against this execution before retention.
@@ -1120,7 +1122,7 @@ export async function evaluateMethods(
         continue;
       }
     }
-    const version = spec.protocol ? hash(["5.3", r.contract?.identity, audit.run?.qualification, ...(supplement ? [audit.run?.workspaceDigest] : [])]) : "4AU-lines";
+    const version = spec.protocol ? hash(["5.3", r.contract?.identity, audit.run?.qualification, ...(supplement ? [audit.run?.workspaceDigest] : []), ...(workspaceRecord?.editor ? ["scope-events-v1"] : [])]) : "4AU-lines";
     const key = hash([version, r.revision, changed, inputs, data]);
     const pattern = hash([
       version,

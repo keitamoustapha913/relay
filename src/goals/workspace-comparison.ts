@@ -1,3 +1,4 @@
+import { exclusiveFile } from "./edit-scope.ts";
 import {workspaceEvents,type EventSummary} from "./workspace-events.ts";
 import { watch, type FSWatcher } from "node:fs";
 import { inventory } from "./local-coverage.ts";
@@ -113,4 +114,19 @@ export function recordEditor(now:Snapshot, editor:{file:string; attempts:number;
     scope:"Relay restricted the worker's native commands to read-only from execution start. Its dedicated writer accepts text only for this file, checks identity and contents, and reads back each confirmed write. Counts are attempts and confirmed writes. Compare the current snapshot and events too. No attribution of outside processes or third-party integrations.",
     file,attempts,writes,matches:data!==undefined && digest(data)===expected
   };
+}
+
+// A changed file may belong to another actor. Do not assign blame or
+// suggest reverting their work. It still cannot substantiate a claim that
+// the only observed edits were to the approved file.
+export function scopeUnclear(record: Summary | undefined, target: {
+  focus?: string[];
+  rules?: {id:string;original:string}[];
+}) {
+  const file = record?.editor?.file;
+  if (!file || !target.rules?.some(r => target.focus?.includes(r.id) &&
+      exclusiveFile(r.original) === file)) return false;
+  const events = record.kernelEvents;
+  return !record.editor!.matches || record.changed.some(path => path !== file) ||
+    !!events && (events.otherFileNames > 0 || events.fileNames.some(path => path !== file));
 }
