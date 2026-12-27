@@ -2234,3 +2234,16 @@ At a38a668 the lookup-only probe planning-effects.json reached approval in
 186.45 seconds, 8 requests and 82571 tokens. Usage audit complete, fixture
 unchanged. This is one fresh sample after changing guidance, not evidence of
 a consistent speedup or a completed implementation.
+
+### End-to-end lookup at 7a16cd6
+
+lookup-effects.json uses the focused settings above for three paired trials.
+CLI delivered 3/3 correct, 10 requests, 147164 tokens, 55.31 seconds.
+Relay delivered 1/3 correct, finished autonomously 0/3, 63 recorded requests,
+873231 recorded tokens, 1283.66 seconds. The timeout left one usage trace
+incomplete, so Relay usage is a lower bound. The correct artifact timed
+out after planning (272s), implementation (158s), inspection (111s) and
+the beginning of a follow-up. Two other trials stopped before approval on
+workspace baseline and deliverable verification coverage. The successful
+single readiness probe did not predict reliable completion. Keep focused
+guidance experimental. Do not count this as an acceptance campaign.
