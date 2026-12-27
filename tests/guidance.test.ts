@@ -320,3 +320,21 @@ test("planning retries reuse only a confirmed full guide and resend the source a
  const changed="different review instruction ".repeat(100);
  assert.equal(memory.prepare("one",true).render(changed),changed);
 });
+
+test("verification help never loads planning memory and both archives page independently", () => {
+  let reads = 0;
+  const verify = "v".repeat(31999) + "😀end";
+  const history = "h".repeat(32001);
+  const deliver = guidanceDelivery(() => verify, () => { reads++; return history; });
+  const ask = (text: string) => deliver({type:"agentMessage", text});
+  const first = ask(requestLine)!;
+  assert.equal(first.split("\n")[0], verify.slice(0,31999));
+  assert.equal(ask("Relay guidance: history 2"), undefined);
+  assert.equal(reads, 0);
+  assert.equal(ask("Relay guidance: history")!.split("\n")[0], history.slice(0,32000));
+  assert.equal(ask(requestLine), undefined);
+  assert.equal(ask(requestLine + " 2"), "😀end");
+  assert.equal(ask("Relay guidance: history 2"), "h");
+  assert.equal(ask("Relay guidance: history 2"), undefined);
+  assert.equal(reads, 1);
+});

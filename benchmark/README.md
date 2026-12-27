@@ -1255,3 +1255,7 @@ At 259bfc2 repeat the preceding command. [Three paired trials](join-trace.json) 
 ### Restricted editing
 
 At 972f70c add RELAY_SCOPED_EDIT=1 to the preceding configuration. [Three paired trials](join-scoped.json) used workspace permissions, with Relay limiting its worker to a single file writer and read-only tools. Relay produced two correct deliverables and zero autonomous completions in 1211.697 seconds, 75 requests and 2870992 tokens. The CLI produced three correct deliverables in 43.303 seconds, 9 requests and 131948 tokens. The first Relay trial stopped in planning over the meaning of “Use no external packages.” The second passed 33 checks but lacked recorded passage review for both source files. The third timed out with unresolved evidence links. Early termination makes the totals unsuitable for claiming efficiency gains.
+
+### Line review and direct prohibitions
+
+At 3c6debc add RELAY_TEXT_PASSAGES=1 to the restricted editing configuration. [Three paired trials](join-passages.json) passed independent checks including four old calls per trial on both sides. Relay completed two autonomously. Trial two paused at 30/32 checks because the reviewer lacked method or input visibility for two R009 checks. No trial stopped over unindexed sources. Relay used 2869996 tokens, 90 requests and 1376.135 seconds versus 131871 tokens, 9 requests and 46.549 seconds. Planning, work and inspection accounted for 29%, 34% and 37% respectively. The two changes were measured together on one task, so this cannot establish a general completion improvement.

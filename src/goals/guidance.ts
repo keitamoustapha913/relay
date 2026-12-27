@@ -70,7 +70,16 @@ Audit source to draft and back, including every passage, linked definition and e
 Resolve routine issues independently. Record resolved items with reasons, limitations for uncertainty or unread sources, questions only for essential user decisions or missing access. Never ask for secrets. In recheck name remaining source gaps or missing detailed guidance for a full review. Use [] if clear. Keep text short and plain.`;
 
 export const requestLine = "Relay guidance: verification";
-export function guidanceDelivery(detail?: () => string) {
+export const historyLine = "Relay guidance: history";
+export const separateGuide = "Only when needed, send one exact standalone commentary for detailed verification help (" + requestLine + ") or the full handoff and earlier planning context (" + historyLine + ").";
+
+export function guidanceDelivery(detail?: () => string, history?: () => string) {
+  const verify = pages(requestLine, detail);
+  const recall = pages(historyLine, history);
+  return (item: Parameters<typeof verify>[0]) => verify(item) ?? recall(item);
+}
+
+function pages(command: string, detail?: () => string) {
   let remaining: string | undefined;
   let page = 1;
   return (item: { type: string; text?: string; phase?: string }) => {
@@ -80,7 +89,7 @@ export function guidanceDelivery(detail?: () => string) {
       remaining === "" ||
       item.type !== "agentMessage" ||
       item.phase === "final_answer" ||
-      item.text?.trim() !== (page === 1 ? requestLine : requestLine + " " + page)
+      item.text?.trim() !== (page === 1 ? command : command + " " + page)
     )
       return;
     // Bound a single steer, never the saved source. A separate exact request
@@ -90,7 +99,7 @@ export function guidanceDelivery(detail?: () => string) {
     if (/[\uD800-\uDBFF]/.test(remaining.charAt(end - 1))) end--;
     const part = remaining.slice(0, end);
     remaining = remaining.slice(end);
-    return remaining ? part + "\nFor the next part send this standalone commentary: " + requestLine + " " + ++page : part;
+    return remaining ? part + "\nFor the next part send this standalone commentary: " + command + " " + ++page : part;
   };
 }
 

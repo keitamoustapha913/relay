@@ -9,7 +9,7 @@ import {contextMode, corrections, fullHistory, recallGuide, workingContext} from
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { sharedWorkflows, workflowGuide } from "./goals/shared-workflow.ts";
 import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
-import { guidanceMode } from "./goals/guidance.ts";
+import { guidanceMode, separateGuide } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
@@ -1169,7 +1169,9 @@ relay --version        Show the installed version`);
           input.push({type:"text",text:gapBrief(before)});
         if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal,backend)});
         const delta=selective && contextMode("delta");
-        if (focused || delta) input.push({type:"text", text:recallGuide});
+        const separate = process.env.RELAY_SEPARATE_RECALL==="1" && !!(focused || delta || recall);
+        if (separate) input.push({type:"text", text:separateGuide});
+        else if (focused || delta) input.push({type:"text", text:recallGuide});
         else if (recall) input.push({type:"text", text:focusGuide});
         if (performanceMode("av") && goal.autonomous && !pair && !planning) {
           let current="";
@@ -1229,11 +1231,14 @@ relay --version        Show the installed version`);
           const sections = delta && planInput && process.env.RELAY_SECTION_REUSE==="1" ? reusableSections(goal) : [];
           const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta, covered && !liveHeader ? "" : criteria, liveHeader, sections);
           let actual:string|undefined;
-          const detail=()=>[
-            verificationGuide(goal, planning, undefined, true),
+          const history=()=>[
             focused || delta ? instructions(goal) : "",
             prepared.stats.reused ? input.slice(firstGuide).map(i=>i.type==="text"?i.text:"").join("\n") : "",
             focused || delta ? fullHistory(conversation.messages,goal) : recall,
+          ].filter(Boolean).join("\n");
+          const detail=()=>[
+            verificationGuide(goal, planning, undefined, true),
+            separate ? "" : history(),
           ].filter(Boolean).join("\n");
           const endWork=timer("worker");
           messages.observeWork=monitor?.observe;
@@ -1258,7 +1263,7 @@ relay --version        Show the installed version`);
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand,compactReports), privateTurn ? "isolated" : pair ? "shared" : undefined,
-            undefined, detail).finally(()=>{if(editor){delete messages.guard;delete messages.protected;}delete messages.observeWork;endWork();progress.stop();});
+            undefined, detail, separate ? history : undefined).finally(()=>{if(editor){delete messages.guard;delete messages.protected;}delete messages.observeWork;endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
           if(monitor)turn.response=monitor.finish(turn.response,turn.receipts);
           const report = JSON.parse(turn.response);
