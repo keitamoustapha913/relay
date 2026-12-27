@@ -1467,3 +1467,28 @@ test("an exact mapped definition stays in a compact handoff and cannot conceal a
   row.meaning!.kind="optional";
   assert.equal(reviewOffer(goal),undefined);
 });
+
+test("the reviewer can distinguish separate duties quoted from one sentence across batches", async () => {
+  const objective="Include a guide and a glossary.";
+  const goal:Goal={objective,references:[],step:0,status:"continue"};
+  preserve(goal);
+  const s=goal.specification!;
+  s.protocol=policy(objective);
+  const duties=["Include a guide.","Include a glossary."];
+  applyReview(goal,duties.map(text=>({
+    text,source:"P",quote:objective,kind:"required",state:"specified",subject:"writer",
+    action:"include",object:text,condition:"",exception:"",links:[],
+    parts:[{level:"F2",method:"structure",quote:objective,checks:[text],strategy}],
+  })),review);
+  let seen=0;
+  await reviewStrategies(s,async prompt=>{
+    seen++;
+    assert.ok(prompt.includes(JSON.stringify([objective,[["R001",duties[0]],["R002",duties[1]]]])));
+    return {tokens:10,response:JSON.stringify({reviews:[
+      {id:"R001",verdict:"accepted",problem:""},
+      {id:"R002",verdict:"needs_revision",problem:"Glossary content not checked."},
+    ]})};
+  },signal);
+  assert.equal(seen,1);
+  assert.equal(s.review!.readiness!.state,"retry");
+});

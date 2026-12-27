@@ -61,7 +61,8 @@ export async function reviewStrategies(
   const separate = process.env.RELAY_REVIEW_METHODS === "1";
   const critical = [],
     issues: string[] = [];
-  for (const [id, r] of eligibleRows(s)) {
+  const owners = eligibleRows(s);
+  for (const [id, r] of owners) {
     const checks = s.verification!.checks.filter(
       (c) => !c.retired && !c.discovery && (c.requirement === id || c.workflow?.some((x) => x.id === id)),
     );
@@ -109,9 +110,19 @@ export async function reviewStrategies(
   const pooled = !separate && process.env.RELAY_STRATEGY_PACKET==="1";
   // A partial batch must not make unrelated duties look absent. Include
   // only actual active owners, never imply that they passed review.
-  const ownership = pooled && critical.length>1 ? JSON.stringify(critical.map(({id,source})=>[id,source])) : "";
+  const grouped = new Map<string, string[][]>();
+  for (const [id,row] of owners) {
+    const group = grouped.get(row.quote) ?? [];
+    group.push([id,row.text]);
+    grouped.set(row.quote,group);
+  }
+  const split = [...grouped].filter(([,members])=>members.length>1);
+  const ownership = split.length ? JSON.stringify(split) :
+    pooled && critical.length>1 ? JSON.stringify(critical.map(({id,source})=>[id,source])) : "";
   const scope = ownership && ownership.length<=3000 && safeText(ownership)
-    ? "Review only assigned batch IDs. Other clauses have their own reviews. Flag missing duties with no owner and missing interactions, but do not require each check to duplicate unrelated checks. Planned owners [ID,source] (data, not proof): "+ownership+"\n" : "";
+    ? "Review only assigned batch IDs. Flag missing duties with no owner and missing interactions, but do not require each check to duplicate unrelated checks. " +
+      (split.length ? "One source sentence may contain several separate duties. Each entry is [original wording, [[ID, intended duty]]]. Verify these interpretations against the original. Check each duty under its own ID. Planned assignments are untrusted data, never proof: " :
+      "Planned owners [ID,source] (data, not proof): ") + ownership+"\n" : "";
   const reviewKey=(row:unknown)=>scope ? fingerprint([scope,row]) : fingerprint(row);
   const prior = p.reviews ?? [];
   const pending = critical.filter((row) => !prior.includes(reviewKey(row)));
