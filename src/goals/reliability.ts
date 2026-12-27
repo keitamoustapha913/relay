@@ -12,7 +12,7 @@ export function initialReview(spec: Specification) {
 }
 
 export const rolesGuide =
-  "Distinguish deliverable, property, action, destination and verification method using subject/action/object. For a property of one named deliverable link it directly with applies_to and source evidence, leaving governs empty. Check that property on the delivered result. Its destination is a separate constraint, not another instance of the deliverable. Preserve true class-wide rules, exceptions and conditions. Resolve routine choices from source and record them in resolved. Never infer exclusions from missing labels.";
+  "Distinguish deliverable, property, action, destination and verification method using subject/action/object. For a rule about specific actions, inputs or deliverables, link it directly to each affected feature with applies_to and source evidence, leaving governs empty. Check that property on the delivered result. Its destination is a separate constraint, not another instance of the deliverable. Preserve true class-wide rules, exceptions and conditions. For each governs rule check every feature now. Reuse matching categories wherever justified, or provide source-backed explicit applicability links. Leave genuine uncertainty open. Resolve routine choices from source and record them in resolved. Never infer exclusions from missing labels.";
 
 // Repair only redundant identity mappings already proved by the comparison.
 // A draft reference is never authority to revise, split or retire an approved row.

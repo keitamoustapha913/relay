@@ -317,7 +317,7 @@ export async function finalReview<
   goal: Goal,
   draft: unknown,
   reading: Reading | undefined,
-  request: (extra: string) => Promise<T>,
+  request: (extra: string, scopeRepair: boolean) => Promise<T>,
   progress: () => void,
   signal?: AbortSignal,
   critic?:import('./inspection.ts').Inspector,
@@ -348,7 +348,7 @@ export async function finalReview<
           ". Return the complete revised response including any plan. Explain each resolution in review.resolved. Keep unresolved issues in review.recheck or ask a specific essential question if only the user can decide. Never silently omit a gap. Do not start implementation.";
     let result:T;
     try {
-      result=await request(extra);
+      result=await request(extra, attempt === 1 && tried.has("scope"));
       if(!result || typeof result!=="object")throw new ReviewValidationError("Missing structured response.");
     } catch (error) {
       signal?.throwIfAborted();

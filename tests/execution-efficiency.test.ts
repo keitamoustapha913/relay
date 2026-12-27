@@ -318,3 +318,29 @@ test("short worker formats advertise only check IDs their decoder accepts", asyn
   const fullOnly=sharedSchema({},[],true,checks.slice(2));
   assert.doesNotMatch(JSON.stringify(fullOnly),/verified|confirmed|"enum":\[\]/);
 });
+
+test("scope corrections confirm only same-position reviewed cases with retained targets", async () => {
+  const { planReviewFields } = await import("../src/goals/meaning.ts");
+  const format = {properties:planReviewFields([]),required:["requirements","review"]};
+  const previous = {...old,review:{
+    scenarios:[{targets:[1],example:"unchanged"},{targets:[1,2],example:"joint"}],
+    decisions:[{targets:[1],inputs:["A1"]},{targets:[],inputs:["A2"]}],
+  }};
+  const before = structuredClone(previous);
+  assert.doesNotMatch(JSON.stringify(correction(format,previous)!.schema),/"confirm"/);
+  const patch = correction(format,previous,true)!;
+  assert.match(JSON.stringify(patch.schema),/"confirm"/);
+  assert.doesNotMatch(JSON.stringify(format),/"confirm"/);
+  const requirements=[{retain:1},{text:"revised"}];
+  const review={decisions:[{confirm:1}],scenarios:[{confirm:1},{targets:[1,2],example:"corrected"}]};
+  const full=patch.expand({requirements,review});
+  assert.deepEqual(full.review.decisions,[previous.review.decisions[0]]);
+  assert.deepEqual(full.review.scenarios,[previous.review.scenarios[0],review.scenarios[1]]);
+  full.review.scenarios[0].targets.push(2);
+  assert.deepEqual(previous,before);
+  assert.deepEqual(review.decisions,[{confirm:1}]);
+  for(const scenarios of [[{confirm:2}],[{confirm:1,extra:true}],[{confirm:1},{confirm:2}]])
+    assert.throws(()=>patch.expand({requirements,review:{scenarios}}),/Rewrite/);
+  assert.throws(()=>patch.expand({requirements:[{retain:1}],review}),/Rewrite/);
+  assert.throws(()=>patch.expand({requirements,review:{decisions:[{confirm:1},{confirm:2}]}}),/Rewrite/);
+});

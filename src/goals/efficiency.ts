@@ -1,3 +1,4 @@
+import { ReviewValidationError } from "./review-error.ts";
 import { profiles } from "./contracts.ts";
 import type { Goal } from "./goal.ts";
 import { metric } from "./performance.ts";
@@ -48,7 +49,7 @@ export function capabilityAdvice(rows: unknown[]) {
 // Only fields explicitly confirmed by the planner can be copied. The result is
 // a full proposal and goes through the normal source and strategy reviews.
 type Schema = { properties: Record<string, any>; required: string[] };
-export function correction(schema: Schema, previous: any) {
+export function correction(schema: Schema, previous: any, scopeRepair = false) {
   const old = previous?.requirements;
   if (!Array.isArray(old) || !old.length || !schema.properties.requirements?.items || !previous.review) return;
   const properties = structuredClone(schema.properties);
@@ -64,6 +65,19 @@ export function correction(schema: Schema, previous: any) {
       list.items,
     ],
   };
+  // Only after a complete proposal reached scope review. The planner must
+  // reconsider every example and mapping and explicitly confirm each reuse.
+  const sections = scopeRepair ? ["scenarios", "decisions"].filter(key =>
+    properties.review?.properties?.[key]?.items && Array.isArray(previous.review[key]) &&
+    previous.review[key].length > 0) : [];
+  for (const key of sections) {
+    const field = properties.review.properties[key];
+    const marker = {
+      type: "object", additionalProperties: false, required: ["confirm"],
+      properties: { confirm: { type: "integer", minimum: 1, maximum: previous.review[key].length } },
+    };
+    field.items = { anyOf: [marker, ...(field.items.anyOf ?? [field.items])] };
+  }
   const stable = ["steps", "overview", "understanding", "stepTargets"].filter(
     (k) => properties[k] && previous[k] != null,
   );
@@ -85,6 +99,8 @@ export function correction(schema: Schema, previous: any) {
       "For the revised response, use {retain:N} at the SAME one-based requirement position to retain its exact previous content. Replace affected requirements fully. Supply a fresh complete review. For " +
       stable.join(", ") +
       " use {unchanged:true} only after confirming the prior field is still correct, including all step mappings. Return full values whenever uncertain." +
+      (sections.length ? " Reassess every review item against the revised scope. In review." +
+        sections.join(" and review.") + " use {confirm:N} for an unaffected item at its SAME one-based list position only if every target uses retain. Rewrite affected items in full, including indirect effects. Never confirm if requirements were added, removed or reordered." : "") +
       capabilityAdvice(old),
     expand(value: any) {
       const next = { ...value };
@@ -104,6 +120,24 @@ export function correction(schema: Schema, previous: any) {
           throw Error("Invalid earlier plan reference.");
         next[key] = structuredClone(previous[key]);
         reused++;
+      }
+      if (sections.length && next.review) {
+        next.review = { ...next.review };
+        for (const key of sections) {
+          if (!Array.isArray(next.review[key])) continue;
+          next.review[key] = next.review[key].map((row: any, i: number) => {
+            if (!row || typeof row !== "object" || !("confirm" in row)) return row;
+            const prior = previous.review[key][i];
+            if (Object.keys(row).length !== 1 || row.confirm !== i + 1 ||
+                !Array.isArray(value.requirements) || value.requirements.length !== old.length ||
+                !Array.isArray(prior?.targets) || !prior.targets.length ||
+                !prior.targets.every((n: number) => Number.isInteger(n) && n > 0 &&
+                  n <= old.length && value.requirements[n - 1]?.retain === n))
+              throw new ReviewValidationError("Rewrite review." + key + " in full for changed targets or positions.");
+            reused++;
+            return structuredClone(prior);
+          });
+        }
       }
       metric("plan.correction", { reused });
       return next;
