@@ -2229,3 +2229,8 @@ resolved conflicting status codes by distinguishing the triggering conditions,
 then exhausted the repair budget differentiating an attempted action from its
 actual effect. Total 37 requests, 443843 tokens, 684.88 seconds. Lower totals
 with a failed plan are not an equivalent-quality gain.
+
+At a38a668 the lookup-only probe planning-effects.json reached approval in
+186.45 seconds, 8 requests and 82571 tokens. Usage audit complete, fixture
+unchanged. This is one fresh sample after changing guidance, not evidence of
+a consistent speedup or a completed implementation.
