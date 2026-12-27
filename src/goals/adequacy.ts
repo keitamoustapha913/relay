@@ -4,7 +4,7 @@ import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
 import { jointEligible, snapshotReview } from "./joint-inspection.ts";
 import {workspaceComparison,scopeUnclear} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
-import type {ReviewHistory} from "../runtime/journal.ts";
+import {matchedInvocations, type ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { sourceExcerpt } from "./review-error.ts";
 import {metric,fitsReview,standardReviewLimit,performanceMode,groupReviews,arrangeReviews} from "./performance.ts";
@@ -1062,12 +1062,15 @@ export async function evaluateMethods(
       ? attachWorkspace(audit.run, project, r.contract) : undefined;
     if (supplement) output[9] = supplement;
     const measured = directRead && factsFor?.(directRead.output);
+    const matches = history?.length && !batch && witnessed(source)
+      ? matchedInvocations(history, source.method, alt && witnessed(alt) ? alt.method : undefined)
+      : undefined;
     const data = JSON.stringify({
       initialInventory: sealed && !workers?.length ? startingInventory(spec,project?.root) : undefined,
       workspaceComparison: supplement ? undefined : workspaceRecord,
       ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
-      ...(history?.length && !batch && {recentTools:history,
-        toolScope:"Historical observations, possibly incomplete. Strategy records the actual execution mode. Worker intervals prove worker overlap only. Published paths are the complete edits of that isolated assignment. Only exact=true confirms an exact invocation. Other labels can abbreviate a shell command. An exit describes the entire tool call, not each subcommand. Use as context alongside the current check. Compare complete named files directly, counting repeated rows individually. Verify the mapping from each field to its value. For unlabeled values use request order unless another order is specified. Swapped values are a mismatch. Do not infer success from an interruption or require a repeat merely because a successful launch preceded the current turn."}),
+      ...(history?.length && !batch && {recentTools:history,sameInvocation:matches,
+        toolScope:"Partial history. Only exact=true labels give full commands. sameInvocation pairs [recentTools index from 0, method or second (alternative/relatedRun)] match command text only, not execution or output. Exits cover whole calls, not subcommands. Strategy is observed. Worker intervals prove only worker overlap. Published paths cover all edits of that isolated assignment. Compare current complete files, counting duplicate rows separately. Check field values in requested order unless specified otherwise. Reject swaps. Never assume interrupted work succeeded or require repeating successful launches merely because they precede this turn."}),
       ...(ledgerRead ? {ledgerRead: batch ? undefined : ledgerRead, ledgerScope:"Relay read all IDs and any listed start/commit events in file order. Distinguish attempts from commits. initialIds is the starting ledger when known. batchRuns lists only exact requested commands observed by Relay with the matching numeric argument and result. corroboratedEffects supports recorded outcomes only, never exact commands. Compare batchRuns with the commits and startsAfterReceipt. When commandSequenceConfirmed is true Relay matched the exact requested commands and recorded commits to every new receipt in order and confirmed no starts after receipt. Interrupted attempts before the first receipt are not repeats of committed actions. Judge each duty separately."} : {}),
       ...(literalFiles.length ? { exactFileContents: literalFiles } : {}),
       ...(directRead
@@ -1176,7 +1179,7 @@ export async function evaluateMethods(
       changed,
       inputs,
       r.scope,
-      history,
+      history, matches,
       family(source.method),
       source.details,
       source.output,

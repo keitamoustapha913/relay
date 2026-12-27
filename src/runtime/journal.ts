@@ -1,4 +1,4 @@
-import {fileCounts} from "../goals/evidence.ts";
+import {digest, fileCounts, privateCommand, safeText} from "../goals/evidence.ts";
 import {batchObservation,type BatchEvidence} from "./command-effects.ts";
 import {appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync, readdirSync, lstatSync} from "node:fs";
 import {join,resolve} from "node:path";
@@ -237,6 +237,9 @@ export function observations(p:Progress,assignment?:number[]){
 
 // A compact view for requirement review. Keep verification independent of
 // generated status reports and never reuse a prior turn's tool receipt.
+// Inspectors may correlate a method already visible in a review with a
+// journal action. Never persist arguments, digests or cross-turn receipts.
+const invocationKeys = new WeakMap<object,string>();
 export type ReviewHistory=Array<{
   tool:string; state:Action["state"]; strategy?:Scope["strategy"]; exact?:boolean; exit?:number;
   startedAt?:number; endedAt?:number; outcome?:Action["observation"]; changes?:string[];
@@ -244,6 +247,19 @@ export type ReviewHistory=Array<{
   worker?:string; steps?:number[]; published?:string[]; verifiedOutputs?:string[]; sha256?:Record<string,string>;
   commands?:Array<{tool:string;exit?:number;elapsedMs?:number;wallMs?:number;inputDigest?:string;exact?:boolean}>;
 }>;
+export function matchedInvocations(history: ReviewHistory, method: string, alternative?: string) {
+  const primary = digest(method);
+  const second = alternative && digest(alternative);
+  const matches = history.flatMap((entry,index) => {
+    const key = invocationKeys.get(entry);
+    if (!key || entry.state !== "completed" || entry.exit !== 0 || entry.overlap) return [];
+    if (key === primary) return [[index,"method"]];
+    if (key === second) return [[index,"second"]];
+    return [];
+  });
+  return matches.length ? matches : undefined;
+}
+
 export function reviewHistory(p:Progress,batches?:Adaptive["parallelBatches"]):ReviewHistory{
   const view=observations(p);
   const history=new Map<string,Action>();
@@ -251,13 +267,18 @@ export function reviewHistory(p:Progress,batches?:Adaptive["parallelBatches"]):R
     history.set(a.id,a);
   // Only published batches may contribute private worker timing to a project review.
   const workers=batches?.slice(-3).flat() ?? [];
-  const records=[...history.values()].map(a=>({
+  const actions=[...history.values()];
+  const records=actions.map(a=>({
     tool:a.label??a.invocation??a.kind,state:a.state,exit:a.exit,strategy:a.strategy,
     ...(a.exactCommand && {exact:true}),startedAt:a.startedAt,endedAt:a.observedUntil,
     outcome:a.observation,changes:a.changes?.slice(0,3).map(c=>c.change+" "+c.file.slice(0,120)),
     ...(a.changes?.some(c=>c.counts) && {transitions:a.changes.flatMap(c=>c.counts?[{file:c.file,...c.counts}]:[])}),
     overlap:a.overlap
   }));
+  actions.forEach((action,i)=>{
+    const key=invocationKeys.get(action);
+    if(key)invocationKeys.set(records[i],key);
+  });
   return [...records,...workers.map(w=>({
     tool:w.verifiedOutputs ? "Relay read-only integration" : "Relay isolated worker",verifiedOutputs:w.verifiedOutputs,state:"completed" as const,strategy:"parallel" as const,
     startedAt:w.started,endedAt:w.finished,worker:w.copy,steps:w.steps,published:w.published,sha256:w.sha256,
@@ -422,6 +443,10 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
           action.exactCommand = argv ? JSON.stringify(argv)===JSON.stringify(action.label.split(" ")) :
             exactShellCommand(raw,action.label);
         }
+        if (done && backend==="codex" && !argv && state==="completed" && exit===0 &&
+            action.workspace==="project" && item.command && item.command.length<=1600 &&
+            !privateCommand(item.command) && safeText(item.command))
+          invocationKeys.set(action,digest(item.command));
         action.source??=argv?"argv":"shell";
         const timed=isolated && timedScript(item.command,argv,cwd);
         const direct=timed ? timed.command : item.command.trim();

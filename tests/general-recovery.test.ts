@@ -488,3 +488,26 @@ test("Agents measures the entire foreground check independently of worker lifeti
   turn.close();
   assert.deepEqual(turn.checks.map(c=>[c.wallMs,c.elapsedMs]),[[12255,undefined]]);
 });
+
+test("live review matches only complete identical commands without saving arguments",async t=>{
+  const {matchedInvocations}=await import("../src/runtime/journal.ts");
+  const {home,root}=setup(t);
+  const log=journal(home,"run","codex",root);
+  const send=log.turn(signal);
+  const first="node -e 'console.log(12345678)'",second="node -e 'console.log(87654321)'";
+  const privateCall="node -e 'console.log(process.env.PATH)'";
+  for(const [i,command] of [first,second,privateCall,first].entries()){
+    const current={...item,id:String(i),command};
+    send(current,false);
+    send({...current,exit_code:i===3?1:0,status:i===3?"failed":"completed"},true);
+  }
+  const history=reviewHistory(log.progress);
+  assert.deepEqual(matchedInvocations(history,first,second),[[0,"method"],[1,"second"]]);
+  assert.equal(matchedInvocations(history,first+" ",privateCall),undefined);
+  assert.equal(matchedInvocations(structuredClone(history),first),undefined);
+  assert.equal(matchedInvocations(reviewHistory(journal(home,"run","codex",root).progress),first),undefined);
+  for(const suffix of ["actions.jsonl","progress.json"]){
+    const data=readFileSync(join(home,"terminal-goals","progress","run."+suffix),"utf8");
+    assert.doesNotMatch(data,/12345678|87654321|process\.env/);
+  }
+});

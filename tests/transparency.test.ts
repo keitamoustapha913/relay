@@ -599,3 +599,26 @@ test("literal local module constants resolve without executing the program",()=>
     'const p="./calc.cjs";const g=()=>require(p);',
   ])assert.ok(trace(unsafe).gaps.length,unsafe);
 });
+
+test("reviewer can associate a witnessed method with a live abbreviated journal entry",async()=>{
+  const {journal,reviewHistory}=await import("../src/runtime/journal.ts");
+  const {evaluateMethods,attach}=await import("../src/goals/adequacy.ts");
+  const root=project({});
+  const log=journal(home,"method-link","codex",root);
+  const send=log.turn(signal);
+  const method="node -e 'console.log(12345678)'";
+  const item={type:"command_execution" as const,id:"one",command:method,aggregated_output:"12345678"};
+  send({...item,status:"in_progress"},false);
+  send({...item,status:"completed",exit_code:0},true);
+  const tool=command(method,"12345678");
+  for(const current of [true,false]){
+    const target={};
+    const goal=make();
+    attach(target,{},tool.text,[current?tool:{...tool}]);
+    let seen="";
+    await evaluateMethods(goal.specification!,[{target,scope:"number",binding:"one",revision:1,claim:"number"}],
+      async p=>{seen=p;return respond({});},signal,snapshot(root),reviewHistory(log.progress));
+    assert.equal(seen.includes('"sameInvocation":[[0,"method"]]'),current);
+    assert.doesNotMatch(JSON.stringify(goal),/12345678/);
+  }
+});
