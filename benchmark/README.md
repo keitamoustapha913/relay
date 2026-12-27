@@ -1633,3 +1633,21 @@ proposal used 32,841 characters and a repair added 11,187. Prior planning
 times were 221.556, 422.964 and 222.507 seconds. The extra advice was
 removed after the probe. This single combined experiment cannot isolate
 the effect of either instruction or establish a speed gain.
+
+### Verification warning retest
+
+[Three paired trials](quota-warnings.json) at b26cf1a repeated the
+quota-measurements configuration. CLI finished 3/3 in 57.284 seconds,
+143,517 tokens and 10 requests. Relay produced three correct files but
+timed out 3/3 in 1,650.125 seconds, 1,460,644 recorded tokens and 60
+recorded requests. Interrupted requests may have unreported usage.
+No worker.unavailable event occurred, so the privacy notice was exercised
+only in tests and offline replay. These trials cannot isolate its effect.
+
+Planning consumed 844.272 seconds (51.2%). The gaps from the last worker
+usage update containing a tool observation to cutoff were 194.695,
+263.169 and 29.857 seconds. The first includes 81.553 seconds of inspection.
+The others did not reach independent inspection. These intervals include
+any ongoing generation or waiting and are not measurements of pure reporting
+time. All 60, 68 and 65 checks respectively were still pending in the
+saved checkpoints. No verdict on live clamp verification can be inferred.
