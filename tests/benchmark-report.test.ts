@@ -359,3 +359,27 @@ test("correction counts belong only to the completed planner exchange",async()=>
   assert.throws(()=>planningExchanges(log.replace('"reused":4','"reused":-2'),attempt));
   assert.throws(()=>planningExchanges(log+"\n"+log.split("\n")[2],attempt));
 });
+
+import { usageAudit } from "../benchmark/usage-audit.ts";
+
+test("usage accounting flags interruptions even when earlier responses were recorded", () => {
+  const event = (type:string, turn_id="a") => JSON.stringify({ type:"event_msg",payload:{type,turn_id} });
+  const start = event("task_started");
+  const context = JSON.stringify({type:"turn_context",payload:{turn_id:"a"}});
+  const response = JSON.stringify({type:"token_usage_record",payload:{}});
+  const end = event("task_complete");
+  const complete = [start,context,response,response,end].join("\n");
+  assert.equal(usageAudit([complete],"done").complete,true);
+  assert.equal(usageAudit([complete],"timeout").complete,false);
+  for (const partial of [
+    [start,context,response], [start,context,response,event("turn_aborted")],
+    [start,context,end], [start,context,response,event("task_complete","b")],
+    [start,context,response,start,context,response,end], [context,response,end]
+  ]) {
+    const audit = usageAudit([complete,partial.join("\n")],"done");
+    assert.equal(audit.complete,false);
+  }
+  const interrupted = usageAudit([[start,context,event("turn_aborted")].join("\n")],"timeout");
+  assert.equal(interrupted.unmeasured,1);
+  assert.equal(interrupted.issues.aborted,1);
+});

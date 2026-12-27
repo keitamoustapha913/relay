@@ -1,3 +1,4 @@
+import {usageAudit} from "./usage-audit.ts";
 import {savedAudit} from "./saved-audit.ts";
 import {entries,many} from "./many-fixture.ts";
 import {reviewActivity} from "./review-activity.ts";
@@ -168,7 +169,7 @@ function report(dir: string) {
       if(!measured.byRole.planner || measured.byRole.worker ||
         (String(a.status)==="plan-ready")!==log.includes("Type approve to start, describe a change, or press Enter to save for later"))
         throw Error("Invalid planning probe");
-      return {task:a.task,status:a.status,elapsedMs:a.elapsedMs,fixtureUnchanged:planningFixture(cwd,task.initial),
+      return {task:a.task,status:a.status,usageAudit:usageAudit(sessions.get(cwd)!,a.status),elapsedMs:a.elapsedMs,fixtureUnchanged:planningFixture(cwd,task.initial),
         exchanges:planningExchanges(log,a), reviewDiagnostics:reviewDiagnostics(log),
         tools:toolActivity(sessions.get(cwd)!), planningReads:planningReads(sessions.get(cwd)!),
         total:measured.fresh+measured.cached+measured.output,...measured};
@@ -217,6 +218,7 @@ function report(dir: string) {
       planningReads: timing ? planningReads(sessions.get(cwd)!) : undefined,
       approvalWaitMs: timing?.approval ?? 0,
       ...measured,
+      usageAudit: usageAudit(sessions.get(cwd)!,a.status),
       quality: !failures.length && !unexpected.length && !extra?.failures.length && !legacy?.failures.length,
       legacy,
       boundaries:extra,
@@ -244,7 +246,7 @@ function report(dir: string) {
             ]).get(subset[0].complexity);
             return [
               id,
-              { ...ratios, limit, withinCostLimit: !!limit && ratios.tokens <= limit && ratios.time <= limit },
+              { ...ratios, limit, withinCostLimit: !ratios.partialUsage && !!limit && ratios.tokens <= limit && ratios.time <= limit },
             ];
           }),
         ),

@@ -146,6 +146,8 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
   check("memory.reopened",finished.every(r=>!r.saved||r.saved.verified===true));
   check("autonomy.completion", m.completion >= 95);
   check("autonomy.preapproval", m.planningFailures <= 1);
+  if (rows.some(r => !r.usageAudit)) missing.push("tokens.usageAudit");
+  check("tokens.completeUsage", m.partialUsage === 0);
   check("tokens.total", m.tokens <= 1.5);
   check("tokens.fresh", e.freshRatio !== null && e.freshRatio <= 1.5);
   check("tokens.requests", m.requests <= 1.5);

@@ -45,6 +45,7 @@
   },
   "summary": {
     "pairs": 3,
+    "partialUsage": 3,
     "completion": 0,
     "correct": 100,
     "tokens": 10.17749813610931,
@@ -69,6 +70,7 @@
     },
     "failed": [
       "autonomy.completion",
+      "tokens.completeUsage",
       "tokens.total",
       "tokens.fresh",
       "tokens.requests",
@@ -167,6 +169,7 @@
   "byTask": {
     "quota": {
       "pairs": 3,
+      "partialUsage": 3,
       "completion": 0,
       "correct": 100,
       "tokens": 10.17749813610931,
@@ -303,6 +306,13 @@
           "cached": 40978,
           "output": 386
         }
+      },
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
       },
       "quality": true,
       "boundaries": {
@@ -660,6 +670,18 @@
         "cached": 0,
         "output": 371
       },
+      "usageAudit": {
+        "complete": false,
+        "turns": 18,
+        "unmeasured": 2,
+        "issues": {
+          "aborted": 2,
+          "interruptedAttempt": 1
+        },
+        "roles": {
+          "relay_independent_reader": 2
+        }
+      },
       "quality": true,
       "boundaries": {
         "checks": 68,
@@ -764,6 +786,13 @@
           "output": 343
         }
       },
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
+      },
       "quality": true,
       "boundaries": {
         "checks": 68,
@@ -867,6 +896,13 @@
           "cached": 28830,
           "output": 337
         }
+      },
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
       },
       "quality": true,
       "boundaries": {
@@ -1200,6 +1236,18 @@
         "cached": 0,
         "output": 370
       },
+      "usageAudit": {
+        "complete": false,
+        "turns": 12,
+        "unmeasured": 0,
+        "issues": {
+          "aborted": 1,
+          "interruptedAttempt": 1
+        },
+        "roles": {
+          "terminal_builder": 1
+        }
+      },
       "quality": true,
       "boundaries": {
         "checks": 68,
@@ -1468,6 +1516,18 @@
         "fresh": 4154,
         "cached": 0,
         "output": 368
+      },
+      "usageAudit": {
+        "complete": false,
+        "turns": 7,
+        "unmeasured": 0,
+        "issues": {
+          "aborted": 1,
+          "interruptedAttempt": 1
+        },
+        "roles": {
+          "terminal_builder": 1
+        }
       },
       "quality": true,
       "boundaries": {

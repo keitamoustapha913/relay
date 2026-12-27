@@ -1667,3 +1667,22 @@ start and ordered actions. The first warning run also emitted eight
 separate numerical workflows with different actions before timeout.
 There is no demonstrated saving for these existing reports. Use the
 ordinary format for distinct actions even if the command is the same.
+
+### Interrupted model usage
+
+The report checks native task starts, matching turn contexts and ends,
+and the presence of response usage within each turn. The per-attempt
+`usageAudit` records interrupted turns and turns with zero usage records.
+The summary's `partialUsage` counts attempts on either side with missing
+or uncertain accounting, including timeouts and errors. Measured totals
+remain visible. Do not interpret an aborted turn as one additional billed
+request or estimate missing tokens. Incomplete accounting prevents a
+cost-limit pass, milestone or campaign certification. Historical reports
+without the audit need reprocessing from the original logs.
+
+Reprocessing quota-warnings found two interrupted independent readers
+without any usage records in trial one and one interrupted worker in each
+of trials two and three. Every other field of each recorded attempt
+matched the earlier report. The six completed attempts in a separate
+30-file run had matching boundaries and usage records. The audit cannot
+detect an entirely missing log or reconstruct unrecorded provider usage.

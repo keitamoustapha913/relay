@@ -16,6 +16,7 @@ export type Attempt = {
   cached: number;
   output: number;
   requests: number;
+  usageAudit?: {complete:boolean};
   quality: boolean;
   approved?: boolean;
   status: "done" | "paused" | "timeout" | "preapproval" | "error";
@@ -104,9 +105,12 @@ export function milestones(records: Attempt[]) {
   const incorrect = relay.filter(
     (r) => r.status === "done" && !r.quality,
   ).length;
+  const partialUsage = records.filter(r =>
+    r.status === "timeout" || r.status === "error" || r.usageAudit?.complete !== true
+  ).length;
   const reached = targets.filter(
     ([a, b, c, d, e, f]) =>
-      !incorrect &&
+      !incorrect && !partialUsage &&
       completion >= a &&
       correct >= b &&
       tokens <= c &&
@@ -116,6 +120,7 @@ export function milestones(records: Attempt[]) {
   ).length;
   return {
     pairs: pairs.size,
+    partialUsage,
     completion,
     correct,
     tokens,

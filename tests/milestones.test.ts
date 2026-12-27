@@ -17,6 +17,7 @@ const relay: Attempt = {
   cached: 80,
   output: 10,
   requests: 3,
+  usageAudit: {complete:true},
   quality: true,
   status: "done",
 };
@@ -76,4 +77,17 @@ test("count timeouts and errors before approval as planning failures", () => {
     );
   }
   assert.throws(() => milestones([{ ...relay, approved: false }, codex]));
+});
+
+test("missing records on either side prevent milestone claims but preserve the measured ratios", () => {
+  for (const sample of [
+    [{...relay, usageAudit:undefined}, codex],
+    [relay, {...codex,usageAudit:{complete:false}}],
+    [relay, {...codex,status:"timeout" as const}],
+  ]) {
+    const report = milestones(sample);
+    assert.equal(report.partialUsage,1);
+    assert.equal(report.reached,0);
+    assert.equal(report.tokens,1.5);
+  }
 });

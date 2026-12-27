@@ -28,6 +28,7 @@ const rows =
             cached: 40,
             output: 30,
             requests: 3,
+            usageAudit: {complete:true},
             quality: true,
             saved: {verified:true},
             legacy: category==="existing" ? {checks:4,failures:[] as string[]} : undefined,
@@ -128,4 +129,12 @@ test("a completion must survive reopening even if the output and external audit 
 test("supplemental stress tests cannot replace the main benchmark", () => {
   const changed = rows.map(row => ({ ...row, supplemental: row.task === "simple0" }));
   assert.deepEqual(targets(changed, audit).failed, ["campaign.core"]);
+});
+
+test("a successful campaign still requires complete usage records", () => {
+  const incomplete = structuredClone(rows);
+  incomplete[0].usageAudit.complete = false;
+  const result = targets(incomplete,audit);
+  assert.equal(result.eligible,false);
+  assert.ok(result.failed.includes("tokens.completeUsage"));
 });
