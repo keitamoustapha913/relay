@@ -7,6 +7,7 @@ import {connectedPlanner} from "./codex/planner.ts";
 import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
 import {contextMode, corrections, fullHistory, recallGuide, workingContext} from "./goals/working-context.ts";
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
+import { sharedWorkflows, workflowGuide } from "./goals/shared-workflow.ts";
 import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
 import { guidanceMode } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
@@ -1159,7 +1160,7 @@ relay --version        Show the installed version`);
           const recent=monitor.recent();
           if(recent)input.push({type:"text",text:recent});
         }
-        if (expand && compactReports) input.push({type:"text",text:grouped ? observationReportGuide : confirmedGuide});
+        if (expand && compactReports) input.push({type:"text",text:grouped ? observationReportGuide + (sharedWorkflows(goal.specification?.verification?.checks ?? []) ? workflowGuide : "") : confirmedGuide});
         if (before && (goal.autonomous?.recovery || reviewing) && before.gaps.length)
           input.push({type:"text",text:gapBrief(before)});
         if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal,backend)});

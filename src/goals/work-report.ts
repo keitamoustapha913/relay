@@ -1,3 +1,4 @@
+import {sharedWorkflows,workflowShape,expandWorkflow} from "./shared-workflow.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { reference, resolve, quotedResult } from "./receipts.ts";
 import { localProbe } from "./local-rules.ts";
@@ -60,6 +61,7 @@ export function sharedSchema(
   });
   return {
     anyOf: [
+      ...(brief && groupedObservation() && sharedWorkflows(checks) ? [workflowShape(checks)] : []),
       ...(allowed.length>=2 && groupedObservation()
         ? [
             record({
@@ -158,6 +160,10 @@ export function workReport(
       if (!group || typeof group !== "object") return [group];
       // Reconstruct only the worker's explicit assertions. The same receipt,
       // per-check probe validation and independent audits still apply.
+      if ("combined" in group) {
+        if (!brief || !groupedObservation() || !sharedWorkflows(checks)) throw Error("Shared workflow unavailable.");
+        group = expandWorkflow(group, checks);
+      }
       if (brief && groupedObservation() && "verified" in group) {
         const { artifact, source, attempt, observed, verified } = group;
         if (
