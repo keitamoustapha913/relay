@@ -988,3 +988,24 @@ After these probes the planner guidance clarified the distinction between
 a prohibited property observable entirely in an artifact and behavior
 requiring an interaction. Existing validation and evidence rules remain
 unchanged. This guidance was not part of the measured runs.
+
+### Independent reading with all sources supplied
+
+Run `RELAY_PLAN_RETAIN=1 RELAY_PLAN_SOURCES=1 RELAY_STRATEGY_PACKET=1 RELAY_LIVE_MATCH=1 node benchmark/run.ts --planning-only median` with and without
+`RELAY_SOURCE_READER=1`. The latter option gives only the independent
+reader a shorter role and a restricted tool configuration when the
+entire verified source text fits. Existing planning tools, model,
+reasoning effort and read-only sandbox remain unchanged. Missing,
+oversized, image or filtered references and revised requests keep
+the standard independent reader. The independentReading counters
+are part of planner totals, not additional usage.
+
+[One overlapping pair of runs](median-reader.json) reached approval with
+four requests on each side and unchanged starting files. The independent
+reader used 13,410 tokens versus 4,430 with the option. Both quoted the
+same six original passages. Both plans captured numeric ordering,
+even-length averaging, edit scope, synchronous return, direct export,
+input preservation and no external packages. They generated 33 and 25
+checks respectively. Total planning consumed 62,255 tokens in 120.616 s
+versus 52,216 in 112.846 s. This single comparison does not establish
+equivalent defect detection, sustained speedup or implementation quality.

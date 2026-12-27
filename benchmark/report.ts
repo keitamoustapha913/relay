@@ -28,14 +28,18 @@ export function usage(
     primary = false;
   const byRole: Record<string, { requests: number; fresh: number; cached: number; output: number }> = {};
   const byPosition: typeof byRole = {};
+  const independentReading = {requests:0,fresh:0,cached:0,output:0};
   const seen = new Set<string>();
   for (const session of sessions) {
-    let sessionRequests = 0, turnRequests = 0, scoped=false;
+    let sessionRequests = 0, turnRequests = 0, scoped=false, independent=false;
     let model = "",
       role = "";
     for (const line of session.trimEnd().split("\n")) {
       const { type, payload: p } = JSON.parse(line);
-      if(type==="session_meta") scoped=scopedWorker(p);
+      if(type==="session_meta") {
+        scoped=scopedWorker(p);
+        independent=p.thread_source==="relay_independent_reader";
+      }
       if (type === "turn_context") {
         turnRequests = 0;
         const scope = p.sandbox_policy?.type;
@@ -74,6 +78,13 @@ export function usage(
         bucket.cached += c;
         bucket.output += o;
       }
+      // A subset of planner tokens. Luna also uses this thread source.
+      if(independent && role==="planner") {
+        independentReading.requests++;
+        independentReading.fresh+=i-c;
+        independentReading.cached+=c;
+        independentReading.output+=o;
+      }
       fresh += i - c;
       cached += c;
       output += o;
@@ -81,7 +92,7 @@ export function usage(
     }
   }
   if (!primary) throw Error("Missing primary usage for " + info.run);
-  return { fresh, cached, output, requests, byRole, byPosition };
+  return { fresh, cached, output, requests, byRole, byPosition, ...(independentReading.requests ? {independentReading} : {}) };
 }
 
 export function planningFixture(dir: string, initial: Record<string,string>) {

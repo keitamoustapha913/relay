@@ -543,3 +543,58 @@ test("live planning match is per file, transient and never exposes replacement b
   rmSync(b);
   assert.doesNotMatch(planningSources(g,true),/byte for byte/);
 });
+
+test("restricted independent reading requires all verified originals and excludes planner context", async t=>{
+  const {bundledReading}=await import("../src/goals/planning-input.ts");
+  const {independentReading}=await import("../src/goals/independent.ts");
+  const prior=process.env.RELAY_SOURCE_READER;
+  t.after(()=>{
+    if(prior===undefined)delete process.env.RELAY_SOURCE_READER;
+    else process.env.RELAY_SOURCE_READER=prior;
+  });
+  const a=join(root,"source-one.md"), b=join(root,"source-two.txt");
+  function create(second: string, path=b) {
+    writeFileSync(a,"First original.");
+    writeFileSync(path,second);
+    const g:Goal={objective:"Review the files.",references:[a,path],autonomous:{revisions:[]},status:"continue",step:0};
+    preserve(g);
+    return g;
+  }
+  const g=create("Second original.");
+  process.env.RELAY_SOURCE_READER="0";
+  assert.equal(bundledReading(g,"read"),undefined);
+  process.env.RELAY_SOURCE_READER="1";
+  writeFileSync(a,"Changed live file.");
+  const item={text:"Review",quote:"Review",source:"P"};
+  let seen=false;
+  const result=await independentReading(g,[{...item,text:"PRIVATE_DRAFT"}],"parent",{
+    options:{model:"planner",modelReasoningEffort:"medium"},home:root,start(){},
+    open(){throw Error("unexpected regular session");},
+    openBundled(opts){
+      assert.equal(opts.model,"planner");
+      assert.equal(opts.modelReasoningEffort,"medium");
+      assert.equal(opts.networkAccessEnabled,false);
+      assert.equal(opts.sandboxMode,"read-only");
+      assert.equal(opts.approvalPolicy,"never");
+      return {id:null,async runStreamed(input:unknown){
+        seen=true;
+        const text=JSON.stringify(input);
+        assert.match(text,/First original/);
+        assert.match(text,/Second original/);
+        assert.doesNotMatch(text,/PRIVATE_DRAFT|Changed live file/);
+        async function* events(){
+          yield {type:"item.completed",item:{type:"agent_message",text:JSON.stringify({requirements:[item]})}};
+        }
+        return {events:events()};
+      }} as unknown as import("../src/execution/workflows.ts").SessionThread;
+    }
+  });
+  assert.ok(seen && result?.second.length===1);
+  g.autonomous!.revisions.push("Change the scope.");
+  assert.equal(bundledReading(g,"read"),undefined);
+  for(const other of [create("x".repeat(4096)),create("password=example"),create("picture",join(root,"test.png")),create("")])
+    assert.equal(bundledReading(other,"read"),undefined);
+  const damaged=create("Second.");
+  writeFileSync(sourcePath(damaged.specification!,damaged.specification!.files[1]),"tampered");
+  assert.throws(()=>bundledReading(damaged,"read"),/changed/);
+});

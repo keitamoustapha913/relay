@@ -253,3 +253,15 @@ test("planning probes compare the entire starting fixture without following repl
   writeFileSync(dir+"/extra","");
   assert.equal(planningFixture(dir,initial),false);
 });
+
+test("independent extraction is a subset of planner usage and excludes Luna reviews",()=>{
+  const meta=JSON.stringify({type:"session_meta",payload:{thread_source:"relay_independent_reader"}})+"\n";
+  const measured=usage(info,[
+    session("first","primary","read-only"),
+    meta+session("second","primary","read-only"),
+    meta+session("critic","gpt-6-luna","read-only","low")
+  ]);
+  assert.equal(measured.requests,3);
+  assert.equal(measured.byRole.planner.requests,2);
+  assert.deepEqual(measured.independentReading,{requests:1,fresh:5,cached:5,output:2});
+});

@@ -1,4 +1,4 @@
-import { planningInput } from "./planning-input.ts";
+import { bundledReading, planningInput } from "./planning-input.ts";
 import { candidates } from "./reconciliation.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { linkBuilder } from "../codex/usage.ts";
@@ -19,6 +19,7 @@ export type Reading = {
 export type Reader = {
   critic?: (thread: string) => import("./inspection.ts").Inspector;
   open: (options: ThreadOptions) => import("../execution/workflows.ts").SessionThread;
+  openBundled?: Reader["open"];
   options: ThreadOptions;
   home: string;
   start: () => void;
@@ -51,7 +52,12 @@ export async function independentReading(
   reader.start();
   const start = Date.now();
   // Never resume the planner or include the draft, previous plan or chat history.
-  const fresh = reader.open({
+  const text =
+    readingPrompt(goal) +
+    "\nRead independently. Start with prohibitions, exceptions, boundaries, design constraints and observable results, then check the full request for required actions. Use only supplied sources. Do not look up prior conversations, plans, reviews or other agents' work.";
+  const bundled = reader.openBundled && bundledReading(goal, text);
+  const open = bundled ? reader.openBundled! : reader.open;
+  const fresh = open({
     ...reader.options,
     threadSource: "relay_independent_reader",
     sandboxMode: "read-only",
@@ -60,10 +66,7 @@ export async function independentReading(
     networkAccessEnabled: false,
   });
   if (fresh.id) throw new Error("Independent reading needs a fresh session.");
-  const text =
-    readingPrompt(goal) +
-    "\nRead independently. Start with prohibitions, exceptions, boundaries, design constraints and observable results, then check the full request for required actions. Use only supplied sources. Do not look up prior conversations, plans, reviews or other agents' work.";
-  const { events } = await fresh.runStreamed(planningInput(goal,text), {
+  const { events } = await fresh.runStreamed(bundled ?? planningInput(goal,text), {
     outputSchema: draftSchema,
     signal,
   });

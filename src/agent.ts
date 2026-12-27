@@ -39,7 +39,7 @@ import {draftSchema, reviewSchema, retryReview} from "./goals/meaning.ts";
 import { checkOriginal, forgetSpecification, preserve, requirementList, reviewRequest } from "./goals/specification.ts";
 import { parseReview } from "./goals/review-error.ts";
 import { independentInspection, lunaReader } from "./goals/inspection.ts";
-import { openInspector } from "./goals/inspector.ts";
+import { openInspector, openSourceReader } from "./goals/inspector.ts";
 import { countGuide, countHint, countMismatch, fileCounts, pairEvidence, snapshot, type Evidence } from "./goals/evidence.ts";
 import { journalRuns, verificationOnly } from "./goals/ledger-facts.ts";
 import { execute } from "./adaptive/run.ts";
@@ -468,7 +468,7 @@ relay --version        Show the installed version`);
     return !!roles?.backend && roles.backend!==backend;
   }
   function readerFor(goal:Goal, start:()=>void):Reader {
-    return {critic:strategyCritic, open:opts=>openThread(opts), options:{...options,...(switchedRoles(goal)?{}:(goal.adaptive??goal.pair)?.planner)},home,start};
+    return {critic:strategyCritic, openBundled:backend==="codex" ? openSourceReader : undefined, open:opts=>openThread(opts), options:{...options,...(switchedRoles(goal)?{}:(goal.adaptive??goal.pair)?.planner)},home,start};
   }
   function showPlan(goal: Goal) {
     terminalOutput.log(documentText(goal));
