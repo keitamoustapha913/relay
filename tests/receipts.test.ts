@@ -531,11 +531,17 @@ test("live planning match is per file, transient and never exposes replacement b
   assert.doesNotMatch(planningSources(g),/byte for byte/);
   assert.match(planningSources(g,true),/F1, F2 with these originals byte for byte/);
   writeFileSync(b,"REPLACED");
+  const previous=process.env.RELAY_GUARDED_STEP;
+  t.after(()=>{if(previous===undefined)delete process.env.RELAY_GUARDED_STEP;else process.env.RELAY_GUARDED_STEP=previous;});
+  process.env.RELAY_GUARDED_STEP="1";
+  assert.doesNotMatch(planningSources(g),/same guarded operation/);
   const partial=planningSources(g,true);
+  assert.match(partial,/same guarded operation before writing. Stop on mismatch. Keep independent readback/);
   assert.match(partial,/F1 with these originals byte for byte/);
   assert.doesNotMatch(partial,/REPLACED/);
   writeFileSync(a,"résumé\r\n");
   assert.doesNotMatch(planningSources(g,true),/byte for byte/);
+  assert.doesNotMatch(planningSources(g,true),/same guarded operation/);
   rmSync(a);
   writeFileSync(b,"résumé\n");
   symlinkSync(b,a);

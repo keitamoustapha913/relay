@@ -1210,3 +1210,15 @@ All six planner tool continuations disappeared. Planner fresh input only fell fr
 ### Verified input for the fresh worker
 
 At 3b9cd2d repeat the previous sorting command with RELAY_WORKER_SOURCES=1. The [three paired trials](sort-worker-sources.json) finished correctly on both systems. Relay used 398682 tokens, 24 requests and 314.295 seconds versus 155304 tokens, 11 requests and 41.095 seconds for Codex. All three workers received the matching files. The workers still made 12 requests in total including separate pre-edit observations. In the first plan, reopening and counting input values was a separate approved step. A 6% wall time decrease on a sequential sample with unchanged request counts is weak evidence.
+
+### Planning the input check together with the transformation
+
+At 68ab1c0, repeat the worker input trial with RELAY_GUARDED_STEP=1. The planner receives guidance to keep safe validation and transformation together when a matching source is available. It can still separate them for risk, user requirements and decisions. No executor permissions change.
+
+| Three sorting runs | Worker requests | All requests | Tokens | Seconds | Correct and finished |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Prior worker sources](sort-worker-sources.json) | 12 | 24 | 398682 | 314.295 | 3/3 |
+| [Grouped planning](sort-guarded.json) | 9 | 21 | 337097 | 302.659 | 3/3 |
+| [Concurrent Codex](sort-guarded.json) | — | 11 | 159053 | 46.568 | 3/3 |
+
+All three worker scripts rejected changed bytes before writing, counted original values and performed a separate readback. Two scripts reopened the target for writing. This is not atomic concurrency protection. These sequential trials reduced total tokens by 15.4% and elapsed time by 3.7%. The experiment stays optional pending broader tests. Against concurrent CLI the ratios remain 2.12× tokens, 6.50× time and 1.91× requests.
