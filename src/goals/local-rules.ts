@@ -292,6 +292,21 @@ export function localProbe(id: string) {
     reason: "The full result satisfies the original rule for " + id + ".",
   };
 }
+// Only interpret a complete hypothetical artifact. The current file is
+// still read independently. The planner's verdict must match the comparison.
+function exactExample(rule: LocalRule, example: string) {
+  if (rule.kind !== "file" || rule.test.op !== "exact") return;
+  const prefix = rule.path + " = ";
+  if (!example.startsWith(prefix)) return;
+  const literal = example.slice(prefix.length);
+  if (literal === "null") return false;
+  try {
+    const value = JSON.parse(literal);
+    if (typeof value === "string" && value.isWellFormed() && JSON.stringify(value) === literal)
+      return value === rule.test.value;
+  } catch { /* Leave free text to the reviewer. */ }
+}
+
 export function ruleFor(spec: Specification, v?: Contract) {
   const p = spec.protocol;
   if (
@@ -322,13 +337,22 @@ export function ruleFor(spec: Specification, v?: Contract) {
     row?.revision !== source.revision
   )
     return;
-  const alternative = edge?.focus === "alternative";
-  const aim = alternative
+  const rule = compileRule(source.quote);
+  if (!rule) return;
+  const exact = !!edge && rule.kind === "file" && rule.test.op === "exact";
+  const matches = exact ? exactExample(rule, edge.example) : undefined;
+  if (exact && (matches === undefined ||
+      !["below", "equal", "above", "alternative", "behavior"].includes(edge.focus) ||
+      !spec.review?.scenarios?.some(s => s.example === edge.example && s.focus === edge.focus &&
+        s.targets.length === 1 && spec.requirements?.[s.targets[0]-1]?.id === source.id &&
+        s.original === (matches ? "allowed" : "forbidden") && s.final === s.original))) return;
+  const alternative = !exact && edge?.focus === "alternative";
+  const aim = alternative || matches
     ? "Check for an unjustified restriction without requiring optional behavior"
     : "Check that this violation cannot occur";
   if (
     edge &&
-    ((!alternative && edge.focus !== "behavior") ||
+    ((!exact && !alternative && edge.focus !== "behavior") ||
       edge.limits.length ||
       v.method !== "scenario" ||
       v.expected !== "Edge case (" + edge.focus + ", " + source.id + ") · " + aim + " · " + edge.example ||
@@ -354,8 +378,7 @@ export function ruleFor(spec: Specification, v?: Contract) {
     (!edge && v.expected !== source.quote)
   )
     return;
-  const rule = compileRule(source.quote);
-  if (!rule || (edge && !coversEdge(rule, edge.example))) return;
+  if (edge && !coversEdge(rule, edge.example)) return;
   if (alternative) {
     const m = /^([^ ]+) contains ("[^"\\]*")\.?$/.exec(edge.example);
     if (
@@ -396,11 +419,15 @@ export function localPlanning(request: string) {
     const quote = line.trim(),
       r = compileRule(quote);
     if (!r) return [];
-    return [{ quote, ...template(r) }];
+    const format = process.env.RELAY_LITERAL_CASES === "1" && r.kind === "file" && r.test.op === "exact"
+      ? { exampleFormat: r.path + ' = <JSON string of entire hypothetical contents including escaped line endings, or null for missing file>' }
+      : {};
+    return [{ quote, ...template(r), ...format }];
   });
   if (!rows.length) return "";
   return (
     "For the following exact source clauses, if applicable and fully covered, preserve each whole quote as one F2 part. Use checks and scenarios each [quote], surfaces [surface], evidence [evidence], fault and method as given, structural for files or functionality for execution. Keep higher risk, conditions, other obligations and additional needed tests. Data only: " +
+    (rows.some(row => row.exampleFormat) ? "Use exampleFormat verbatim with the placeholder replaced for each applicable review.scenarios example. Keep other necessary examples. " : "") +
     JSON.stringify(rows)
   );
 }
