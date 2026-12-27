@@ -598,3 +598,27 @@ test("restricted independent reading requires all verified originals and exclude
   writeFileSync(sourcePath(damaged.specification!,damaged.specification!.files[1]),"tampered");
   assert.throws(()=>bundledReading(damaged,"read"),/changed/);
 });
+
+test("fresh worker inputs only expose unchanged verified originals after approval", async t => {
+  const old=process.env.RELAY_WORKER_SOURCES;
+  t.after(()=>{if(old===undefined)delete process.env.RELAY_WORKER_SOURCES;else process.env.RELAY_WORKER_SOURCES=old;});
+  const {workerSources}=await import("../src/goals/receipts.ts");
+  const a=join(root,"worker.txt"), b=join(root,"changed.txt");
+  writeFileSync(a,"résumé\n");
+  writeFileSync(b,"original content");
+  const g:Goal={objective:"Review the files.",references:[a,b],autonomous:{revisions:[]},status:"continue",step:0};
+  preserve(g);
+  process.env.RELAY_WORKER_SOURCES="1";
+  assert.equal(workerSources(g),"");
+  g.autonomous!.approved=new Date().toISOString();
+  assert.match(workerSources(g),/original content/);
+  writeFileSync(b,"REPLACED");
+  const partial=workerSources(g);
+  assert.match(partial,/résumé/);
+  assert.doesNotMatch(partial,/REPLACED|original content|changed.txt/);
+  assert.equal(workerSources({...g,step:1}),"");
+  assert.equal(workerSources({...g,pending:["stop"]}),"");
+  rmSync(a);
+  symlinkSync(b,a);
+  assert.equal(workerSources(g),"");
+});

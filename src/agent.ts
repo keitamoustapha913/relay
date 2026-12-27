@@ -1,7 +1,7 @@
 import {compactionResult,ContextStall,recoveryInput} from "./codex/pressure.ts";
 import {efficiency,eligible,contextChoice,batchWork,gapBrief,recoveryKey} from "./goals/efficiency.ts";
 import {evidenceMode} from "./goals/evidence-mode.ts";
-import {collectComparisons,receiptGuide} from "./goals/receipts.ts";
+import {collectComparisons,receiptGuide,workerSources} from "./goals/receipts.ts";
 import {nativeTurnUsage} from "./codex/turn-usage.ts";
 import {connectedPlanner} from "./codex/planner.ts";
 import {performanceMode, timer, metric, batchAdvice} from "./goals/performance.ts";
@@ -1139,6 +1139,10 @@ relay --version        Show the installed version`);
         if(focused && !worker){
           const updates=corrections(goal, conversation.messages);
           if(updates)input.push({type:"text",text:updates});
+        }
+        if (selective && focused && !worker && !editor && !reviewing && !guidance && !failures) {
+          const sources=workerSources(goal);
+          if(sources)input.push({type:"text",text:sources});
         }
         if (planInput) input.push({type:"text",text:planInput});
         // Always resend the current assignment, plan, corrections and attachments.
