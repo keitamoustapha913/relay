@@ -174,14 +174,21 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
       /^(?:\S*\/)?(?:bash|sh|zsh)\s+-[lc]+\s+'(?:[^']|'\\'')*'$/.test(reading.method);
     const program = decoded !== reading.method ? decoded : line;
     const inline = literalShell && depth===0 && program.length <= 1600 && program.match(
-      /^(?:node(?:js)?[ \t]+(?:-e|-p|--eval)|python(?:\d+(?:\.\d+)?)?[ \t]+-c|(?:ruby|perl)[ \t]+-e)[ \t]+(?:'((?:[^']|'\\''|'"'"')+)'|"((?:[^"\\$`]|\\["\\nrt])+)")[ \t]*$/,
+      /^(?:node(?:js)?[ \t]+(?:-e|-p|--eval)|python(?:\d+(?:\.\d+)?)?[ \t]+-c|(?:ruby|perl)[ \t]+-e)[ \t]+(?:'((?:[^']|'\\''|'"'"')+)'|"((?:[^"\\$`]|\\["\\nrt()])+)")[ \t]*$/,
     );
     if (inline) {
       // Decode only the two literal apostrophe spellings within one
       // single-quoted argument. Never evaluate shell expansions.
       const body=inline[1]?.replace(/'\\''|'"'"'/g,"'") ?? inline[2].replace(/\\(["\\])/g,"$1");
-      for(const match of body.matchAll(/(["'])([\w./ -]+\.[\w-]{1,10})\1/g))
-        add(match[2],code.test(match[2]));
+      for (const match of body.matchAll(/(["'])([\w./ -]+\.[\w-]{1,10})\1/g)) {
+        // A literal printed directly alongside a value is a label, not a read.
+        // Keep any matching snapshot file and the complete command for review.
+        const prefix = body.slice(0, match.index);
+        const label = /^node(?:js)?\s/.test(program) && match[2].includes(" ") &&
+          /(?:^|;)\s*console\.log\(\s*(?:(?:[\w.]+|'[^'\n]*'|"[^"\n]*")\s*[+,]\s*)*$/.test(prefix) &&
+          /^\s*,/.test(body.slice(match.index + match[0].length));
+        add(match[2], !label && code.test(match[2]));
+      }
       for(const match of body.matchAll(/\b(?:require(?:\.resolve)?|import)\(\s*(["'])(\.[^"'\n]+)\1/g))
         add(match[2],true,base,["",".js",".cjs",".mjs",".json","/index.js"]);
       if (/\b(?:require(?:\.resolve)?|import)\(\s*[^"'\s]/.test(body))

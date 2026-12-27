@@ -509,3 +509,16 @@ test("literal quoted data in a double-quoted program is traced without evaluatin
       assert.ok(trace(unsafe).gaps.length);
   }
 });
+
+test("printed labels do not invent input files, while real paths with spaces remain required", () => {
+  const project = { files: new Map([["main.cjs", "module.exports = 2"], ["helper.cjs", "module.exports = 3"]]), stamps: new Map(), limited: false };
+  const command = "node -e \"const fs=require('node:fs');const main=fs.readFileSync('./main.cjs','utf8'),helper=fs.readFileSync('./helper.cjs','utf8');console.log(process.version,'full main.cjs',main.length,'characters\\n'+main+'full helper.cjs',helper.length,'characters\\n'+helper);console.log('All explicit imports in both files:',(main+helper).match(/require\\([^)]*\\)/g))\"";
+  for (const method of [command, "/bin/bash -lc " + JSON.stringify(command)]) {
+    const trace = (value: string) => traceMethod(project, { method: value, output: "ok" });
+    assert.deepEqual(trace(method).gaps, []);
+    assert.deepEqual(trace(method).inputs.map(([name]) => name), ["main.cjs", "helper.cjs"]);
+    for (const missing of ["full main.cjs", "missing.cjs"])
+      assert.ok(trace(method.replace("./main.cjs", missing)).gaps.length);
+    assert.ok(trace(method.replace("'full main.cjs'", "fs.readFileSync('full main.cjs')")).gaps.length);
+  }
+});
