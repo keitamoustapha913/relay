@@ -325,3 +325,32 @@ test("inspection packing saves a call only across identical evidence without los
     assert.deepEqual(separate,[a,boundary,c,d]);
   }
 });
+
+test("an exact proposal needs full agreement on bytes and an unchanged empty workspace", async t => {
+  const { exactProposal } = await import("../src/goals/exact-proposal.ts");
+  const dir = mkdtempSync(join(tmpdir(), "relay-exact-"));
+  const old = process.env.RELAY_FILE_EXAMPLES;
+  t.after(() => {
+    rmSync(dir, {recursive:true,force:true});
+    if (old === undefined) delete process.env.RELAY_FILE_EXAMPLES;
+    else process.env.RELAY_FILE_EXAMPLES = old;
+  });
+  process.env.RELAY_FILE_EXAMPLES = "1";
+  const request = "Write note.txt containing exactly one line that says Ready 🦊! End the line with a single CRLF newline.";
+  const candidate = exactProposal(request,dir)!;
+  const answer = {complete:true,path:"note.txt",contents:"Ready 🦊!\r\n",reason:"The exact file is the sole requirement."};
+  const plan = candidate.expand(answer)!;
+  assert.ok("result" in plan);
+  const result = plan.result as {review:{scenarios:unknown[]},stepTargets:number[][]};
+  assert.deepEqual(plan.requirements,[{quote:request,text:request,source:"P"}]);
+  assert.equal(result.review.scenarios.length,9);
+  assert.deepEqual(result.stepTargets,[[1]]);
+  for (const patch of [{complete:false},{complete:"true"},{contents:"Ready 🦊!\n"},{path:"NOTE.txt"},{reason:" "},{extra:true}])
+    assert.equal(candidate.expand({...answer,...patch}), undefined);
+  assert.equal(exactProposal(request+" Send it by email.",dir),undefined);
+  assert.equal(exactProposal("File status.txt must be nonempty",dir),undefined);
+  assert.ok(exactProposal('File status.txt must contain exactly "done".',dir));
+  writeFileSync(join(dir,"other"),"changed");
+  assert.equal(candidate.expand(answer),undefined);
+  assert.equal(exactProposal(request,dir),undefined);
+});

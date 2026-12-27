@@ -1725,3 +1725,24 @@ generated developer message varied between local runs. Do not rely on
 the catalog to enforce access or assume a fixed saving. This is a
 planning-only sample with a single task. It measures neither deliverable
 quality nor end-to-end speed. Standard remains the default.
+
+### Exact proposal experiment
+
+Run `RELAY_SHARED_OBSERVATION=1 RELAY_SHARED_WORKFLOW=1 RELAY_LITERAL_CASES=1 RELAY_FILE_EXAMPLES=1 RELAY_EXACT_PROPOSAL=1 node benchmark/run.ts guide`.
+The optional initial planner uses Relay's existing whole-source parser
+and requires the model to confirm scope, path, exact bytes and example
+verdicts. Nonempty directories, uncertain answers and mismatches fall back
+to normal planning. Approval, full review, execution and verification stay
+in place. No benchmark names or expected answers enter the planner.
+
+| Three runs | Planner output tokens | Planning seconds | Total seconds | Tokens | Requests | Correct and complete |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Earlier generated cases](guide-examples.json) | 1613 | 47.227 | 123.904 | 237040 | 13 | 3/3 |
+| [Exact proposal](guide-proposal.json) | 235 | 21.898 | 87.689 | 165960 | 11 | 3/3 |
+| [Paired CLI](guide-proposal.json) | — | — | 28.983 | 86091 | 6 | 3/3 |
+
+All six new attempts had complete usage. All three Relay checkpoints
+reopened with ten checks passed and zero gaps. The earlier series is
+historical and worker request counts also changed. The 54% reduction in
+observed planning time does not establish a general speed gain. Fresh input
+remains 107,910 tokens versus 10,540 for CLI. The task misses its cost limit.

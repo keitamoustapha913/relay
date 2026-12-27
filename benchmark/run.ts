@@ -45,6 +45,7 @@ const options = {
   RELAY_SHARED_WORKFLOW: process.env.RELAY_SHARED_WORKFLOW === "1" ? "1" : "0",
   RELAY_LITERAL_CASES: process.env.RELAY_LITERAL_CASES === "1" ? "1" : "0",
   RELAY_FILE_EXAMPLES: process.env.RELAY_FILE_EXAMPLES === "1" ? "1" : "0",
+  RELAY_EXACT_PROPOSAL: process.env.RELAY_EXACT_PROPOSAL === "1" ? "1" : "0",
   RELAY_OBSERVATION_GROUPS: process.env.RELAY_OBSERVATION_GROUPS === "1" ? "1" : "0",
   RELAY_WORKER_SOURCES: process.env.RELAY_WORKER_SOURCES === "1" ? "1" : "0",
   RELAY_GUARDED_STEP: process.env.RELAY_GUARDED_STEP === "1" ? "1" : "0",

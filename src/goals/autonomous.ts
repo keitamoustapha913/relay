@@ -1,3 +1,4 @@
+import { exactProposal } from "./exact-proposal.ts";
 import { emptyWorkspace } from "./workspace-context.ts";
 import {listProposal} from "./list-plan.ts";
 import {planPacket, packetAdvice, expandPacket} from "./plan-packet.ts";
@@ -278,9 +279,13 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     const props=fields.requirements.items.properties;
     props.source=Object.assign({},props.source,{enum:["P"]});
   }
-  const joined = combine
+  const exact = combine && fresh && canSplit && eligible(goal) && !goal.references.length &&
+    process.env.RELAY_EXACT_PROPOSAL === "1" ? exactProposal(goal.objective) : undefined;
+  const prepared = exact && exact.expand(await read(
+    [text, planningContext(goal), exact.prompt].join("\n"), exact.schema, true));
+  const joined = prepared ?? (combine
     ? unpackPlan(goal.objective,await read([text,planningContext(goal),combinedGuide(goal)].join("\n"),
-        combinedSchema(compactFormat()!,goal.objective),true)) : undefined;
+        combinedSchema(compactFormat()!,goal.objective),true)) : undefined);
   const concurrent = !joined && goal.specification && !concise && reader && eligible(goal) &&
     !thread.id && process.env.RELAY_OVERLAP_READINGS==="1" && process.env.RELAY_FIRST_READER!=="1"
     ? await overlapReadings(goal,reader,signal,started=>read(understandingPrompt(goal),understandingSchema(draftSchema),false,true,started))
