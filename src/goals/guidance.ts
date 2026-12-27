@@ -70,13 +70,15 @@ Audit source to draft and back, including every passage, linked definition and e
 Resolve routine issues independently. Record resolved items with reasons, limitations for uncertainty or unread sources, questions only for essential user decisions or missing access. Never ask for secrets. In recheck name remaining source gaps or missing detailed guidance for a full review. Use [] if clear. Keep text short and plain.`;
 
 export const requestLine = "Relay guidance: verification";
+export const checksLine = "Relay guidance: checks";
 export const historyLine = "Relay guidance: history";
 export const separateGuide = "Only when needed, send one exact standalone commentary for detailed verification help (" + requestLine + ") or the full handoff and earlier planning context (" + historyLine + ").";
 
-export function guidanceDelivery(detail?: () => string, history?: () => string) {
+export function guidanceDelivery(detail?: () => string, history?: () => string, checks?: () => string) {
   const verify = pages(requestLine, detail);
   const recall = pages(historyLine, history);
-  return (item: Parameters<typeof verify>[0]) => verify(item) ?? recall(item);
+  const table = pages(checksLine, checks);
+  return (item: Parameters<typeof verify>[0]) => verify(item) ?? recall(item) ?? table(item);
 }
 
 function pages(command: string, detail?: () => string) {

@@ -50,12 +50,12 @@ export async function goalTurn(
   cli: string, threadId: string | null, options: ThreadOptions, folder: string | undefined,
   input: UserInput[], signal: AbortSignal, messages: Messages,
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
-  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(), detail?: () => string, history?: () => string,
+  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(), detail?: () => string, history?: () => string, checks?: () => string,
 ) {
   const boundEditor=messages.guard?.tools;
   if(boundEditor && (!messages.protected || options.sandboxMode!=="read-only" || options.approvalPolicy!=="never" || folder))
     throw Error("A scoped editor requires read-only commands without extra roots.");
-  const guidance = guidanceDelivery(detail, history);
+  const guidance = guidanceDelivery(detail, history, checks);
   let response = "";
   let compacted=false, since=0;
   let activeTurn:string|undefined;

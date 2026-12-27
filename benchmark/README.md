@@ -1259,3 +1259,9 @@ At 972f70c add RELAY_SCOPED_EDIT=1 to the preceding configuration. [Three paired
 ### Line review and direct prohibitions
 
 At 3c6debc add RELAY_TEXT_PASSAGES=1 to the restricted editing configuration. [Three paired trials](join-passages.json) passed independent checks including four old calls per trial on both sides. Relay completed two autonomously. Trial two paused at 30/32 checks because the reviewer lacked method or input visibility for two R009 checks. No trial stopped over unindexed sources. Relay used 2869996 tokens, 90 requests and 1376.135 seconds versus 131871 tokens, 9 requests and 46.549 seconds. Planning, work and inspection accounted for 29%, 34% and 37% respectively. The two changes were measured together on one task, so this cannot establish a general completion improvement.
+
+### Separate history retrieval
+
+At c2ab2f3 add RELAY_SEPARATE_RECALL=1 to the line review configuration. [Three paired trials](join-separated.json) passed independent checks and all four old calls per trial on both sides. Relay completed twice and timed out once. It used 2948654 tokens, 98 requests and 1601.462 seconds versus 131793 tokens, 9 requests and 46.672 seconds. Relative to the preceding Relay sample this was 2.7% more tokens and 16.4% more time, with the same completion count. The first worker requested two pages of history and one page of verification. Keep separate retrieval experimental.
+
+RELAY_GUIDE_FIRST=1 together with RELAY_SEPARATE_RECALL=1 lets the worker request reporting guidance independently of the full table. On the paused second line-review trial with 30/32 checks passed, the returned guide body measured 6681 characters versus 39968 for the complete guide. This measures one follow-up response before routing instructions, without any change to the original assignment. It cannot predict total token savings.

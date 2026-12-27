@@ -338,3 +338,15 @@ test("verification help never loads planning memory and both archives page indep
   assert.equal(ask("Relay guidance: history 2"), undefined);
   assert.equal(reads, 1);
 });
+
+test("asking for instructions leaves the full checks available on demand", () => {
+  let reads = 0;
+  const deliver = guidanceDelivery(() => "help", () => "history", () => { reads++; return "checks"; });
+  const ask = (text: string) => deliver({type:"agentMessage", text});
+  assert.equal(ask(requestLine), "help");
+  assert.equal(reads, 0);
+  assert.equal(ask("Relay guidance: checks"), "checks");
+  assert.equal(ask("Relay guidance: checks"), undefined);
+  assert.equal(ask("Relay guidance: history"), "history");
+  assert.equal(reads, 1);
+});

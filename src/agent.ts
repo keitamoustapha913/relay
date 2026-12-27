@@ -9,7 +9,7 @@ import {contextMode, corrections, fullHistory, recallGuide, workingContext} from
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { sharedWorkflows, workflowGuide } from "./goals/shared-workflow.ts";
 import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
-import { guidanceMode, separateGuide } from "./goals/guidance.ts";
+import { guidanceMode, separateGuide, checksLine } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
@@ -1170,7 +1170,8 @@ relay --version        Show the installed version`);
         if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal,backend)});
         const delta=selective && contextMode("delta");
         const separate = process.env.RELAY_SEPARATE_RECALL==="1" && !!(focused || delta || recall);
-        if (separate) input.push({type:"text", text:separateGuide});
+        const helpOnly = separate && process.env.RELAY_GUIDE_FIRST==="1" && !planning && !!goal.specification?.verification;
+        if (separate) input.push({type:"text", text:separateGuide + (helpOnly ? " For the full verification table use: " + checksLine : "")});
         else if (focused || delta) input.push({type:"text", text:recallGuide});
         else if (recall) input.push({type:"text", text:focusGuide});
         if (performanceMode("av") && goal.autonomous && !pair && !planning) {
@@ -1237,7 +1238,8 @@ relay --version        Show the installed version`);
             focused || delta ? fullHistory(conversation.messages,goal) : recall,
           ].filter(Boolean).join("\n");
           const detail=()=>[
-            verificationGuide(goal, planning, undefined, true),
+            verificationGuide(goal, planning, undefined, helpOnly ? "help" : true),
+            helpOnly ? "Use the assigned checks. For the complete table and governing rules send this standalone commentary: " + checksLine : "",
             separate ? "" : history(),
           ].filter(Boolean).join("\n");
           const endWork=timer("worker");
@@ -1263,7 +1265,7 @@ relay --version        Show the installed version`);
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand,compactReports), privateTurn ? "isolated" : pair ? "shared" : undefined,
-            undefined, detail, separate ? history : undefined).finally(()=>{if(editor){delete messages.guard;delete messages.protected;}delete messages.observeWork;endWork();progress.stop();});
+            undefined, detail, separate ? history : undefined, helpOnly ? () => verificationGuide(goal, false, undefined, true) : undefined).finally(()=>{if(editor){delete messages.guard;delete messages.protected;}delete messages.observeWork;endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
           if(monitor)turn.response=monitor.finish(turn.response,turn.receipts);
           const report = JSON.parse(turn.response);

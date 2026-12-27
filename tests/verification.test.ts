@@ -735,3 +735,14 @@ test("short structured attempts reach review but cannot prove a result or replac
     }
   }
 });
+
+test("reporting help retains full instructions without repeating the assigned table", () => {
+  const g = start([row("Users must be able to export records.")]);
+  const full = verificationGuide(g, false, undefined, true);
+  const help = verificationGuide(g, false, undefined, "help");
+  assert.match(full, /Current checks/);
+  assert.doesNotMatch(help, /Current checks/);
+  assert.match(help, /Give each check a distinct finding/);
+  assert.ok(full.endsWith(help.slice(help.indexOf("Give each check"))));
+  assert.equal(verificationGuide(g, false, undefined, true), full);
+});
