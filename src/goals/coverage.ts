@@ -1,7 +1,7 @@
 import { emptyWorkspace } from "./workspace-context.ts";
 import { ReviewValidationError, reviewEvent, sourceExcerpt } from "./review-error.ts";
 import {includePlanningSources} from "./planning-input.ts";
-import {strategySources} from "./receipts.ts";
+import {savedExamples,strategySources} from "./receipts.ts";
 import {eligible,efficiency} from "./efficiency.ts";
 import {floor} from "./contracts.ts";
 import { normalizeDraftHistory, reliability, rolesGuide } from "./reliability.ts";
@@ -60,6 +60,32 @@ export function reviewGuide(goal: Goal, draft: unknown, includeGuide = true, rea
   if (!Array.isArray(draft)) throw new Error("Missing draft requirements. Use /goal resume to retry.");
   const topics = reviewTopics(goal, draft.length, requested, !!reading);
   const spec = goal.specification!;
+  // The second reading still participates in full. Only vary the initial
+  // instructions for bounded, verified inputs. Rechecks use the full guide.
+  if (!retry && process.env.RELAY_FOCUSED_REVIEW==="1" && eligible(goal) &&
+      guidanceMode()==="progressive" && reading && reading.unmatched===0 &&
+      reading.first.length && reading.second.length &&
+      Math.max(draft.length,reading.first.length,reading.second.length)<=12 &&
+      !goal.step && !goal.autonomous?.previous?.length && !goal.autonomous?.revisions.length &&
+      !spec.integrityIssue && !spec.registry?.entries.length && !spec.changes?.length &&
+      !spec.requirements?.length && !spec.choices?.length && !spec.clarifications?.length &&
+      spec.indexDigest && spec.files.length===goal.references.length && !disputeLines(spec).length &&
+      goal.objective.length<=1600 && Array.isArray(requested) &&
+      requested.every(t=>["logic","verification","relationships"].includes(t))) {
+    const files=savedExamples(goal);
+    if (files.length===spec.files.length &&
+        [goal.objective,...files.map(([,text])=>text)].every(text=>floor(text,"structural")<=2)) {
+      return [
+        includeGuide && extractionGuide, coreReview, brief.authority, identityGuide(spec),
+        requested.includes("relationships") ? [relationshipGuide,scopeGuide,workflowGuide].join("\n") : brief.relationships,
+        requested.includes("logic") ? [rulesGuide,logicGuide].join("\n") : brief.logic,
+        counterexampleGuide, formalizationGuide, strategyGuide, relevanceGuide,
+        localPlanning(goal.objective), passageGuide(indexes(goal), inlineSource(goal)),
+        comparisonGuide(reading),
+        "Use concise phrases for internal fields. Explain the plan plainly. Include every distinct test and outcome. In review.recheck request full guidance for uncertain authority, conflicts or omitted detail."
+      ].filter(Boolean).join("\n");
+    }
+  }
   // File references normally select every specialist guide. For a small first
   // reading keep all sources and comparisons, expanding on uncertainty or retry.
   if (!retry && eligible(goal) && efficiency("bc") && guidanceMode()==="progressive" &&

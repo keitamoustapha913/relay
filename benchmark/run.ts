@@ -43,6 +43,7 @@ const options = {
   RELAY_PLAN_SOURCES: process.env.RELAY_PLAN_SOURCES === "1" ? "1" : "0",
   RELAY_PLAN_PACKET: process.env.RELAY_PLAN_PACKET === "1" ? "1" : "0",
   RELAY_PLANNER_TOOLS: process.env.RELAY_PLANNER_TOOLS === "local" ? "local" : "standard",
+  RELAY_FOCUSED_REVIEW: process.env.RELAY_FOCUSED_REVIEW === "1" ? "1" : "0",
   RELAY_PLAN_RETAIN: process.env.RELAY_PLAN_RETAIN === "1" ? "1" : "0",
   RELAY_PLAN_DELTA: process.env.RELAY_PLAN_DELTA === "1" ? "1" : "0",
   RELAY_STRATEGY_PACKET: process.env.RELAY_STRATEGY_PACKET === "1" ? "1" : "0",

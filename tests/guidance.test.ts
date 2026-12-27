@@ -397,3 +397,30 @@ test("numbered check lookups keep full recall and independent pages available", 
   assert.equal(ask("Relay guidance: history"), "history");
   assert.deepEqual(calls, ["VER-0001,VER-0002", "VER-0003", "all"]);
 });
+
+test("focused initial review retains both readings and expands for ambiguity, risky work and retries", t=>{
+  const prior=process.env.RELAY_FOCUSED_REVIEW;
+  t.after(()=>{if(prior===undefined)delete process.env.RELAY_FOCUSED_REVIEW;
+    else process.env.RELAY_FOCUSED_REVIEW=prior});
+  const g=sample();
+  g.autonomous={revisions:[]};
+  const reading={first:draft,second:[{...draft[0],text:"Independent wording"}],ms:1,reason:"second",unmatched:0};
+  process.env.RELAY_FOCUSED_REVIEW="0";
+  const full=reviewGuide(g,draft,true,reading,[]);
+  process.env.RELAY_FOCUSED_REVIEW="1";
+  const short=reviewGuide(g,draft,true,reading,[]);
+  assert.ok(short.length<full.length);
+  for(const term of ["A1","B1","Independent wording",strategyGuide,"review.scenarios","review.passages","review.decisions"])
+    assert.ok(short.includes(term),term);
+  assert.ok(reviewGuide(g,draft,true,reading,["logic"]).includes(logicGuide));
+  assert.ok(reviewGuide(g,draft,true,reading,["relationships"]).includes(scopeGuide));
+  for(const topics of [["authority"],["all"],["unknown"],undefined])
+    assert.equal(reviewGuide(g,draft,true,reading,topics),full);
+  assert.equal(reviewGuide(g,draft,true,reading,[],true),full);
+  assert.equal(reviewGuide(g,draft,true,{...reading,unmatched:1},[]),full);
+  g.specification!.clarifications=["Keep the explanation short."];
+  assert.ok(reviewGuide(g,draft,true,reading,[]).includes(scopeGuide));
+  const sensitive:Goal={objective:"Change authentication.",step:0,status:"paused",references:[],autonomous:{revisions:[]}};
+  preserve(sensitive);
+  assert.ok(reviewGuide(sensitive,draft,true,reading,[]).includes(scopeGuide));
+});
