@@ -1461,3 +1461,46 @@ The other two used three each. No exact duplicate tool calls were reported.
 The 5.1% lower elapsed time came with 8.6% more tokens. This small sample
 does not establish a repeatable advantage. The experiment was removed from
 the runtime. A final inventory was part of the plan and remains required.
+
+### Planning reliability across ten task categories
+
+The [initial sweep](planning-ten.json) used one planning-only probe per
+category. Run with Astra medium and workspace access via
+
+```sh
+RELAY_OVERLAP_READINGS=1 RELAY_OBSERVATION_GROUPS=1 RELAY_CONTINUOUS=1 RELAY_FILE_EXAMPLES=1 node benchmark/run.ts --planning-only rename group rotate clamp prefix lookup quota incident catalog peaks
+```
+
+Only rename, group, rotate, clamp and incident reached approval. Total
+cost was 1,584,367 tokens, 137 requests and 2,797.908 seconds. The peaks
+probe included the external scheduled producer, so its original input
+changed during planning. This is recorded as fixtureUnchanged=false.
+Future planning-only probes leave the feed static. Execution trials still
+start the producer. Exchanges record primary planner wall time and text
+lengths, excluding independent reader and reviewer prompts. One exchange
+can contain multiple model requests.
+
+The [focused rerun](planning-recheck.json) used the same command with
+only quota, prefix and lookup after preserving internal example whitespace,
+explaining forbidden examples and sharing confirmed empty project context
+with the reviewer. A baseline observation cannot authorize a change.
+
+| Task | Before | After | Tokens before → after | Seconds before → after |
+|---|---|---|---:|---:|
+| quota | stopped | ready | 161129 → 162914 | 456.653 → 467.335 |
+| prefix | stopped | ready | 229007 → 172952 | 331.160 → 283.570 |
+| lookup | stopped | ready | 145184 → 144796 | 335.964 → 310.166 |
+
+All six starting fixtures were preserved. All three reruns still needed
+three primary exchanges. These selected single trials cannot estimate
+general reliability, prove causation or establish completion. Catalog and
+peaks were not retested here.
+
+Run `node benchmark/price-review.ts` for twelve live read-only Luna reviews
+of the [archived pricing batch](price-review.txt). It changes only the edge
+label between the correct and deliberately reversed examples, and alternates
+guidance order. The [results](price-reviews.jsonl) show 0/3 correct negative
+examples accepted before and 3/3 after. Both versions rejected all three
+reversed examples. An earlier setup attempt omitted the single-ID output
+constraint and failed to return the required ID. It was excluded before
+running the twelve trials with the production constraint.

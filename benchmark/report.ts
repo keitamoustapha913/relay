@@ -5,7 +5,7 @@ import {planningReads,scopedWorker} from "./planning-reads.ts";
 import { boundaries, legacyCalls } from "./boundaries.ts";
 import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
-import { reviewDiagnostics, evidenceActivity, reportActivity, toolActivity, activityProfile, inspectionRounds, completionCounts, profile, efficiencyReport } from "./profile.ts";
+import { planningExchanges, reviewDiagnostics, evidenceActivity, reportActivity, toolActivity, activityProfile, inspectionRounds, completionCounts, profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
 import { lstatSync, globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -169,6 +169,7 @@ function report(dir: string) {
         (String(a.status)==="plan-ready")!==log.includes("Type approve to start, describe a change, or press Enter to save for later"))
         throw Error("Invalid planning probe");
       return {task:a.task,status:a.status,elapsedMs:a.elapsedMs,fixtureUnchanged:planningFixture(cwd,task.initial),
+        exchanges:planningExchanges(log,a), reviewDiagnostics:reviewDiagnostics(log),
         tools:toolActivity(sessions.get(cwd)!), planningReads:planningReads(sessions.get(cwd)!),
         total:measured.fresh+measured.cached+measured.output,...measured};
     });
@@ -205,6 +206,7 @@ function report(dir: string) {
       completion,
       saved: a.mode==="relay" ? savedAudit(cwd,task===many?{prompt:many.prompt,clauses:entries.map(e=>e.clause)}:undefined) : undefined,
       timing,
+      exchanges: timing ? planningExchanges(log,a) : undefined,
       reviewDiagnostics: timing ? reviewDiagnostics(log) : undefined,
       inspections: timing ? inspectionRounds(log, a) : undefined,
       activity: timing ? activityProfile(log) : undefined,

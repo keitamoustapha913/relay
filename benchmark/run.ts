@@ -73,7 +73,7 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
   const relay = mode === "relay";
   const start = Date.now();
   if (task.category === "long" && !feeds.has(task.id)) feeds.set(task.id, readings());
-  const endStream = task.category === "long" ? observe(task, cwd, feeds.get(task.id)!, start) : undefined;
+  const endStream = !planningOnly && task.category === "long" ? observe(task, cwd, feeds.get(task.id)!, start) : undefined;
   const child = spawn(
     relay ? process.execPath : join(root, "node_modules/.bin/codex"),
     relay

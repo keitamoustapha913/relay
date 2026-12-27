@@ -276,3 +276,33 @@ export function reviewDiagnostics(log: string) {
   if (Object.values(decisions).some(Boolean)) return { overlap, decisions };
   if (overlap.length) return { overlap };
 }
+
+// Primary planner exchanges can include several model requests. Parallel
+// readings are measured separately and must never be added to wall time.
+export function planningExchanges(log: string, attempt: { start: number; elapsedMs: number }) {
+  const end = attempt.start + attempt.elapsedMs;
+  const rounds: {
+    kind: string; ms: number; promptChars?: number; responseChars?: number; interrupted?: true;
+  }[] = [];
+  let active: { kind: string; at: number } | undefined;
+  let previous = attempt.start;
+  for (const match of log.matchAll(/relay-metric (\{[^\n]+?\})/g)) {
+    const { stage, at, ms, prompt, response } = JSON.parse(match[1]);
+    const span = /^plan\.(read|combined)\.(start|end)$/.exec(stage);
+    if (!span) continue;
+    const kind = span[1];
+    if (!Number.isSafeInteger(at) || at < previous || at > end) throw Error("Invalid planning clock");
+    previous = at;
+    if (span[2] === "start") {
+      if (active) throw Error("Overlapping primary planning exchanges");
+      active = { kind, at };
+    } else {
+      if (active?.kind !== kind || ![ms,prompt,response].every(n => Number.isSafeInteger(n) && n >= 0))
+        throw Error("Invalid planning exchange");
+      rounds.push({kind, ms, promptChars:prompt, responseChars:response});
+      active = undefined;
+    }
+  }
+  if (active) rounds.push({kind:active.kind, ms:end-active.at, interrupted:true});
+  return rounds;
+}

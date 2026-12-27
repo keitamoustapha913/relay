@@ -141,7 +141,10 @@ export function challengeCases(rows: Row[], cases: Scenario[], eligible: Map<str
     // The usual success case already has its own check.
     if (c.original === "allowed" && c.focus === "behavior" && c.draft === c.original && targets.length === 1)
       continue;
-    const example = c.example.trim().replace(/\s+/g, " ");
+    // Exact whitespace can be the property under test. Escape control
+    // characters only for the single-line instruction, never in the record.
+    const example = c.example.trim();
+    const displayed = /[\x00-\x1f\x7f]/u.test(example) ? "JSON string: " + JSON.stringify(example) : example;
     const aim =
       c.original === "forbidden"
         ? "Check that this violation cannot occur"
@@ -149,7 +152,7 @@ export function challengeCases(rows: Row[], cases: Scenario[], eligible: Map<str
     checks.push({
       ids: targets.map((r) => r.id),
       challenge: { example, focus: c.focus, limits: matches },
-      action: "Edge case (" + c.focus + ", " + targets[0].id + ") · " + aim + " · " + example,
+      action: "Edge case (" + c.focus + ", " + targets[0].id + ") · " + aim + " · " + displayed,
     });
   }
   return checks;
@@ -188,11 +191,10 @@ export function auditScenarios(rows: Row[], cases: Scenario[]) {
     const targets = c.targets.map((n) => rows[n - 1]);
     const [main, ...others] = targets;
     if (c.original !== c.final) fail(main.id + " still disagrees with the source.");
-    const normalized = c.example.trim().replace(/\s+/g, " ");
-    const prior = seen.get(normalized);
+    const prior = seen.get(c.example.trim());
     if (prior && (prior.original !== c.original || prior.draft !== c.draft))
       fail("Contradictory results for the same example.");
-    seen.set(normalized, c);
+    seen.set(c.example.trim(), c);
     const { matches, uncertain, mislabeled } = classifyExample(c, targets);
     let result = "Same result";
     if (uncertain) {

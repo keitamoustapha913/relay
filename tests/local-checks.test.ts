@@ -793,12 +793,12 @@ test("exact artifact examples bind the complete value and require the right verd
     const check = s.verification!.checks.find(c=>c.challenge)!;
     return !!ruleFor(s,contract(s,check));
   }
-  for(const candidate of ['null','""','"alpha"','"Alpha\\n"','"Alpha "']){
+  for(const candidate of ['"A  B"','null','""','"alpha"','"Alpha\\n"','"Alpha "']){
     assert.ok(supported("notes.txt = "+candidate));
     assert.ok(!supported("notes.txt = "+candidate,true));
   }
   assert.ok(supported('notes.txt = "Alpha"',true));
-  for (const other of ['notes.txt = "Alpha"', 'notes.txt = "Alpha" with wrong permissions','other.txt = null','notes.txt = false','notes.txt = "A  B"','notes.txt = "unfinished'])
+  for (const other of ['notes.txt = "Alpha"', 'notes.txt = "Alpha" with wrong permissions','other.txt = null','notes.txt = false','notes.txt = "unfinished'])
     assert.ok(!supported(other),other);
 });
 

@@ -1625,3 +1625,19 @@ test("two agreeing readings can propose a whole list while retaining every local
   writeFileSync(join(dir,"existing.txt"),"preserve");
   assert.equal(listProposal(objective,reading,dir),undefined);
 });
+
+test("strategy review distinguishes a verified empty baseline and invalidates reuse on change",async()=>{
+  const x=start("Include a guide and a glossary.", ["Guide","Glossary"]);
+  const prompts:string[]=[];
+  const run=(empty:boolean)=>reviewStrategies(x.s,async input=>{
+    prompts.push(input);
+    return {response:JSON.stringify({reviews:[{id:"R001",verdict:"accepted",problem:""}]}),tokens:1};
+  },signal,undefined,empty);
+  await run(true);
+  await run(true);
+  await run(false);
+  assert.equal(prompts.length,2);
+  assert.match(prompts[0],/observed an empty project directory/);
+  assert.doesNotMatch(prompts[1],/observed an empty project directory/);
+  assert.doesNotMatch(prompts[0],/describes a forbidden example/);
+});

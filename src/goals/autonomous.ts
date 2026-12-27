@@ -1,3 +1,4 @@
+import { emptyWorkspace } from "./workspace-context.ts";
 import {listProposal} from "./list-plan.ts";
 import {planPacket, packetAdvice, expandPacket} from "./plan-packet.ts";
 import type {nativeTurnUsage} from "../codex/turn-usage.ts";
@@ -31,7 +32,7 @@ import { output as terminalOutput } from "../terminal/output.ts";
 import { designInstructions, directionField, formatDirection, requireDirection, type Direction } from "../pair/direction.ts";
 import { accessCheck, gapField } from "../codex/access.ts";
 import { createHash, randomUUID } from "node:crypto";
-import { opendirSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { SessionThread as Thread } from "../execution/workflows.ts";
 import {checkpointSchema} from "./checkpoint-schema.ts";
@@ -107,16 +108,7 @@ function planningContext(goal: Goal) {
     if (!/\d/.test(goal.objective))
       context += " No literal digits. Keep written quantities verbatim in checks. Use groups=[] for them.";
   }
-  try {
-    const dir = opendirSync(process.cwd());
-    try {
-      if (!dir.readSync()) context += " Relay checked the current workspace just now. It is empty.";
-    } finally {
-      dir.closeSync();
-    }
-  } catch {
-    /* Leave inspection to the planner. */
-  }
+  if (emptyWorkspace()) context += " Relay checked the current workspace just now. It is empty.";
   return (
     context +
     " Inspect other project state only when it affects the plan. Combine compatible read-only observations. Reuse unchanged findings."

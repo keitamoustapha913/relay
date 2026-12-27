@@ -1,3 +1,4 @@
+import { emptyWorkspace } from "./workspace-context.ts";
 import { ReviewValidationError, reviewEvent, sourceExcerpt } from "./review-error.ts";
 import {includePlanningSources} from "./planning-input.ts";
 import {strategySources} from "./receipts.ts";
@@ -414,7 +415,8 @@ export async function finalReview<
       const examples = spec.files.length && (includePlanningSources(goal) ||
         (attempt && efficiency("bc") && eligible(goal) && guidanceMode()==="progressive"))
         ? () => strategySources(goal) : undefined;
-      await reviewStrategies(staged,critic,signal??new AbortController().signal,examples);
+      await reviewStrategies(staged,critic,signal??new AbortController().signal,examples,
+        !goal.step && !goal.autonomous?.approved && !goal.references.length && emptyWorkspace());
       signal?.throwIfAborted();
       if(spec.protocol)Object.assign(spec.protocol,{calls:staged.protocol.calls,tokens:staged.protocol.tokens,reviews:staged.protocol.reviews});
     }

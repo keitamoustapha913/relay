@@ -326,3 +326,22 @@ test("review diagnostics report overlap and admission independently of timing an
   });
   assert.throws(() => reviewDiagnostics(log.replace("87","121")), /overlap/);
 });
+
+test("planning exchanges preserve retries and interruptions without adding parallel reading time",async()=>{
+  const {planningExchanges}=await import("../benchmark/profile.ts");
+  const attempt={start:5,elapsedMs:35};
+  const log=[
+    {stage:"plan.read.start",at:6},
+    {stage:"plan.parallel",at:12,secondMs:5,overlapMs:5},
+    {stage:"plan.read.end",at:16,ms:10,prompt:30,response:21,private:"exclude"},
+    {stage:"plan.combined.start",at:20},
+  ].map(row=>"relay-metric "+JSON.stringify(row)).join("\n");
+  assert.deepEqual(planningExchanges(log,attempt),[
+    {kind:"read",ms:10,promptChars:30,responseChars:21},
+    {kind:"combined",ms:20,interrupted:true},
+  ]);
+  assert.throws(()=>planningExchanges(log.replace("plan.read.end","plan.combined.end"),attempt));
+  assert.throws(()=>planningExchanges(log.replace('"response":21','"response":-1'),attempt));
+  assert.throws(()=>planningExchanges(log,{start:5,elapsedMs:14}));
+  assert.deepEqual(planningExchanges("",attempt),[]);
+});
