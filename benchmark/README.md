@@ -2205,3 +2205,19 @@ readback. Only fully confirmed writer runs report the in-place write method
 to the reviewer. This narrows evidence about the writer, without attributing
 directory events or certifying actions by other processes. The live results
 above predate the post-write identity check.
+
+### First review guidance experiment
+
+At b12b828, one planning-only probe each for clamp, prefix and lookup, with
+identical options except RELAY_FOCUSED_REVIEW. All six usage audits were
+complete and fixtures unchanged. Times include retries.
+
+| Report | Ready for approval | Requests | Total tokens | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| planning-focus-control.json | 2/3 | 44 | 579806 | 869.00 |
+| planning-focus.json | 3/3 | 39 | 508249 | 740.74 |
+
+Lookup alone regressed from 267 to 368 seconds. Both focused clamp and lookup
+tried to skip unrequested variants against mandatory targets and received
+unrelated link advice. These probes precede the decision feedback fix.
+One sample per task cannot establish a stable speedup or implementation quality.
