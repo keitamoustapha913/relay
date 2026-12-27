@@ -45,6 +45,7 @@ export function workingContext() {
   let prior: string | undefined,
     approved: { text: string; id: number } | undefined,
     lines = new Set<string>(),
+    sections = new Map<string, number>(),
     known = new Map<string, number>(),
     serial = 0;
   return {
@@ -53,10 +54,12 @@ export function workingContext() {
       approved = undefined;
       lines.clear();
       known.clear();
+      sections.clear();
     },
-    prepare(input: UserInput[], key: string | undefined, firstGuide: number, enabled: boolean, criteria = "", liveHeader = "") {
+    prepare(input: UserInput[], key: string | undefined, firstGuide: number, enabled: boolean, criteria = "", liveHeader = "", blocks: readonly string[] = []) {
       let current: typeof approved;
       const same = !!key && key === prior;
+      const nextSections = new Map<string, number>();
       const next = new Set<string>(),
         refs = new Map<string, number>();
       let original = 0,
@@ -70,6 +73,33 @@ export function workingContext() {
         for (const line of originalLines) {
           next.add(line);
           if (same && lines.has(line)) repeated += line.length;
+        }
+        if (enabled && index === firstGuide - 1 && blocks.length) {
+          const replacements: { start: number; end: number; text: string }[] = [];
+          for (const block of new Set(blocks)) {
+            if (block.length < 512) continue;
+            const start = item.text.indexOf(block);
+            if (start < 0 || start !== item.text.lastIndexOf(block)) continue;
+            const end = start + block.length;
+            if (replacements.some(r => start < r.end && end > r.start)) continue;
+            const existing = same ? sections.get(block) : undefined;
+            const id = existing ?? ++serial;
+            nextSections.set(block, id);
+            const label = "Approved section S" + id;
+            const text = existing
+              ? label + " unchanged. Apply in full. Request the full handoff if unavailable."
+              : "[" + label + "]\n" + block + "\n[End S" + id + "]";
+            if (existing) reused += block.length;
+            replacements.push({ start, end, text });
+          }
+          let text = item.text;
+          for (const r of replacements.sort((a,b) => b.start - a.start))
+            text = text.slice(0, r.start) + r.text + text.slice(r.end);
+          item = { ...item, text };
+          if (!criteria || criteria.length < 512) {
+            sent += text.length;
+            return item;
+          }
         }
         // The last pre-guide item is the application-generated plan. Only
         // reference its unique, complete, immutable verification section.
@@ -104,6 +134,7 @@ export function workingContext() {
           sent += text.length;
           return { ...item, text };
         }
+        if (index < firstGuide) { sent += item.text.length; return item; }
         const chunks: string[] = [];
         let pending: number[] = [];
         function flush() {
@@ -144,6 +175,7 @@ export function workingContext() {
           approved = current;
           lines = next;
           known = refs;
+          sections = nextSections;
         },
       };
     },

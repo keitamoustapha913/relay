@@ -1,0 +1,158 @@
+[
+  {
+    "reuse": false,
+    "model": "gpt-6.3-astra",
+    "live": true,
+    "turns": [
+      {
+        "chars": 7156,
+        "ms": 6548,
+        "input": 14200,
+        "cached": 0,
+        "output": 5,
+        "correct": true
+      },
+      {
+        "chars": 7253,
+        "ms": 5498,
+        "input": 15980,
+        "cached": 14197,
+        "output": 17,
+        "correct": true
+      },
+      {
+        "chars": 7253,
+        "ms": 5506,
+        "input": 17767,
+        "cached": 15977,
+        "output": 10,
+        "correct": true
+      },
+      {
+        "chars": 7252,
+        "ms": 5429,
+        "input": 19547,
+        "cached": 17764,
+        "output": 8,
+        "correct": true
+      }
+    ]
+  },
+  {
+    "reuse": true,
+    "model": "gpt-6.3-astra",
+    "live": true,
+    "turns": [
+      {
+        "chars": 7218,
+        "ms": 5493,
+        "input": 14222,
+        "cached": 4480,
+        "output": 5,
+        "correct": true
+      },
+      {
+        "chars": 408,
+        "ms": 5671,
+        "input": 14318,
+        "cached": 14219,
+        "output": 17,
+        "correct": true
+      },
+      {
+        "chars": 5060,
+        "ms": 5845,
+        "input": 15647,
+        "cached": 14315,
+        "output": 10,
+        "correct": true
+      },
+      {
+        "chars": 408,
+        "ms": 5569,
+        "input": 15748,
+        "cached": 15644,
+        "output": 28,
+        "correct": true
+      }
+    ]
+  },
+  {
+    "reuse": true,
+    "model": "gpt-6.3-astra",
+    "live": true,
+    "turns": [
+      {
+        "chars": 7218,
+        "ms": 5307,
+        "input": 14217,
+        "cached": 0,
+        "output": 5,
+        "correct": true
+      },
+      {
+        "chars": 408,
+        "ms": 5845,
+        "input": 14313,
+        "cached": 14214,
+        "output": 36,
+        "correct": true
+      },
+      {
+        "chars": 5060,
+        "ms": 5377,
+        "input": 15659,
+        "cached": 14310,
+        "output": 11,
+        "correct": true
+      },
+      {
+        "chars": 408,
+        "ms": 5858,
+        "input": 15761,
+        "cached": 15656,
+        "output": 24,
+        "correct": true
+      }
+    ]
+  },
+  {
+    "reuse": false,
+    "model": "gpt-6.3-astra",
+    "live": true,
+    "turns": [
+      {
+        "chars": 7156,
+        "ms": 6255,
+        "input": 14197,
+        "cached": 4480,
+        "output": 5,
+        "correct": true
+      },
+      {
+        "chars": 7253,
+        "ms": 6854,
+        "input": 15974,
+        "cached": 14194,
+        "output": 13,
+        "correct": true
+      },
+      {
+        "chars": 7253,
+        "ms": 5736,
+        "input": 17755,
+        "cached": 15971,
+        "output": 11,
+        "correct": true
+      },
+      {
+        "chars": 7252,
+        "ms": 5112,
+        "input": 19534,
+        "cached": 17752,
+        "output": 8,
+        "correct": true
+      }
+    ]
+  }
+]

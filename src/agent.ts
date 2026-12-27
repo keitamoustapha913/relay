@@ -64,7 +64,7 @@ import { workspace, localChats } from "./codex/workspace.ts";
 import { seedThread, compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
 import { defaultGoalSchema, checkpointSchema, clearGoal, checkpoint, handoff, referenceInputs, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
-import { approve, approvedDocument, checkPlan, documentText, instructions, makePlan, planSchemaForWork } from "./goals/autonomous.ts";
+import { approve, approvedDocument, reusableSections, checkPlan, documentText, instructions, makePlan, planSchemaForWork } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
 import { goalTurn as nativeTurn, type Messages } from "./goals/goal-turn.ts";
 import { liveProgress, addChat } from "./terminal/progress.ts";
@@ -1221,7 +1221,8 @@ relay --version        Show the installed version`);
           // the normal same-worker, uncompacted checkpoint is committed.
           const liveHeader = criteria && covered && offer && offer.every(c=>guide.includes(c.id))
             ? planLines(goal.specification,false).join("\n\n") : "";
-          const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta, covered && !liveHeader ? "" : criteria, liveHeader);
+          const sections = delta && planInput && process.env.RELAY_SECTION_REUSE==="1" ? reusableSections(goal) : [];
+          const prepared=working.prepare(input, worker ?? undefined, firstGuide, delta, covered && !liveHeader ? "" : criteria, liveHeader, sections);
           let actual:string|undefined;
           const detail=()=>[
             verificationGuide(goal, planning, undefined, true),

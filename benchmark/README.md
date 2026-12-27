@@ -532,3 +532,36 @@ two passes and one failure for the wrong calculation (5790 tokens,
 12.457 s). With an unexpected second file the same calculation failed
 and the other two results stayed unresolved (5947 tokens, 15.389 s).
 This probe does not establish an end-to-end completion improvement.
+
+### Reusing unchanged approved sections
+
+`RELAY_SECTION_REUSE=1` lets an autonomous worker refer to unchanged
+requirement and step sections from its last confirmed checkpoint. The
+first turn labels complete sections. Reuse requires an exact match and
+a single occurrence in the plan. A reset, compaction, or change of worker
+requires a full copy. Access, corrections and discoveries remain outside
+the references. The full handoff remains available on request. The
+experiment is off by default.
+
+Offline replay of nine saved median worker messages reduced the messages
+from 327,584 to 292,871 characters including labels. All nine reconstructed
+exactly. This was an isolated encoding test using archived sections.
+
+For a separate live memory test, run `node benchmark/section-memory.ts --live`
+and repeat with `--reverse`. Each pair shares a newly generated fictional
+register. The first turn acknowledges it. Three queries use step-to-code
+lookups, including a change on the third turn and another query after it.
+[Two pairs in opposite orders](section-memory.json) used Astra medium,
+read-only, one fresh SDK thread per configuration per pair.
+
+| Across both pairs | Exact replies | Total tokens | Uncached input | Seconds |
+|---|---:|---:|---:|---:|
+| Full sections | 8/8 | 135031 | 34619 | 46.938 |
+| Reused sections | 8/8 | 120021 | 27047 | 44.965 |
+| Full, follow-ups only | 6/6 | 106624 | 10702 | 34.135 |
+| Reused, follow-ups only | 6/6 | 91572 | 3088 | 34.165 |
+
+Both configurations had one cold start and one start with 4480 cached
+tokens. Follow-up fresh input fell 71.1%, while follow-up time barely
+changed. This test measures retrieval with a fixed number of turns.
+It does not measure autonomous completion, compaction or implementation quality.

@@ -193,3 +193,33 @@ test("a confirmed live table can supply the approved criteria on the first follo
     assert.equal(retry().stats.reused, 0);
   }
 });
+
+test("approved sections are scoped to the current plan and confirmed worker", () => {
+  const memory = workingContext();
+  const section = "## Draft requirements\n" + rule.repeat(3);
+  const steps = "## How I will do it\n" + "Test each feature. ".repeat(45);
+  const criteria = "## Verification\n" + "Check evidence. ".repeat(48);
+  const send = (id?: string, current = section, extra = "", enabled = true) => memory.prepare(
+    [text(section), image, text(["Access read-only", current, criteria, steps, "Correction: exclude private data", extra].join("\n")), text("New results")],
+    id, 3, enabled, criteria, "", [current, steps],
+  );
+  const first = send();
+  assert.ok(JSON.stringify(first.packet[2]).includes("Approved section S1"));
+  assert.equal(send("worker").stats.reused, 0);
+  first.commit("worker");
+  const next = send("worker");
+  assert.equal(next.stats.reused, section.length + steps.length + criteria.length);
+  assert.deepEqual(next.packet.slice(0, 2), [text(section), image]);
+  assert.match(JSON.stringify(next.packet[2]), /Access read-only.*S1 unchanged.*C3 unchanged.*S2 unchanged.*Correction: exclude private data/);
+  assert.deepEqual(next.packet[3], text("New results"));
+  assert.equal(send("other").stats.reused, 0);
+  assert.equal(send("worker",section,"",false).stats.reused, 0);
+  assert.equal(send("worker",section,section).stats.reused, steps.length + criteria.length);
+  const changed = send("worker", section + "new condition");
+  assert.match(JSON.stringify(changed.packet[2]), /new condition/);
+  assert.equal(changed.stats.reused, steps.length + criteria.length);
+  changed.commit("worker");
+  assert.equal(send("worker").stats.reused, steps.length + criteria.length);
+  memory.reset();
+  assert.equal(send("worker").stats.reused, 0);
+});

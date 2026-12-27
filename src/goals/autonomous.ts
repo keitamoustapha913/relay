@@ -359,6 +359,29 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   return plan;
 }
 
+function stepsText(goal: Goal) {
+  const plan = goal.autonomous!.plan!;
+  return ["## How I will do it", ...plan.steps.map((s,i)=>{
+      const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
+      const roots=plan.stepRoots?.[i];
+      const heading=roots?.length?title+"\nStarting requirements · "+roots.join(", "):title;
+      const label=plan.stepRules?.[i]?.length ? heading+"\nCheck applicable rules · "+plan.stepRules[i].join(", ") : heading;
+      const job=plan.schedule?.depth==="short" && plan.schedule.jobs[i];
+      if (!job) return label;
+      return label+"\n"+(job.after.length ? "After step "+job.after.join(", ")+" · " : "")+(job.files.join(", ") || "No file changes");
+    })].join("\n\n");
+}
+
+// Reuse only complete sections produced by the renderer. Never infer
+// section boundaries by parsing user-provided Markdown headings.
+export function reusableSections(goal: Goal) {
+  const state = goal.autonomous;
+  if (!state?.approved || !state.plan || state.partial || state.amendment ||
+      state.execution?.hold || state.execution?.change || state.execution?.finding ||
+      goal.pair || goal.adaptive || !goal.specification) return [];
+  return ["## " + requirementList(goal), stepsText(goal)];
+}
+
 export function documentText(goal: Goal, focused?:string, liveChecks = false) {
   const { revisions, plan } = goal.autonomous!;
   if (!plan) throw new Error("No plan is ready yet.");
@@ -372,15 +395,7 @@ export function documentText(goal: Goal, focused?:string, liveChecks = false) {
     ...(goal.specification ? ["## "+(focused??requirementList(goal))] : []),
     ...(goal.autonomous!.partial ? ["## Limited approval · ONLY the steps below may run. Leave all disputed work and final integration untouched. Report completion of this subset only. Original step numbers · "+goal.autonomous!.partial.numbers.join(", ")] : []),
     ...(!focused ? planLines(goal.specification, !liveChecks) : []),
-    "## How I will do it", ...plan.steps.map((s,i)=>{
-      const title=/^\d+[.)]\s/.test(s) ? s : `${i+1}. ${s}`;
-      const roots=plan.stepRoots?.[i];
-      const heading=roots?.length?title+"\nStarting requirements · "+roots.join(", "):title;
-      const label=plan.stepRules?.[i]?.length ? heading+"\nCheck applicable rules · "+plan.stepRules[i].join(", ") : heading;
-      const job=plan.schedule?.depth==="short" && plan.schedule.jobs[i];
-      if (!job) return label;
-      return label+"\n"+(job.after.length ? "After step "+job.after.join(", ")+" · " : "")+(job.files.join(", ") || "No file changes");
-    }),
+    stepsText(goal),
     ...(plan.schedule ? [summary(plan.schedule)] : []),
     "## What I need from you", ...(plan.needs.length ? plan.needs : ["Nothing else."]),
   ].join("\n\n") + "\n";
