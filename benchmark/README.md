@@ -590,3 +590,16 @@ quoted the missing deployment row as present. The overlapping run also
 quoted the expected value of a changed row. The independent quote check
 rejected these findings and left them unresolved. Keep overlap opt-in.
 A single pair per report cannot attribute those differences to timing.
+
+#### Negative result on missing and changed rows
+
+`RELAY_EVIDENCE_LAST=1 node benchmark/inspector-batch.ts --deployment --overlap --live`
+reorders the benchmark's pooled multiline output after the worker claims
+and explicitly asks for a full search of the observed rows. This variant
+is available only inside the benchmark. The live trial used the same
+transformation immediately before dispatch. Packet lengths were 19075
+and 5746 characters for both conditions. Overlap used 13824 tokens in
+26.371 seconds, sequential used 13750 in 32.593 seconds. Both accepted
+nine correct entries and rejected the duplicate. Both left the changed
+and missing entries unresolved, with zero incorrect passes. The ordering
+change did not improve explicit defect detection.
