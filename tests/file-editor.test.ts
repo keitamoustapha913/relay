@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   linkSync,
+  statSync,
   mkdtempSync,
   readFileSync,
   renameSync,
@@ -57,11 +58,16 @@ test(
     await assert.rejects(
       editor.call("relay_edit_file", { text: "after" }, AbortSignal.abort()),
     );
+    const identity = statSync(file,{bigint:true});
+    assert.equal(editor.summary().confirmedInPlace,false);
     const pending = editor.call("relay_edit_file", { text: "after" }, signal);
     await assert.rejects(
       editor.call("relay_edit_file", { text: "race" }, signal),
     );
     await pending;
+    const final=statSync(file,{bigint:true});
+    assert.deepEqual([final.dev,final.ino,final.nlink],[identity.dev,identity.ino,1n]);
+    assert.equal(editor.summary().confirmedInPlace,true);
     assert.equal(editor.startingText(), "");
     assert.equal(readFileSync(file, "utf8"), "after");
     writeFileSync(file, "concurrent change");
@@ -83,6 +89,7 @@ test(
     );
     assert.equal(readFileSync(join(root, "sibling"), "utf8"), "after");
     assert.equal(editor.summary().writes, 1);
+    assert.equal(editor.summary().confirmedInPlace,false);
   },
 );
 

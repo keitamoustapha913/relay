@@ -29,6 +29,9 @@ with os.fdopen(fd,"r+b",buffering=0) as f:
  except Exception:
   save(prior)
   raise
+ # Confirm the name still identifies the same single-link file after readback.
+ final=os.stat(name,follow_symlinks=False)
+ if (final.st_dev,final.st_ino,final.st_nlink)!=(s.st_dev,s.st_ino,1): sys.exit(1)
  print(hashlib.sha256(data).hexdigest())`;
 
 export function fileEditor(
@@ -103,7 +106,8 @@ export function fileEditor(
           JSON.stringify(text)
         );
       },
-      summary: () => ({ file, writes, attempts, expected }),
+      summary: () => ({ file, writes, attempts, expected,
+        confirmedInPlace: !busy && writes>0 && writes===attempts }),
       async call(tool: string, args: unknown, signal: AbortSignal) {
         signal.throwIfAborted();
         if (

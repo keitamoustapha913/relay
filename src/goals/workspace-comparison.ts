@@ -25,7 +25,7 @@ type Summary = {
   breakdown?: ReturnType<typeof breakdown>;
   basis: string;
   kernelEvents?: EventSummary;
-  editor?: {scope:string; file:string; attempts:number; writes:number; matches:boolean};
+  editor?: {scope:string; file:string; attempts:number; writes:number; matches:boolean; method?:string};
   activity?: { basis: string; observed: string[]; otherNames: number; metadataPattern?: string };
   changed: string[];
   before: number;
@@ -184,13 +184,16 @@ export function compareWorkspace(start: Snapshot, observe = false, detailed = fa
   return Object.assign(compare, { close, sample, ready:monitor?.ready });
 }
 
-export function recordEditor(now:Snapshot, editor:{file:string; attempts:number; writes:number;expected:string}){
+export function recordEditor(now:Snapshot, editor:{file:string; attempts:number; writes:number;expected:string;confirmedInPlace?:boolean}){
   const summary=summaries.get(now);
   if(!summary)return;
   const {file,attempts,writes,expected}=editor;
   const data=now.files.get(file);
   summary.editor={
     scope:"Relay restricted the worker's native commands to read-only from execution start. Its dedicated writer accepts text only for this file, checks identity and contents, and reads back each confirmed write. Counts are attempts and confirmed writes. Compare the current snapshot and events too. No attribution of outside processes or third-party integrations.",
+    ...(editor.confirmedInPlace && writes>0 && attempts===writes && {
+      method:"All writer calls updated the existing single-link file in place. The writer opens only that target for writing, creates no temporary project files, and uses the same descriptor for write, truncate, sync and readback. It rechecks path identity after readback. This describes the restricted writer only, not directory events or other processes."
+    }),
     file,attempts,writes,matches:data!==undefined && digest(data)===expected
   };
 }

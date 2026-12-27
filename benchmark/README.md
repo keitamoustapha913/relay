@@ -2188,3 +2188,20 @@ establishes what Relay inspected. It cannot certify edit history. A
 subsequent decoder check also rejects positive reviews denying use of
 workspace evidence while citing it. No trial here measures autonomous
 completion, end-to-end time, or savings from avoided retries.
+
+### Live debugging with separated citations
+
+clamp-citations.json repeats the live clamp-methods settings at 3531629.
+All three outputs passed external checks. One finished autonomously with
+33 checks verified after reopening. Two paused over possible temporary
+edits, including uncertainty about sandbox directory events. Relay used
+69 requests, 1,387,515 tokens and 1,089.08 seconds. The paired CLI used
+9 requests, 131,220 tokens and 45.57 seconds. Autonomous completion did
+not improve. Reduced totals in this sample do not establish a speed gain.
+
+After the trials, the optional restricted writer began rechecking that the
+target name points to the same device and inode with one link after file
+readback. Only fully confirmed writer runs report the in-place write method
+to the reviewer. This narrows evidence about the writer, without attributing
+directory events or certifying actions by other processes. The live results
+above predate the post-write identity check.
