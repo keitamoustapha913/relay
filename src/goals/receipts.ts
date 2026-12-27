@@ -197,6 +197,14 @@ export function savedExamples(goal: Goal): string[][] {
   return data;
 }
 
+export function strategySources(goal: Goal) {
+  return savedExamples(goal).flatMap(([id, content]) => {
+    const file = goal.specification!.files[Number(id.slice(1)) - 1];
+    const path = eligible(file.original);
+    return path ? [[id, path, content]] : [];
+  });
+}
+
 export function planningSources(goal: Goal, checkLive=false) {
   const data = savedExamples(goal);
   if (!data.length) return "";

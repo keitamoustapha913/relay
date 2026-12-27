@@ -468,6 +468,8 @@ test("both planning sessions see the preserved source, without sharing drafts or
   process.env.RELAY_PLAN_SOURCES = "0";
   assert.doesNotMatch(JSON.stringify(planningInput(goal,"first")), /123456/);
   process.env.RELAY_PLAN_SOURCES = "1";
+  const { strategySources } = await import("../src/goals/receipts.ts");
+  assert.deepEqual(strategySources(goal), [["F1", "example.cjs", "module.exports = 123456;"]]);
   const first = JSON.stringify(planningInput(goal,"first"));
   assert.match(first,/module.exports = 123456/);
   assert.doesNotMatch(first,/987654/);
@@ -489,6 +491,7 @@ test("both planning sessions see the preserved source, without sharing drafts or
   assert.ok(second.includes(sourcePath(goal.specification!,goal.specification!.files[0])));
   writeFileSync(sourcePath(goal.specification!,goal.specification!.files[0]),"altered");
   assert.throws(()=>planningInput(goal,"retry"), /changed/);
+  assert.throws(()=>strategySources(goal), /changed/);
 });
 
 test("direct checks request the literal method reference and require a unique witnessed command",async()=>{

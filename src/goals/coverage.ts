@@ -1,5 +1,6 @@
 import { ReviewValidationError, reviewEvent, sourceExcerpt } from "./review-error.ts";
-import {savedExamples} from "./receipts.ts";
+import {includePlanningSources} from "./planning-input.ts";
+import {strategySources} from "./receipts.ts";
 import {eligible,efficiency} from "./efficiency.ts";
 import {floor} from "./contracts.ts";
 import { normalizeDraftHistory, reliability, rolesGuide } from "./reliability.ts";
@@ -410,8 +411,9 @@ export async function finalReview<
       continue;
     }
     if(critic&&staged.protocol){
-      const examples = attempt && efficiency("bc") && eligible(goal) &&
-        guidanceMode()==="progressive" && spec.files.length ? () => savedExamples(goal) : undefined;
+      const examples = spec.files.length && (includePlanningSources(goal) ||
+        (attempt && efficiency("bc") && eligible(goal) && guidanceMode()==="progressive"))
+        ? () => strategySources(goal) : undefined;
       await reviewStrategies(staged,critic,signal??new AbortController().signal,examples);
       signal?.throwIfAborted();
       if(spec.protocol)Object.assign(spec.protocol,{calls:staged.protocol.calls,tokens:staged.protocol.tokens,reviews:staged.protocol.reviews});
