@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { tasks } from "../benchmark/tasks.ts";
 import { targets } from "../benchmark/targets.ts";
 const rows =
   "simple programming debugging existing frontend backend data writing complex long"
@@ -16,6 +17,8 @@ const rows =
             complexity: "simple",
             run: [category, i, trial, mode].join("-"),
             model: "m",
+            revision:"1".repeat(64),
+            options:{RELAY_CONTINUOUS:"1",RELAY_SHARED_PROOFS:"0"},
             effort: "medium",
             permissions: "workspace-write",
             fixtureHash: "a".repeat(64),
@@ -174,4 +177,27 @@ test("invalid stage durations cannot reduce reported overhead",()=>{
   const changed=structuredClone(rows);
   changed[1].approvalWaitMs=10;
   assert.throws(()=>targets(changed,audit),/CLI approval/);
+});
+
+test("a hidden-task count cannot be supplied by public prompts under new names",()=>{
+  const changed=structuredClone(rows);
+  for(const [index,row] of changed.entries()){
+    row.promptHash=createHash("sha256").update(tasks[Math.floor(index/6)].prompt).digest("hex");
+    row.saved.promptHash=row.promptHash;
+  }
+  assert.deepEqual(targets(changed,audit).failed,["campaign.holdout"]);
+});
+
+test("campaign records require one identified version and configuration",()=>{
+  for(const [field,value] of [
+    ["revision",undefined],["revision","2".repeat(64)],["options",{}],
+    ["options",{RELAY_CONTINUOUS:"0",RELAY_SHARED_PROOFS:"0"}],
+  ] as const){
+    const changed=structuredClone(rows);
+    Object.assign(changed[0],{[field]:value});
+    assert.deepEqual(targets(changed,audit).failed,["campaign."+field]);
+  }
+  const reordered=structuredClone(rows);
+  reordered[0].options={RELAY_SHARED_PROOFS:"0",RELAY_CONTINUOUS:"1"};
+  assert.equal(targets(reordered,audit).eligible,true);
 });

@@ -2074,3 +2074,10 @@ Across the other 170 tables all 4,081 check rows round-tripped exactly.
 This measures serialized check tables, excluding other prompt sections.
 It does not establish whether models follow shorter instructions equally
 well or reduce actual tokens. Leave disabled pending live comparisons.
+
+Campaign scoring requires the same recorded Relay source revision and
+configuration across all attempts. A reviewer’s hidden-task count cannot
+exceed the number of distinct prompt hashes absent from the public
+development and supplemental suites. Renaming a public task or replacing
+its fixture alone does not count. An unfamiliar hash alone cannot establish
+independence or secrecy, so the outside assessment remains required.

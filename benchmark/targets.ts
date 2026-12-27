@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto";
+import { comparisonTasks } from "./tasks.ts";
+const publicPrompts = new Set(comparisonTasks.map(t =>
+  createHash("sha256").update(t.prompt).digest("hex")));
+
 import { milestones, type Attempt } from "./milestones.ts";
 import { efficiencyReport, profile } from "./profile.ts";
 
@@ -118,6 +123,8 @@ type Row = Attempt & {
     required?:number; passed?:number; gaps?:number; pending?:number};
   completion?: {requirements:number; checks:number};
   supplemental?: boolean;
+  revision?: string;
+  options?: Record<string,string>;
   category: string;
   complexity: string;
   timing?: ReturnType<typeof profile>;
@@ -175,8 +182,26 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
         r.permissions === rows[0].permissions,
     ),
   );
+  // A renamed public task or a new fixture for the same public prompt
+  // cannot substantiate a hidden task. Unseen hashes are only an upper
+  // bound: an independent reviewer still has to attest to actual secrecy.
+  const candidates = new Set(rows.filter(r=>!publicPrompts.has(r.promptHash)).map(r=>r.promptHash));
   if (audit["campaign.hiddenTasks"] !== undefined)
-    check("campaign.holdout", audit["campaign.hiddenTasks"] < ids.size);
+    check("campaign.holdout", audit["campaign.hiddenTasks"] < ids.size &&
+      audit["campaign.hiddenTasks"] <= candidates.size);
+  const versions = new Set<string>(), settings = new Set<string>();
+  for (const row of rows) {
+    if (typeof row.revision === "string" && /^[a-f0-9]{64}$/.test(row.revision))
+      versions.add(row.revision);
+    else versions.add("");
+    const options = row.options;
+    if (options && !Array.isArray(options) && typeof options === "object" &&
+        Object.keys(options).length && Object.values(options).every(v=>typeof v==="string"))
+      settings.add(JSON.stringify(Object.entries(options).sort(([a],[b])=>a<b?-1:a>b?1:0)));
+    else settings.add("");
+  }
+  check("campaign.revision", versions.size===1 && !versions.has(""));
+  check("campaign.options", settings.size===1 && !settings.has(""));
   const byCategory: Record<
     string,
     { trials: number; correct: number; completed: number }
