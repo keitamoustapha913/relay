@@ -719,6 +719,7 @@ export async function evaluateMethods(
   const calls = history?.filter(a=>a.exact && !a.overlap && a.state==="completed" && a.exit===0);
   const transitions=history?.filter(a=>!a.exact && a.transitions?.length && !a.overlap && a.state==="completed" && a.exit===0);
   const savedInput = originalContext(spec);
+  const unchangedInput = originalContext(spec,true);
   const factsFor = enabled("evidence") ? factBook() : undefined;
   const reads = new Map<string,Source>();
   let shared: Source | undefined;
@@ -997,14 +998,26 @@ export async function evaluateMethods(
     // Two calls into the same deliverable cannot establish independent
     // methods. For a single-method contract, retain the second call as
     // contrary context only. Never count its output keys as proof.
-    const sharedSubject = sharedCode && sealed && r.contract && r.contract.depth <= 2 &&
+    const oneSubject = sharedCode && sealed && r.contract && r.contract.depth <= 2 &&
       !primary.gaps.length && !secondary?.gaps.length && !project.limited &&
       !(r.claim as {limitation?:string}).limitation &&
       primary.inputs.length === 1 && secondary?.inputs.length === 1 &&
-      primary.inputs[0][0] === source.artifact && !!savedInput(project, source.artifact);
+      primary.inputs[0][0] === source.artifact;
+    // A preserved source can itself be the object of a structural check.
+    // Send the verified original alongside the complete current file. Never
+    // grant a second method for another command reading that same subject.
+    const preserved = oneSubject && r.contract?.method==="structure" && source.artifact &&
+      r.contract.oracle.source.some(row=>row.quote.split(/[^a-zA-Z0-9_./-]+/).some(word=>word.replace(/\.$/,"")===source.artifact)) &&
+      r.contract.kinds.length && r.contract.kinds.every(k=>k==="structural") &&
+      r.contract.capabilities.every(c=>c==="observe" || c==="inspect") &&
+      primary.files.some(f=>f.path===source.artifact && !f.partial && f.excerpt===project!.files.get(f.path))
+      ? unchangedInput(project,source.artifact) : undefined;
+    const sharedSubject = oneSubject && (!!preserved || !!savedInput(project, source.artifact));
     if (sharedCode && !sharedSubject) {
       audit.verdict = uncertain(
-        "Both checks rely on the same implementation. Inspect the result through a different method.",
+        r.contract && r.contract.depth <= 2 && !(r.claim as {limitation?:string}).limitation
+          ? "Both checks rely on the same implementation. Use one complete primary check covering the whole result and leave alternativeReceipt empty if sufficient. Otherwise supply an independent method."
+          : "Both checks rely on the same implementation. Inspect the result through a different method.",
       );
       continue;
     }
@@ -1060,9 +1073,10 @@ export async function evaluateMethods(
       implementation: primary.files.length ? primary.files : undefined,
       gaps: primary.gaps.length ? primary.gaps : undefined,
       independent: audit.independent.length ? audit.independent : undefined,
+      ...(preserved && {originalInput:preserved}),
       relatedRun: sharedSubject && alt ? {
         method:alt.method, parameters:alt.details, output:alt.output,
-        scope:"Same changed deliverable. Check for contradictions. This run cannot supply missing proof. Require the primary method alone to establish the result."
+        scope:(preserved ? "Same preserved source." : "Same changed deliverable.")+" Check for contradictions. This run cannot supply missing proof. Require the primary method alone to establish the result."
       } : undefined,
       alternative: alt && !sharedSubject
         ? {

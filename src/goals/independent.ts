@@ -1,4 +1,5 @@
 import { bundledReading, planningInput } from "./planning-input.ts";
+import { metric } from "./performance.ts";
 import { candidates } from "./reconciliation.ts";
 import type { ThreadOptions } from "@openai/codex-sdk";
 import { linkBuilder } from "../codex/usage.ts";
@@ -18,9 +19,11 @@ export type Reading = {
 };
 export type Reader = {
   critic?: (thread: string) => import("./inspection.ts").Inspector;
-  open: (options: ThreadOptions) => import("../execution/workflows.ts").SessionThread;
+  open: (
+    options: ThreadOptions,
+  ) => import("../execution/workflows.ts").SessionThread;
   openBundled?: Reader["open"];
-  onReading?: (id:string)=>void;
+  onReading?: (id: string) => void;
   options: ThreadOptions;
   home: string;
   start: () => void;
@@ -28,12 +31,15 @@ export type Reader = {
 
 function reasonFor(goal: Goal, count: number) {
   if (count >= 6) return "six or more proposed requirements";
-  if ([goal.objective, ...revisions(goal)].join("\n").length >= 1500) return "long request";
-  if (goal.specification!.files.filter((f) => f.copy).length >= 2) return "multiple saved files";
+  if ([goal.objective, ...revisions(goal)].join("\n").length >= 1500)
+    return "long request";
+  if (goal.specification!.files.filter((f) => f.copy).length >= 2)
+    return "multiple saved files";
   for (const doc of Object.values(indexes(goal))) {
     if (doc.mentions?.length) return "section references";
     if (doc.passages.some((p) => p.kind === "Table")) return "a table";
-    if (doc.passages.filter((p) => p.kind === "Section").length >= 3) return "multiple sections";
+    if (doc.passages.filter((p) => p.kind === "Section").length >= 3)
+      return "multiple sections";
     if (doc.lines >= 30) return "long document";
   }
 }
@@ -48,7 +54,35 @@ export async function independentReading(
   const first = candidates(draft);
   const reason = reasonFor(goal, first.length);
   if (!reason) return;
-  if (!parent) throw new Error("The first reading could not be saved. Use /goal resume to retry.");
+  if (!parent)
+    throw new Error(
+      "The first reading could not be saved. Use /goal resume to retry.",
+    );
+  const result = await readSecond(goal, parent, reader, signal);
+  return reconcileReadings(goal, first, result);
+}
+
+function reconcileReadings(
+  goal: Goal,
+  first: Candidate[],
+  result: Awaited<ReturnType<typeof readSecond>>,
+) {
+  const { second, tokens, ms } = result;
+  const reason = reasonFor(goal, first.length);
+  if (!reason)
+    throw Error("The reading context changed before reconciliation.");
+  // Unsupported proposals must reach review so they can be corrected or rejected.
+  const { unmatched } = locateItems(goal, [...first, ...second], true);
+  return { reason, first, second, tokens, ms, unmatched };
+}
+
+async function readSecond(
+  goal: Goal,
+  parent: string,
+  reader: Reader,
+  signal?: AbortSignal,
+  requireBundle = false,
+) {
   signal?.throwIfAborted();
   reader.start();
   const start = Date.now();
@@ -57,6 +91,8 @@ export async function independentReading(
     readingPrompt(goal) +
     "\nRead independently. Start with prohibitions, exceptions, boundaries, design constraints and observable results, then check the full request for required actions. Use only supplied sources. Do not look up prior conversations, plans, reviews or other agents' work.";
   const bundled = reader.openBundled && bundledReading(goal, text);
+  if (requireBundle && !bundled)
+    throw Error("Independent reading needs the complete saved sources.");
   const open = bundled ? reader.openBundled! : reader.open;
   const fresh = open({
     ...reader.options,
@@ -67,30 +103,89 @@ export async function independentReading(
     networkAccessEnabled: false,
   });
   if (fresh.id) throw new Error("Independent reading needs a fresh session.");
-  const { events } = await fresh.runStreamed(bundled ?? planningInput(goal,text), {
-    outputSchema: draftSchema,
-    signal,
-  });
+  const { events } = await fresh.runStreamed(
+    bundled ?? planningInput(goal, text),
+    {
+      outputSchema: draftSchema,
+      signal,
+    },
+  );
+  let linked = false;
   let response = "",
     tokens: number | undefined;
   for await (const event of events) {
     if (event.type === "thread.started") {
-      if (event.thread_id === parent) throw new Error("The independent reader reused the main session.");
+      if (event.thread_id === parent)
+        throw new Error("The independent reader reused the main session.");
+      if (requireBundle && (linked || !event.thread_id))
+        throw Error("Unexpected independent session.");
+      linked = true;
       if (reader.onReading) reader.onReading(event.thread_id);
       else linkBuilder(reader.home, parent, event.thread_id);
     }
     if (event.type === "turn.failed") throw new Error(event.error.message);
     if (event.type === "error") throw new Error(event.message);
-    if (event.type === "item.completed" && event.item.type === "agent_message") response = event.item.text;
+    if (event.type === "item.completed" && event.item.type === "agent_message")
+      response = event.item.text;
     if (event.type === "turn.completed") {
       tokens = event.usage.input_tokens + event.usage.output_tokens;
       if (goal.adaptive) goal.adaptive.plannerTokens += tokens;
     }
   }
   signal?.throwIfAborted();
-  if (!response) throw new Error("Independent reading returned no requirements. Use /goal resume to retry.");
+  if (requireBundle && !linked) throw Error("Missing independent session.");
+  if (!response)
+    throw new Error(
+      "Independent reading returned no requirements. Use /goal resume to retry.",
+    );
   const second = candidates(JSON.parse(response).requirements);
-  // Unsupported proposals must reach review so they can be corrected or rejected.
-  const { unmatched } = locateItems(goal, [...first, ...second], true);
-  return { reason, first, second, tokens, ms: Date.now() - start, unmatched };
+  return { second, tokens, ms: Date.now() - start };
+}
+
+// Overlap only a mandatory, tool-free second reading. Wait for the primary
+// session ID so usage is linked even if the primary response fails.
+export async function overlapReadings<T extends { requirements: unknown }>(
+  goal: Goal,
+  reader: Reader,
+  signal: AbortSignal | undefined,
+  first: (started: (id: string) => void) => Promise<T>,
+) {
+  const cancel = new AbortController();
+  const childSignal = signal
+    ? AbortSignal.any([signal, cancel.signal])
+    : cancel.signal;
+  let child: Promise<Awaited<ReturnType<typeof readSecond>>> | undefined;
+  let parent: string | undefined;
+  let startedAt=0;
+  signal?.throwIfAborted();
+  const initial = await Promise.resolve()
+    .then(() =>
+      first((id) => {
+        if (
+          !id ||
+          parent ||
+          !reader.openBundled ||
+          !reasonFor(goal, 0) ||
+          !bundledReading(goal, "")
+        )
+          return;
+        parent = id;
+        startedAt=Date.now();
+        child = readSecond(goal, id, reader, childSignal, true);
+        // Observe early rejections until both responses can be joined.
+        void child.catch(() => {});
+      }),
+    )
+    .catch(async (error) => {
+      cancel.abort();
+      await child?.catch(() => {});
+      throw error;
+    });
+  const sharedMs=Date.now()-startedAt;
+  const result = await child;
+  if(result) metric("plan.parallel",{secondMs:result.ms,overlapMs:Math.max(0,Math.min(sharedMs,result.ms))});
+  signal?.throwIfAborted();
+  const reading =
+    result && reconcileReadings(goal, candidates(initial.requirements), result);
+  return { initial, reading, parent };
 }

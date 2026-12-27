@@ -89,7 +89,7 @@ export function receiptGuide(goal: Goal, backend: Backend) {
 }
 // A saved reference describes the request-time input, never a successful
 // execution or a second method. Cache only within one independent review.
-export function originalContext(spec: Specification) {
+export function originalContext(spec: Specification, unchanged = false) {
   const cache = new Map<string, { file: string; savedAtRequest: string } | undefined>();
   let validated = false;
   return (project: Snapshot, file: string | undefined) => {
@@ -101,7 +101,7 @@ export function originalContext(spec: Specification) {
     if (matches.length !== 1) return;
     const input = matches[0];
     const current = project.files.get(file)!;
-    if (current.length > 1600 || !safeText(current) || digest(current) === input.digest) return;
+    if (current.length > 1600 || !safeText(current) || (digest(current) === input.digest) !== unchanged) return;
     const path = sourcePath(spec,input);
     const stat=lstatSync(path);
     if (!stat.isFile() || stat.size > 1600 || realpathSync(path)!==path) return;
@@ -112,6 +112,7 @@ export function originalContext(spec: Specification) {
     const savedAtRequest=readFileSync(path,"utf8");
     if (!safeText(savedAtRequest) || digest(savedAtRequest)!==input.digest ||
         JSON.stringify([savedAtRequest,current]).length>1600) return;
+    if (unchanged && (savedAtRequest !== current || current.includes("\uFFFD"))) return;
     const result={file,savedAtRequest};
     cache.set(file,result);
     return result;

@@ -628,3 +628,77 @@ test("fresh worker inputs only expose unchanged verified originals after approva
   symlinkSync(b,a);
   assert.equal(workerSources(g),"");
 });
+
+test("mandatory isolated readings overlap without leaking the draft, suppressing failure or duplicating the reader",async t=>{
+  const {overlapReadings}=await import("../src/goals/independent.ts");
+  const prior=process.env.RELAY_SOURCE_READER;
+  delete process.env.RELAY_SOURCE_READER;
+  t.after(()=>{if(prior!==undefined) process.env.RELAY_SOURCE_READER=prior;});
+  const references=["first.txt","second.txt"].map(name=>join(root,name));
+  references.forEach((f,i)=>writeFileSync(f,"Original "+i));
+  function setup(paths:string[]){
+    const g:Goal={objective:"Review both files.",references:paths,autonomous:{revisions:[]},status:"continue",step:0};
+    preserve(g);
+    return g;
+  }
+  const g=setup(references);
+  const item={text:"Review",quote:"Review",source:"P"};
+  const draft={requirements:[{...item,text:"PRIVATE_DRAFT"}]};
+  let runs=0, linked="", child="second", aborted=false;
+  const reader:import("../src/goals/independent.ts").Reader={
+    options:{},home:root,start(){},open(){throw Error("unexpected regular session");},
+    onReading(id){linked=id;},
+    openBundled(opts){
+      assert.equal(opts.networkAccessEnabled,false);
+      assert.equal(opts.sandboxMode,"read-only");
+      runs++;
+      return {id:null,async runStreamed(input:unknown,{signal}:{signal:AbortSignal}){
+        signal.addEventListener("abort",()=>{aborted=true});
+        assert.doesNotMatch(JSON.stringify(input),/PRIVATE_DRAFT/);
+        async function* events(){
+          yield {type:"thread.started",thread_id:child};
+          yield {type:"item.completed",item:{type:"agent_message",text:JSON.stringify({requirements:[item]})}};
+          yield {type:"turn.completed",usage:{input_tokens:10,output_tokens:2}};
+        }
+        return {events:events()};
+      }} as unknown as import("../src/execution/workflows.ts").SessionThread;
+    }
+  };
+  const joined=await overlapReadings(g,reader,undefined,async start=>{
+    start("first"); start("first");
+    assert.equal(runs,1);
+    return draft;
+  });
+  assert.equal(linked,"second");
+  assert.deepEqual(joined.reading?.first,draft.requirements);
+  assert.deepEqual(joined.reading?.second,[item]);
+  assert.equal(joined.reading?.tokens,12);
+  assert.equal(joined.reading?.unmatched,0);
+  const lone=await overlapReadings(setup([]),reader,undefined,async start=>{start("first");return draft;});
+  assert.equal(lone.reading,undefined);
+  assert.equal(runs,1);
+  child="first";
+  await assert.rejects(overlapReadings(g,reader,undefined,async start=>{start("first");return draft;}),/reused/);
+  child="second";
+  await assert.rejects(overlapReadings(g,reader,undefined,async start=>{start("first");throw Error("primary failed")}),/primary failed/);
+  assert.equal(aborted,true);
+});
+
+test("preserved structural context requires a complete exact match with the validated original", async () => {
+  const { originalContext } = await import("../src/goals/receipts.ts");
+  const { policy } = await import("../src/goals/contracts.ts");
+  const path = join(root, "unchanged.py");
+  const text = "def greet(): return 'hello'\n";
+  const goal:Goal={objective:"Keep unchanged.py intact.",references:[path],step:0,status:"continue"};
+  writeFileSync(path,text);
+  preserve(goal);
+  const spec = goal.specification!;
+  spec.protocol = policy(goal.objective);
+  const project={root,files:new Map([["unchanged.py",text]]),stamps:new Map(),limited:false};
+  const get=()=>originalContext(spec,true);
+  assert.deepEqual(get()(project,"unchanged.py"),{file:"unchanged.py",savedAtRequest:text});
+  assert.equal(get()({...project,limited:true},"unchanged.py"),undefined);
+  assert.equal(get()({...project,files:new Map([["unchanged.py",text.trim()]])},"unchanged.py"),undefined);
+  writeFileSync(sourcePath(spec,spec.files[0]),"altered");
+  assert.throws(()=>get()(project,"unchanged.py"),/saved copy/);
+});

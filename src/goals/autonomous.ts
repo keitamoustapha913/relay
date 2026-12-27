@@ -14,7 +14,7 @@ import {changeGuide} from "./changes.ts";
 import {readySteps,runtimeLines,type Execution} from "./execution.ts";
 import {mandatoryIssues} from "./governing.ts";
 import {reviewBlocked} from "./readiness.ts";
-import { independentReading, type Reader } from "./independent.ts";
+import { independentReading, overlapReadings, type Reader } from "./independent.ts";
 import {briefReview} from "./brief-review.ts";
 import {finalReview, localReview, understandingPrompt, reviewGuide} from "./coverage.ts";
 import {draftSchema,planReviewFields,type Review} from "./meaning.ts";
@@ -216,7 +216,7 @@ If essential user input is missing, leave firstAssignment empty.` : ""}
 References: ${JSON.stringify(goal.references)}
 Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
-  async function read(text:string,schema:object,combined=false,first=false) {
+  async function read(text:string,schema:object,combined=false,first=false,started?:(id:string)=>void) {
     confirmedTokens=0;
     if(economical && "properties" in schema && (schema.properties as Record<string,unknown>).review)text+="\n"+concisePlan;
     if (!economical && process.env.RELAY_BRIEF_PLAN==="1" && eligible(goal) && guidanceMode()==="progressive" &&
@@ -236,6 +236,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     let response = "";
     let usedTools = false;
     for await (const event of events) {
+      if (event.type==="thread.started" && !bundle) started?.(event.thread_id);
       if (event.type==="thread.started" && !bundle && pendingReaders.size) {
         if(pendingReaders.has(event.thread_id))throw Error("Planning needs a fresh session after extraction.");
         for(const child of pendingReaders) linkBuilder(reader!.home,event.thread_id,child);
@@ -286,11 +287,16 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   const joined = combine
     ? unpackPlan(goal.objective,await read([text,planningContext(goal),combinedGuide(goal)].join("\n"),
         combinedSchema(compactFormat()!,goal.objective),true)) : undefined;
-  const initial = joined ?? (goal.specification && !concise ? await read(understandingPrompt(goal),understandingSchema(draftSchema),false,true) : undefined);
+  const concurrent = !joined && goal.specification && !concise && reader && eligible(goal) &&
+    !thread.id && process.env.RELAY_OVERLAP_READINGS==="1" && process.env.RELAY_FIRST_READER!=="1"
+    ? await overlapReadings(goal,reader,signal,started=>read(understandingPrompt(goal),understandingSchema(draftSchema),false,true,started))
+    : undefined;
+  if (concurrent?.parent && concurrent.parent!==thread.id) throw Error("The planning session changed during independent reading.");
+  const initial = concurrent?.initial ?? joined ?? (goal.specification && !concise ? await read(understandingPrompt(goal),understandingSchema(draftSchema),false,true) : undefined);
   const draftItems = initial?.requirements;
   const firstReader = pendingReaders.values().next().value;
-  const reading = goal.specification && !concise && reader ? await independentReading(goal,draftItems,
-    firstReader ?? thread.id,firstReader ? {...reader,onReading:id=>pendingReaders.add(id)} : reader,signal) : undefined;
+  const reading = concurrent?.reading ?? (goal.specification && !concise && reader ? await independentReading(goal,draftItems,
+    firstReader ?? thread.id,firstReader ? {...reader,onReading:id=>pendingReaders.add(id)} : reader,signal) : undefined);
   if (goal.specification) feed?.start("Checking for missing or changed requirements", "Planner");
   const guides = planningGuideMemory();
   const prompt = (retry: boolean, reuse?: (guide:string)=>string) => goal.specification ? text+"\n"+planningContext(goal)+"\n"+reviewGuide(goal,draftItems,true,reading,initial?.guidance,retry,reuse)+"\nIn stepTargets return one list per plan step or scheduled job, in order. List one-based final requirement positions directly addressed by each step. Use [] for a general step. Put mandatory prerequisites before dependent work. Resolve essential conflicts before approval." : text;

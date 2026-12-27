@@ -1369,3 +1369,40 @@ test("a prohibition on a fixed artifact can use inspection, forbidden behavior s
   policy.strategy = {...policy.strategy!,kind:"negative"};
   assert.equal(contract(x.s,scenario).capabilities.includes("interact"),true);
 });
+
+test("two reads of a preserved code file provide one structural method and contrary context only", async () => {
+  const file = "stable.cjs";
+  writeFileSync("caller.cjs","require('./stable.cjs')");
+  const content = "module.exports=1;";
+  writeFileSync(file,content);
+  try {
+    for(const mode of ["primary","both","high","unattached","behavior"]) {
+      const {goal,s,c}=start("Keep stable.cjs unchanged while editing caller.cjs.",["The complete original file is intact."],{
+        ...strategy,depth:mode==="high"?3:1,
+        kind:mode==="behavior"?"functionality":"structural",
+        surfaces:mode==="behavior"?["api"]:["structure"],
+        scenarios:["Compare complete source"],evidence:["Full original text"],fault:"Changed source",
+      },mode==="unattached"?[]:[join(root,file)]);
+      const tools=["first","second"].map(label=>toolEvidence({
+        type:"commandExecution",command:`node -e 'console.log("${label}",require("fs").readFileSync("stable.cjs","utf8"))'`,
+        exitCode:0,aggregatedOutput:label+" "+content,
+      })!);
+      const reports=[{id:c.id,version:c.version,result:"passed",implementation:"implemented",
+        artifact:file,method:"Read all source text",observed:"The full original text matched.",
+        receipt:"first "+content,alternativeReceipt:"second "+content,limitation:""}];
+      linkTools(reports,tools);
+      recordVerification(goal,reports);
+      let count=0;
+      await reviewMethods(s,async prompt=>{
+        count++;
+        assert.match(prompt,/savedAtRequest/);
+        assert.match(prompt,/Same preserved source/);
+        return {tokens:9,response:JSON.stringify({reviews:[{id:0,...supported,facts:[1],
+          citations:contract(s,c).obligations.map(()=>1),basis:mode==="both"?"both":"primary"}]})};
+      },signal,snapshot(root));
+      const item=assessment(s).items[0];
+      assert.equal(count,["primary","both"].includes(mode)?1:0,mode+" "+item.needed);
+      assert.equal(item.status==="passed",mode==="primary",mode+" "+item.needed);
+    }
+  } finally { rmSync(file); rmSync("caller.cjs"); }
+});
