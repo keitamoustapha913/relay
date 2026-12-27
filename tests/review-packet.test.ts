@@ -291,3 +291,26 @@ test("distinct runs share only identical workspace context and preserve local fa
     }
   }
 });
+
+test("shared action lists retain order, repeated steps, conflicting observations and per-case evidence",()=>{
+  const common=["Open "+ "record ".repeat(90),"check","check","close"];
+  const batch=Array.from({length:6},(_,id)=>({
+    data:JSON.stringify({
+      target:{property:"case "+id},output:{1:id===4?"bad":"good"},
+      claim:{method:"observe",observed:id===4?"conflict":"ok",
+        workflow:{start:"state "+id,actions:id===3?common.toReversed():common,
+          outcomes:[{requirement:"R001",observed:"shared.actions[0] "+id}]}}
+    })
+  }));
+  const plain=JSON.stringify(batch);
+  const packed=packet(batch,plain);
+  const {shared,cases}=JSON.parse(packed.split("\n").at(-1)!);
+  assert.equal(shared.actions.length,2);
+  assert.equal(cases.length,batch.length);
+  for(const {id,evidence,target,claim} of cases){
+    claim.workflow.actions=shared.actions[claim.workflow.actions];
+    claim.method=shared.methods[claim.method];
+    assert.deepEqual({...shared.evidence[evidence],target,claim},JSON.parse(batch[id].data));
+  }
+  assert.equal(packet(batch,"short"),"short");
+});

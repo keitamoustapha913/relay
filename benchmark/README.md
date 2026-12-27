@@ -1577,3 +1577,25 @@ for the same ID in a group requiring at least two entries. After this trial
 series the format permits singleton groups while still rejecting duplicate
 IDs. The singleton correction has automated tests only. No timing or
 autonomous completion gain has been established.
+
+### Shared workflow actions
+
+[Quota replay](quota-packed.json) used the shared workflow configuration
+with shared batches and overlapping reviews enabled. Repeated action lists
+were referenced by index only when shorter. In an offline reconstruction
+of 44 saved checks, all fields matched. The default packet limit took
+8 batches and 123,790 characters versus 9 and 137,838 previously.
+The larger optional limit took 4 batches and 84,403 characters.
+These counts exclude instruction headers.
+
+Across three live trials each, CLI finished three correct implementations
+(176,874 tokens, 12 requests, 62.381 seconds total). Relay produced three
+correct implementations but timed out three times (1,536,616 tokens,
+56 requests, 1,650.040 seconds). Earlier shared reports took 60 requests
+and 1,368,040 tokens. Fewer requests did not translate to cheaper runs.
+Planning consumed about 51% of Relay time.
+
+After this benchmark, static tracing resolved the first trial's constant
+module path to main.cjs without executing the recorded command. The path
+gap affected 36 checks. Only path resolution was replayed, so no additional
+checks are counted as passed.

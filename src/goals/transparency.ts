@@ -1,3 +1,4 @@
+import { constantModules } from "./module-paths.ts";
 // Look up references only in the permitted project snapshot. Never run a
 // command, import the verifier, expand shell variables or open suggested paths.
 import { lstatSync, realpathSync } from "node:fs";
@@ -179,8 +180,11 @@ export function traceMethod(project: Snapshot, reading: Reading, artifact = "", 
       }
       for(const match of body.matchAll(/\b(?:require(?:\.resolve)?|import)\(\s*(["'])(\.[^"'\n]+)\1/g))
         add(match[2],true,base,["",".js",".cjs",".mjs",".json","/index.js"]);
-      if (/\b(?:require(?:\.resolve)?|import)\(\s*[^"'\s]/.test(body))
-        gap("Dynamic dependency not resolved");
+      if (/\b(?:require(?:\.resolve)?|import)\(\s*[^"'\s]/.test(body)) {
+        const resolved = /^node(?:js)?\s/.test(program) && constantModules(body);
+        if (resolved) for (const path of resolved) add(path,true,base);
+        else gap("Dynamic dependency not resolved");
+      }
       if (/\b(?:exec|execSync|spawn|spawnSync|system|subprocess|eval)\b/.test(body))
         gap("Nested commands require a direct check");
       return;

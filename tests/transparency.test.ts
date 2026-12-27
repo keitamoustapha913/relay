@@ -573,3 +573,29 @@ test("tiny result labels are not file contents and only a bound raw observation 
   writeFileSync(join(root,"tree.txt"),"fir");
   assert.match(traceMethod(snapshot(root),reading).conflict!,/disagrees/);
 });
+
+test("literal local module constants resolve without executing the program",()=>{
+  const project={files:new Map([["calc.cjs","module.exports = 2"],["helper.cjs","module.exports = 3"]]),stamps:new Map(),limited:false};
+  const trace=(body:string)=>traceMethod(project,{method:"node -e '"+body+"'",output:"ok"});
+  const body='const fs=require("node:fs"),p="./calc.cjs",f=require(p);console.log(require.cache[require.resolve(p)].children.length);';
+  assert.deepEqual(trace(body).gaps,[]);
+  assert.deepEqual(trace(body).inputs.map(([name])=>name),["calc.cjs"]);
+  for(const unsafe of [
+    body.replace("const","let"),
+    body.replace("./calc.cjs","./absent.cjs"),
+    body.replace("./calc.cjs","../calc.cjs"),
+    body.replace('p="./calc.cjs"','p=process.env.MODULE'),
+    body.replace("require(p)",'require(p+"x")'),
+    body+'require(process.argv[2])',
+    body+'function other(p){return require(p)}',
+    body+'function other(require){return require(p)}',
+    body+'with(other){require(p)}',
+    body+'const q="./helper.cjs";require(q.trim())',
+    body+'import(dynamicName)',
+    body+'p="./helper.cjs"',
+    body+'require(p,options)',
+    body+'{',
+    '/* const p="./calc.cjs"; */ require(p)',
+    'const p="./calc.cjs";const g=()=>require(p);',
+  ])assert.ok(trace(unsafe).gaps.length,unsafe);
+});

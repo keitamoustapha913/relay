@@ -77,10 +77,22 @@ export function packet(batch: { data: string }[], plain: string) {
   if (cases.every(({ claim }) => claim?.method === undefined || typeof claim.method === "string")) {
     for (const { claim } of cases)
       if (claim?.method !== undefined) claim.method = ref("methods", claim.method);
-    const compact = encode(
-      "Each present claim.method is a zero-based index into shared.methods (the worker’s reported method, not proof).\n",
-    );
+    const methodGuide = "Each present claim.method is a zero-based index into shared.methods (the worker’s reported method, not proof).\n";
+    const compact = encode(methodGuide);
     if (compact.length < best.length) best = compact;
+    // A workflow's ordered action list is reported context. Keep the start,
+    // every outcome, all probes and the actual evidence local to each case.
+    const lists = cases.flatMap(({claim})=>claim?.workflow ? [claim.workflow] : []);
+    if (lists.length > 1 && lists.every(w=>Array.isArray(w.actions) &&
+        w.actions.length && w.actions.every((a:unknown)=>typeof a==="string"))) {
+      const distinct = new Set(lists.map(w=>JSON.stringify(w.actions)));
+      if (distinct.size < lists.length) {
+        for (const w of lists) w.actions = ref("actions",w.actions);
+        const shortened = encode(methodGuide +
+          "Each claim.workflow.actions number indexes the complete ordered list in shared.actions from 0. It is a claim only. Judge each case against its own evidence.\n");
+        if (shortened.length < best.length) best = shortened;
+      }
+    }
   }
   return best;
 }
