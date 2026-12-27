@@ -639,8 +639,8 @@ test("mandatory isolated readings overlap without leaking the draft, suppressing
   t.after(()=>{if(prior!==undefined) process.env.RELAY_SOURCE_READER=prior;});
   const references=["first.txt","second.txt"].map(name=>join(root,name));
   references.forEach((f,i)=>writeFileSync(f,"Original "+i));
-  function setup(paths:string[]){
-    const g:Goal={objective:"Review both files.",references:paths,autonomous:{revisions:[]},status:"continue",step:0};
+  function setup(paths:string[], objective="Review both files."){
+    const g:Goal={objective,references:paths,autonomous:{revisions:[]},status:"continue",step:0};
     preserve(g);
     return g;
   }
@@ -680,6 +680,24 @@ test("mandatory isolated readings overlap without leaking the draft, suppressing
   const lone=await overlapReadings(setup([]),reader,undefined,async start=>{start("first");return draft;});
   assert.equal(lone.reading,undefined);
   assert.equal(runs,1);
+  const previous = process.env.RELAY_OVERLAP_READINGS;
+  try {
+    process.env.RELAY_OVERLAP_READINGS="1";
+    const clauses=Array.from("abcdef",name=>'File '+name+'.txt must contain exactly "Review".');
+    for (const list of [clauses.slice(1),[...clauses,"Explain the result."],clauses]) {
+      const current=setup([],list.join(" "));
+      const pair=await overlapReadings(current,reader,undefined,async start=>{
+        start("first");
+        assert.equal(runs,list===clauses?2:1);
+        return draft;
+      });
+      assert.equal(!!pair.reading,list===clauses);
+      if(pair.reading) assert.equal(pair.reading.first.length,1);
+    }
+  } finally {
+    if(previous===undefined)delete process.env.RELAY_OVERLAP_READINGS;
+    else process.env.RELAY_OVERLAP_READINGS=previous;
+  }
   child="first";
   await assert.rejects(overlapReadings(g,reader,undefined,async start=>{start("first");return draft;}),/reused/);
   child="second";

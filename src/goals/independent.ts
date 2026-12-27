@@ -1,3 +1,4 @@
+import { localList, ruleClauses } from "./local-rules.ts";
 import { bundledReading, planningInput } from "./planning-input.ts";
 import { metric } from "./performance.ts";
 import { candidates } from "./reconciliation.ts";
@@ -30,6 +31,12 @@ export type Reader = {
 };
 
 function reasonFor(goal: Goal, count: number) {
+  // Decide from the complete source before either draft exists. Keep the
+  // second reading even when the first reader accidentally omits clauses.
+  if (process.env.RELAY_OVERLAP_READINGS === "1" &&
+      !goal.references.length && !revisions(goal).length &&
+      localList(goal.objective) && ruleClauses(goal.objective).length >= 6)
+    return "six or more independently parsed requirements";
   if (count >= 6) return "six or more proposed requirements";
   if ([goal.objective, ...revisions(goal)].join("\n").length >= 1500)
     return "long request";

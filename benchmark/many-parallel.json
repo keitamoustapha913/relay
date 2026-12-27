@@ -1,0 +1,318 @@
+{
+  "revision": "b085664aae9ecb197c12bfa9013c311ab39406d581b2bf3ad4e32ef6a6d9ebd8",
+  "options": {
+    "RELAY_CONTINUOUS": "1",
+    "RELAY_LINE_HINTS": "auto",
+    "RELAY_OVERLAP_REVIEWS": "0",
+    "RELAY_SECTION_REUSE": "0",
+    "RELAY_OUTPUT_QUOTE": "0",
+    "RELAY_RECEIPT_INDEX": "0",
+    "RELAY_RECEIPT_CONTEXT": "0",
+    "RELAY_EDIT_SOURCE": "1",
+    "RELAY_SCOPED_EDIT": "0",
+    "RELAY_LIVE_MATCH": "0",
+    "RELAY_RECALL_GAPS": "0",
+    "RELAY_DEFINITION_CONTEXT": "0",
+    "RELAY_OVERLAP_READINGS": "1",
+    "RELAY_FIRST_READER": "0",
+    "RELAY_SOURCE_READER": "1",
+    "RELAY_PLAN_SOURCES": "0",
+    "RELAY_PLAN_PACKET": "0",
+    "RELAY_PLAN_RETAIN": "0",
+    "RELAY_PLAN_DELTA": "0",
+    "RELAY_STRATEGY_PACKET": "0",
+    "RELAY_SHARED_OBSERVATION": "0",
+    "RELAY_SHARED_WORKFLOW": "0",
+    "RELAY_LITERAL_CASES": "0",
+    "RELAY_FILE_EXAMPLES": "1",
+    "RELAY_OBSERVATION_GROUPS": "1",
+    "RELAY_WORKER_SOURCES": "0",
+    "RELAY_GUARDED_STEP": "0",
+    "RELAY_DUAL_PROOF": "0",
+    "RELAY_RENDERED_METHOD": "0",
+    "RELAY_LIVE_CRITERIA": "0",
+    "RELAY_CHECK_LOOKUP": "0",
+    "RELAY_GUIDE_FIRST": "0",
+    "RELAY_SEPARATE_RECALL": "0",
+    "RELAY_TEXT_PASSAGES": "0",
+    "RELAY_BRIEF_DETAIL": "0",
+    "RELAY_BRIEF_PLAN": "0",
+    "RELAY_HISTORY_REVIEW": "0",
+    "RELAY_SHARED_PROOFS": "0",
+    "RELAY_SHARED_BATCH": "auto",
+    "RELAY_WORKER_TABLE": "0",
+    "RELAY_LINKED_PLAN": "0"
+  },
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "permissions": "workspace-write",
+  "fixtureHash": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "promptHash": "cf7389c9b8553a2077cf126d27738111a01daebd06473132a92b31db62443c10",
+  "efficiency": {
+    "codex": {
+      "attempts": 3,
+      "correct": 3,
+      "completedCorrectly": 3,
+      "fresh": 11658,
+      "cached": 76046,
+      "output": 769,
+      "tokens": 88473,
+      "requests": 6,
+      "ms": 37965
+    },
+    "relay": {
+      "attempts": 3,
+      "correct": 3,
+      "completedCorrectly": 3,
+      "fresh": 169220,
+      "cached": 217018,
+      "output": 14658,
+      "tokens": 400896,
+      "requests": 19,
+      "ms": 321034
+    },
+    "freshRatio": 14.515354263166923,
+    "planningPercent": 25.131294504631907,
+    "workerPercent": 68.03048898247538,
+    "inspectionPercent": 5.771662814530548
+  },
+  "records": [
+    {
+      "trial": 1,
+      "mode": "codex",
+      "elapsedMs": 12543,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "quality": true,
+      "approved": false,
+      "byRole": {
+        "cli": {
+          "requests": 2,
+          "fresh": 3881,
+          "cached": 25346,
+          "output": 253
+        }
+      },
+      "fresh": 3881,
+      "cached": 25346,
+      "output": 253,
+      "requests": 2
+    },
+    {
+      "trial": 1,
+      "mode": "relay",
+      "elapsedMs": 109967,
+      "approvalWaitMs": 1,
+      "status": "done",
+      "quality": true,
+      "approved": true,
+      "saved": {
+        "verified": true,
+        "phase": "done",
+        "state": "clear",
+        "required": 30,
+        "passed": 270,
+        "gaps": 0,
+        "pending": 0,
+        "exact": true,
+        "matched": 30
+      },
+      "timing": {
+        "planning": 26876,
+        "inspection": 5717,
+        "worker": 76248,
+        "approval": 1
+      },
+      "byRole": {
+        "planner": {
+          "requests": 2,
+          "fresh": 15312,
+          "cached": 3072,
+          "output": 1872
+        },
+        "worker": {
+          "requests": 4,
+          "fresh": 31830,
+          "cached": 92334,
+          "output": 3020
+        },
+        "inspector": {
+          "requests": 1,
+          "fresh": 7648,
+          "cached": 0,
+          "output": 35
+        }
+      },
+      "fresh": 54790,
+      "cached": 95406,
+      "output": 4927,
+      "requests": 7,
+      "reviewDiagnostics": {
+        "overlap": [
+          {
+            "secondMs": 24442,
+            "overlapMs": 21497
+          }
+        ]
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "relay",
+      "elapsedMs": 105647,
+      "approvalWaitMs": 1,
+      "status": "done",
+      "quality": true,
+      "approved": true,
+      "saved": {
+        "verified": true,
+        "phase": "done",
+        "state": "clear",
+        "required": 30,
+        "passed": 270,
+        "gaps": 0,
+        "pending": 0,
+        "exact": true,
+        "matched": 30
+      },
+      "timing": {
+        "planning": 26577,
+        "inspection": 6971,
+        "worker": 70948,
+        "approval": 1
+      },
+      "byRole": {
+        "planner": {
+          "requests": 2,
+          "fresh": 18396,
+          "cached": 0,
+          "output": 1872
+        },
+        "worker": {
+          "requests": 3,
+          "fresh": 31801,
+          "cached": 60814,
+          "output": 2967
+        },
+        "inspector": {
+          "requests": 1,
+          "fresh": 7019,
+          "cached": 0,
+          "output": 33
+        }
+      },
+      "fresh": 57216,
+      "cached": 60814,
+      "output": 4872,
+      "requests": 6,
+      "reviewDiagnostics": {
+        "overlap": [
+          {
+            "secondMs": 24146,
+            "overlapMs": 21504
+          }
+        ]
+      }
+    },
+    {
+      "trial": 3,
+      "mode": "codex",
+      "elapsedMs": 12937,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "quality": true,
+      "approved": false,
+      "byRole": {
+        "cli": {
+          "requests": 2,
+          "fresh": 3881,
+          "cached": 25346,
+          "output": 255
+        }
+      },
+      "fresh": 3881,
+      "cached": 25346,
+      "output": 255,
+      "requests": 2
+    },
+    {
+      "trial": 2,
+      "mode": "codex",
+      "elapsedMs": 12485,
+      "approvalWaitMs": 0,
+      "status": "done",
+      "quality": true,
+      "approved": false,
+      "byRole": {
+        "cli": {
+          "requests": 2,
+          "fresh": 3896,
+          "cached": 25354,
+          "output": 261
+        }
+      },
+      "fresh": 3896,
+      "cached": 25354,
+      "output": 261,
+      "requests": 2
+    },
+    {
+      "trial": 2,
+      "mode": "relay",
+      "elapsedMs": 105423,
+      "approvalWaitMs": 1,
+      "status": "done",
+      "quality": true,
+      "approved": true,
+      "saved": {
+        "verified": true,
+        "phase": "done",
+        "state": "clear",
+        "required": 30,
+        "passed": 270,
+        "gaps": 0,
+        "pending": 0,
+        "exact": true,
+        "matched": 30
+      },
+      "timing": {
+        "planning": 27227,
+        "inspection": 5841,
+        "worker": 71205,
+        "approval": 1
+      },
+      "byRole": {
+        "planner": {
+          "requests": 2,
+          "fresh": 18388,
+          "cached": 0,
+          "output": 1893
+        },
+        "worker": {
+          "requests": 3,
+          "fresh": 31782,
+          "cached": 60798,
+          "output": 2918
+        },
+        "inspector": {
+          "requests": 1,
+          "fresh": 7044,
+          "cached": 0,
+          "output": 48
+        }
+      },
+      "fresh": 57214,
+      "cached": 60798,
+      "output": 4859,
+      "requests": 6,
+      "reviewDiagnostics": {
+        "overlap": [
+          {
+            "secondMs": 24770,
+            "overlapMs": 21565
+          }
+        ]
+      }
+    }
+  ]
+}

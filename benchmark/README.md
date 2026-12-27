@@ -1417,3 +1417,26 @@ with the new six-request runs gives a 20.4% reduction. These are separate
 development campaigns on one fixture. The new configuration used 4.16×
 the paired CLI tokens, 10.12× the time and 3× the requests. Planning averaged
 49.08 seconds. The broader target remains unmet.
+
+### Starting the second reading from the preserved request
+
+Run `RELAY_OVERLAP_READINGS=1 RELAY_OBSERVATION_GROUPS=1 RELAY_CONTINUOUS=1 RELAY_FILE_EXAMPLES=1 node benchmark/run.ts many`.
+When every clause is independently parseable and there are at least six,
+the existing optional overlap mode can start a separate read-only reader
+before the first draft returns. The planner still receives both readings
+for reconciliation. A short first draft cannot suppress that comparison.
+Incomplete parsing keeps the existing decision based on source and draft.
+
+| Mean per trial | Correct and complete | Planning seconds | Total seconds | Tokens | Requests |
+|---|---:|---:|---:|---:|---:|
+| Paired CLI | 3/3 | — | 12.66 | 29491 | 2 |
+| Previous shared instructions | 3/3 | 49.08 | 127.05 | 122651 | 6 |
+| [Shared instructions with overlapping readings](many-parallel.json) | 3/3 | 26.89 | 107.01 | 133632 | 6.33 |
+
+The three readings overlapped for 21.497, 21.565 and 21.504 seconds.
+All three reopened goals retained 30 exact requirements and 270 passes.
+The first worker used four requests and 92334 cached input tokens. The
+other workers used three requests each and about 60800 cached input tokens.
+All three plans used two requests. Planning took 25.13% of elapsed time,
+above the 20% target. The remaining gaps include 4.53× CLI tokens and 8.46×
+CLI time. This is a supplemental development comparison on one task.
