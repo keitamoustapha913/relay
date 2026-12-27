@@ -1105,3 +1105,32 @@ findings in one extra request. The wrong calculation stayed failed
 branch was skipped there were no positive quotes to corrupt, and the
 outcomes remained unknown/fail/unknown (5,849 tokens in one request).
 No net end-to-end savings are established by this controlled test.
+
+### Starting text for scoped edits
+
+Run `RELAY_METRICS=1 node benchmark/scoped-edit.ts --live` with and
+without `--source`. Both versions use the same tool grouping guidance.
+The [three overlapping pairs](edit-source.json) each ran in separate
+temporary workspaces with Astra medium. Worker usage notifications
+matched native request counts and totals.
+
+| Starting file | Requests | Tokens | Fresh input | Seconds |
+|---|---:|---:|---:|---:|
+| Read by worker | 9 | 124325 | 41929 | 49.738 |
+| Supplied by Relay | 6 | 81939 | 41031 | 30.720 |
+
+All six made exactly one write and preserved the other file. The sandbox
+rejected a direct write to that other file in every workspace. With the
+starting text each worker replaced the file and checked the result in
+the same tool call. Most savings came from removing cached input. This
+is a single small edit repeated three times, excluding planning and
+independent inspection. A preliminary pair without grouping guidance
+took four versus three requests and is excluded from these totals.
+
+When RELAY_SCOPED_EDIT=1 is enabled and eligible, a new worker now
+receives up to 4096 bytes of complete verified starting text. Set
+RELAY_EDIT_SOURCE=0 to disable this. Relay checks the original file
+identity, single link, size, bytes and timestamps before sending text.
+It withholds the hint after a write attempt or if the comparison fails.
+The writer rechecks the target before writing. Neither the hint nor the
+writer response can substitute for verification of the result.

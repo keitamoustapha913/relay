@@ -1241,7 +1241,8 @@ relay --version        Show the installed version`);
             settings.approvalPolicy="never";
             messages.guard=editor;
             messages.protected=true;
-            prepared.packet.push({type:"text",text:editor.guide()});
+            const startingText = !worker && process.env.RELAY_EDIT_SOURCE !== "0" ? editor.startingText() : "";
+            prepared.packet.push({type:"text",text:editor.guide()+startingText});
           }
           turn = await goalTurn(cli, worker, settings, planning ? undefined : folder, prepared.packet, controller.signal,
             messages, id => {

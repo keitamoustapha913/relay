@@ -1,3 +1,4 @@
+import { batchAdvice } from "../src/goals/performance.ts";
 import {
   mkdtempSync,
   writeFileSync,
@@ -17,6 +18,7 @@ const file = "guide.txt";
 const prior = "Use old version.\n";
 const expected = "Use current version.\n";
 const signal = AbortSignal.timeout(120000);
+const inline = process.argv.includes("--source");
 const live = process.argv.includes("--live");
 try {
   writeFileSync(join(root, file), prior);
@@ -52,7 +54,10 @@ try {
           type: "text",
           text:
             "Edit only guide.txt. Replace old with current. Preserve the final newline. Verify the saved file. " +
-            editor.guide(),
+            batchAdvice +
+            " " +
+            editor.guide() +
+            (inline ? editor.startingText() : ""),
         },
       ],
       signal,
@@ -85,6 +90,7 @@ try {
   console.log(
     JSON.stringify({
       live,
+      inline,
       correct,
       denied: true,
       writes: editor.summary().writes,
