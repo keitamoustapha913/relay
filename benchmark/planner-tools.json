@@ -1,0 +1,421 @@
+{
+  "revision": "01ba8ab86f81632bcb5e62b64a5e9da6c9225ef3055bdaacca291398f8518c5d",
+  "options": {
+    "RELAY_CONTINUOUS": "0",
+    "RELAY_LINE_HINTS": "auto",
+    "RELAY_OVERLAP_REVIEWS": "0",
+    "RELAY_SECTION_REUSE": "0",
+    "RELAY_OUTPUT_QUOTE": "0",
+    "RELAY_RECEIPT_INDEX": "0",
+    "RELAY_RECEIPT_CONTEXT": "0",
+    "RELAY_EDIT_SOURCE": "1",
+    "RELAY_SCOPED_EDIT": "0",
+    "RELAY_LIVE_MATCH": "0",
+    "RELAY_RECALL_GAPS": "0",
+    "RELAY_DEFINITION_CONTEXT": "0",
+    "RELAY_OVERLAP_READINGS": "0",
+    "RELAY_FIRST_READER": "0",
+    "RELAY_SOURCE_READER": "1",
+    "RELAY_PLAN_SOURCES": "0",
+    "RELAY_PLAN_PACKET": "0",
+    "RELAY_PLAN_RETAIN": "0",
+    "RELAY_PLAN_DELTA": "0",
+    "RELAY_STRATEGY_PACKET": "0",
+    "RELAY_SHARED_OBSERVATION": "0",
+    "RELAY_SHARED_WORKFLOW": "0",
+    "RELAY_LITERAL_CASES": "0",
+    "RELAY_FILE_EXAMPLES": "0",
+    "RELAY_OBSERVATION_GROUPS": "0",
+    "RELAY_WORKER_SOURCES": "0",
+    "RELAY_GUARDED_STEP": "0",
+    "RELAY_DUAL_PROOF": "0",
+    "RELAY_RENDERED_METHOD": "0",
+    "RELAY_LIVE_CRITERIA": "0",
+    "RELAY_CHECK_LOOKUP": "0",
+    "RELAY_GUIDE_FIRST": "0",
+    "RELAY_SEPARATE_RECALL": "0",
+    "RELAY_TEXT_PASSAGES": "0",
+    "RELAY_BRIEF_DETAIL": "0",
+    "RELAY_BRIEF_PLAN": "0",
+    "RELAY_HISTORY_REVIEW": "0",
+    "RELAY_SHARED_PROOFS": "0",
+    "RELAY_SHARED_BATCH": "auto",
+    "RELAY_WORKER_TABLE": "0",
+    "RELAY_LINKED_PLAN": "0"
+  },
+  "planningOnly": true,
+  "runs": [
+    {
+      "catalog": "standard",
+      "tools": {
+        "invocations": 0,
+        "repeated": 0,
+        "unmatched": 0,
+        "outputTokens": {
+          "withTools": 0,
+          "withoutTools": 1026
+        }
+      },
+      "task": "guide",
+      "status": "plan-ready",
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
+      },
+      "elapsedMs": 27100,
+      "fixtureUnchanged": true,
+      "exchanges": [
+        {
+          "kind": "combined",
+          "ms": 24697,
+          "promptChars": 12405,
+          "responseChars": 4829
+        }
+      ],
+      "planningReads": {
+        "requests": 1,
+        "tokens": 18329,
+        "mentions": 0,
+        "only": 0,
+        "repeated": 0,
+        "onlyTokens": 0,
+        "onlyFresh": 0,
+        "onlyOutput": 0
+      },
+      "total": 18329,
+      "fresh": 17303,
+      "cached": 0,
+      "output": 1026,
+      "requests": 1,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 17303,
+          "cached": 0,
+          "output": 1026
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 1,
+          "fresh": 17303,
+          "cached": 0,
+          "output": 1026
+        }
+      }
+    },
+    {
+      "catalog": "local",
+      "tools": {
+        "invocations": 0,
+        "repeated": 0,
+        "unmatched": 0,
+        "outputTokens": {
+          "withTools": 0,
+          "withoutTools": 968
+        }
+      },
+      "task": "guide",
+      "status": "plan-ready",
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
+      },
+      "elapsedMs": 25822,
+      "fixtureUnchanged": true,
+      "exchanges": [
+        {
+          "kind": "combined",
+          "ms": 23461,
+          "promptChars": 12405,
+          "responseChars": 4593
+        }
+      ],
+      "planningReads": {
+        "requests": 1,
+        "tokens": 17353,
+        "mentions": 0,
+        "only": 0,
+        "repeated": 0,
+        "onlyTokens": 0,
+        "onlyFresh": 0,
+        "onlyOutput": 0
+      },
+      "total": 17353,
+      "fresh": 16385,
+      "cached": 0,
+      "output": 968,
+      "requests": 1,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 16385,
+          "cached": 0,
+          "output": 968
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 1,
+          "fresh": 16385,
+          "cached": 0,
+          "output": 968
+        }
+      }
+    },
+    {
+      "catalog": "local",
+      "tools": {
+        "invocations": 0,
+        "repeated": 0,
+        "unmatched": 0,
+        "outputTokens": {
+          "withTools": 0,
+          "withoutTools": 1004
+        }
+      },
+      "task": "guide",
+      "status": "plan-ready",
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
+      },
+      "elapsedMs": 25835,
+      "fixtureUnchanged": true,
+      "exchanges": [
+        {
+          "kind": "combined",
+          "ms": 23444,
+          "promptChars": 12405,
+          "responseChars": 4763
+        }
+      ],
+      "planningReads": {
+        "requests": 1,
+        "tokens": 18310,
+        "mentions": 0,
+        "only": 0,
+        "repeated": 0,
+        "onlyTokens": 0,
+        "onlyFresh": 0,
+        "onlyOutput": 0
+      },
+      "total": 18310,
+      "fresh": 17306,
+      "cached": 0,
+      "output": 1004,
+      "requests": 1,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 17306,
+          "cached": 0,
+          "output": 1004
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 1,
+          "fresh": 17306,
+          "cached": 0,
+          "output": 1004
+        }
+      }
+    },
+    {
+      "catalog": "standard",
+      "tools": {
+        "invocations": 0,
+        "repeated": 0,
+        "unmatched": 0,
+        "outputTokens": {
+          "withTools": 0,
+          "withoutTools": 1042
+        }
+      },
+      "task": "guide",
+      "status": "plan-ready",
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
+      },
+      "elapsedMs": 26181,
+      "fixtureUnchanged": true,
+      "exchanges": [
+        {
+          "kind": "combined",
+          "ms": 23809,
+          "promptChars": 12405,
+          "responseChars": 4951
+        }
+      ],
+      "planningReads": {
+        "requests": 1,
+        "tokens": 18330,
+        "mentions": 0,
+        "only": 0,
+        "repeated": 0,
+        "onlyTokens": 0,
+        "onlyFresh": 0,
+        "onlyOutput": 0
+      },
+      "total": 18330,
+      "fresh": 17288,
+      "cached": 0,
+      "output": 1042,
+      "requests": 1,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 17288,
+          "cached": 0,
+          "output": 1042
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 1,
+          "fresh": 17288,
+          "cached": 0,
+          "output": 1042
+        }
+      }
+    },
+    {
+      "catalog": "standard",
+      "tools": {
+        "invocations": 0,
+        "repeated": 0,
+        "unmatched": 0,
+        "outputTokens": {
+          "withTools": 0,
+          "withoutTools": 1030
+        }
+      },
+      "task": "guide",
+      "status": "plan-ready",
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
+      },
+      "elapsedMs": 27339,
+      "fixtureUnchanged": true,
+      "exchanges": [
+        {
+          "kind": "combined",
+          "ms": 24946,
+          "promptChars": 12405,
+          "responseChars": 4938
+        }
+      ],
+      "planningReads": {
+        "requests": 1,
+        "tokens": 18333,
+        "mentions": 0,
+        "only": 0,
+        "repeated": 0,
+        "onlyTokens": 0,
+        "onlyFresh": 0,
+        "onlyOutput": 0
+      },
+      "total": 18333,
+      "fresh": 17303,
+      "cached": 0,
+      "output": 1030,
+      "requests": 1,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 17303,
+          "cached": 0,
+          "output": 1030
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 1,
+          "fresh": 17303,
+          "cached": 0,
+          "output": 1030
+        }
+      }
+    },
+    {
+      "catalog": "local",
+      "tools": {
+        "invocations": 0,
+        "repeated": 0,
+        "unmatched": 0,
+        "outputTokens": {
+          "withTools": 0,
+          "withoutTools": 980
+        }
+      },
+      "task": "guide",
+      "status": "plan-ready",
+      "usageAudit": {
+        "complete": true,
+        "turns": 1,
+        "unmeasured": 0,
+        "issues": {},
+        "roles": {}
+      },
+      "elapsedMs": 25662,
+      "fixtureUnchanged": true,
+      "exchanges": [
+        {
+          "kind": "combined",
+          "ms": 23292,
+          "promptChars": 12405,
+          "responseChars": 4643
+        }
+      ],
+      "planningReads": {
+        "requests": 1,
+        "tokens": 17359,
+        "mentions": 0,
+        "only": 0,
+        "repeated": 0,
+        "onlyTokens": 0,
+        "onlyFresh": 0,
+        "onlyOutput": 0
+      },
+      "total": 17359,
+      "fresh": 16379,
+      "cached": 0,
+      "output": 980,
+      "requests": 1,
+      "byRole": {
+        "planner": {
+          "requests": 1,
+          "fresh": 16379,
+          "cached": 0,
+          "output": 980
+        }
+      },
+      "byPosition": {
+        "planner.opening": {
+          "requests": 1,
+          "fresh": 16379,
+          "cached": 0,
+          "output": 980
+        }
+      }
+    }
+  ]
+}

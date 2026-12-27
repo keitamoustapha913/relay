@@ -1703,3 +1703,25 @@ The existing planning correction experiment now accepts joint test
 confirmations only for a targeted review with every requirement retained
 and the same list length. Scope repairs still rewrite joint tests.
 Decisions on implementation choices remain explicit.
+
+### Read-only planner tool catalog
+
+[Six guide planning probes](planner-tools.json) used the same revision,
+model, effort, permissions, initial files and 12,405-character planning
+prompt size. Run `node benchmark/run.ts --planning-only guide` with
+`RELAY_PLANNER_TOOLS` set in order to standard, local, local, standard,
+standard, local. Only the connected read-only planning server requests
+fewer tools in local mode. No model instructions are replaced. Execution
+uses its own configuration.
+
+| Catalog | Ready | Input tokens | Total tokens | Elapsed seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Standard | 3/3 | 51,894 | 54,992 | 80.620 |
+| Local | 3/3 | 50,070 | 53,022 | 77.319 |
+
+All six fixtures were unchanged and the native usage logs had complete
+turns. One local probe still had 17,306 input tokens. The size of one
+generated developer message varied between local runs. Do not rely on
+the catalog to enforce access or assume a fixed saving. This is a
+planning-only sample with a single task. It measures neither deliverable
+quality nor end-to-end speed. Standard remains the default.

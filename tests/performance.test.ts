@@ -154,6 +154,12 @@ test("one server per read-only planner, fresh process after crash, cancellation 
       if(method==="initialize") emit({id,result:{}});
       if(method==="thread/start"){
         if(params.sandbox!=="read-only"||params.approvalPolicy!=="never")process.exit(2);
+        const local=params.model==="local-test";
+        for(const key of ["apps","browser_use","browser_use_external","computer_use","multi_agent","multi_agent_v2"])
+          if(params.config["features."+key] !== (local ? false : undefined)) process.exit(5);
+        if(params.config["sandbox_workspace_write.network_access"] !== false ||
+           params.config["sandbox_workspace_write.writable_roots"].length ||
+           "model_instructions_file" in params.config || "features.shell_tool" in params.config)process.exit(6);
         emit({id,result:{thread:{id:threadId}}});
       }
       if(method==="turn/start"){
@@ -169,7 +175,13 @@ test("one server per read-only planner, fresh process after crash, cancellation 
     }`,
   );
   const abort = new AbortController();
-  const open = () => connectedPlanner(cli, { sandboxMode: "workspace-write" }, abort.signal);
+  const open = (model="standard-test") => connectedPlanner(cli, { model, sandboxMode: "workspace-write" }, abort.signal);
+  const priorTools = process.env.RELAY_PLANNER_TOOLS;
+  t.after(() => {
+    if (priorTools === undefined) delete process.env.RELAY_PLANNER_TOOLS;
+    else process.env.RELAY_PLANNER_TOOLS = priorTools;
+  });
+  delete process.env.RELAY_PLANNER_TOOLS;
   const first = open();
   t.after(() => first.close());
   async function ask(live: typeof first, text: string) {
@@ -184,7 +196,8 @@ test("one server per read-only planner, fresh process after crash, cancellation 
   await assert.rejects(ask(first, "crash"));
   await first.close();
   await assert.rejects(ask(first, "closed"));
-  const next = open();
+  process.env.RELAY_PLANNER_TOOLS = "local";
+  const next = open("local-test");
   t.after(() => next.close());
   assert.equal(await ask(next, "fresh"), "1");
   assert.notEqual(first.thread.id, next.thread.id);

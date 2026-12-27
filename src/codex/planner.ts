@@ -68,6 +68,17 @@ export function connectedPlanner(cli: string, options: ThreadOptions, signal: Ab
                 sandbox: "read-only",
                 approvalPolicy: "never",
                 config: {
+                  // Planning is local and read-only. Keep project instructions,
+                  // local tools and the regular model defaults. Only this
+                  // proposal server gets the narrower tool catalog.
+                  ...(process.env.RELAY_PLANNER_TOOLS === "local" ? {
+                    "features.multi_agent": false,
+                    "features.multi_agent_v2": false,
+                    "features.apps": false,
+                    "features.browser_use": false,
+                    "features.browser_use_external": false,
+                    "features.computer_use": false,
+                  } : {}),
                   "sandbox_workspace_write.writable_roots": [],
                   "sandbox_workspace_write.network_access": false,
                 },
