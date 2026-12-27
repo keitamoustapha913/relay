@@ -131,7 +131,7 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
     }
     if (tail.includes("Goal error.")) finish("error");
     else if (/Work has not started\.|Your answer or change/.test(tail)) finish("preapproval");
-    else if (tail.includes("Use /goal resume [guidance]")) finish("paused");
+    else if (tail.includes("Use /goal resume [guidance]") || tail.includes("Goal paused. Use /goal resume to continue.")) finish("paused");
     else if (approved && tail.includes("Completion checks passed")) finish("done");
   });
   if (relay) child.stdin.write("/goal autonomous " + task.prompt + "\n");

@@ -20,7 +20,7 @@ export function sharedWorkflows(checks: Check[]) {
 }
 
 export const workflowGuide =
-  " For multiple successful combined checks tested in ONE actual run, prefer {artifact,source,start,actions,outcomes,combined}. Give ordered actions and a distinct {requirement,observed} for every participating requirement once. In combined give each tested check id and distinct observed joint result. For each qualitative challenge include its actual attempt and reason the rule held. Never merge separate tests, methods, gaps or contrary evidence.";
+  " For multiple successful combined checks tested in ONE actual run, prefer {artifact,source,start,actions,outcomes,combined}. Give ordered actions and a distinct {requirement,observed} once for each requirement in the selected checks’ workflow lists. Do not list other requirements or definitions as outcomes. In combined give each tested check id and distinct observed joint result. For each qualitative challenge include its actual attempt and reason the rule held. Never merge separate tests, methods, gaps or contrary evidence.";
 
 export function workflowShape(checks: Check[]) {
   const text = { type: "string" };
@@ -36,6 +36,9 @@ export function workflowShape(checks: Check[]) {
     minItems,
   });
   const candidates = checks.filter(eligible);
+  // Definitions can inform a check without being a separately tested outcome.
+  // The decoder additionally checks the exact subset selected in combined.
+  const members = [...new Set(candidates.flatMap(c => c.workflow!.map(m=>m.id)))];
   const variants = [false, true].flatMap((edge) => {
     const ids = candidates
       .filter((c) => !!c.challenge === edge)
@@ -55,7 +58,7 @@ export function workflowShape(checks: Check[]) {
     source: text,
     start: text,
     actions: list(text),
-    outcomes: list(record({ requirement: text, observed: text })),
+    outcomes: { ...list(record({ requirement: { ...text, enum: members }, observed: text })), maxItems: members.length },
     combined: list(
       variants.length === 1 ? variants[0] : { anyOf: variants },
       2,

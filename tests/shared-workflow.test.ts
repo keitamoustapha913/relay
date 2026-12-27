@@ -122,3 +122,16 @@ test("shared workflows cannot erase contrary detail or mix revisions and unsuppo
       expandWorkflow(group, [checks[0], { ...checks[1], ...patch } as Check]),
     );
 });
+
+test("combined outcome choices exclude definitions and retired or unrelated members", async()=>{
+  const {workflowShape}=await import("../src/goals/shared-workflow.ts");
+  const extra={...checks[0],id:"C",workflow:[{...members[0],id:"unrelated"}]};
+  const form=workflowShape([...checks,{...extra,retired:true}]);
+  const outcomes= form.properties.outcomes as {maxItems:number;items:{properties:{requirement:{enum:string[]}}}};
+  assert.deepEqual(outcomes.items.properties.requirement.enum,["read","filter","save"]);
+  assert.equal(outcomes.maxItems,3);
+  const added=(requirement:string)=>({...group,outcomes:[...group.outcomes,{requirement,observed:"Extra"}]});
+  assert.throws(()=>expandWorkflow(added("definition"),checks),/Unassigned/);
+  assert.throws(()=>expandWorkflow(added("unrelated"),[...checks,extra]),/Unassigned/);
+  assert.equal(expandWorkflow(group,checks).passes.length,2);
+});

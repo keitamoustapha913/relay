@@ -1226,3 +1226,18 @@ All three worker scripts rejected changed bytes before writing, counted original
 ### Existing behavior checks
 
 Each existing-project implementation also runs four calls using the original interface in a separate sandbox. The 20 expected results cover all five projects and are checked against both the untouched fixtures and reference solutions in the automated suite. A join implementation that discards empty strings passes the original feature examples but fails the new checks. Missing evidence, an execution error or any failed example leaves that trial without demonstrated preservation. The measured preservation gate requires at least 99% of existing-project Relay trials to preserve all old calls, alongside the independent campaign audit. The probes cannot establish preservation for every possible input.
+
+### Existing project separator benchmark
+
+Runtime c856a7e, `RELAY_WORKER_SOURCES=1 RELAY_PLAN_SOURCES=1 RELAY_LIVE_MATCH=1 RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts join`, repeated with RELAY_GUARDED_STEP=1. The independent evaluator checked default and custom separators, trimming, unchanged inputs, dependency use and four original-interface examples. The legacy checks were added before scoring either set. Both sets use the same runtime hash.
+
+| Three runs | Correct | Finished correctly | Requests | Tokens | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Relay baseline](join-baseline.json) | 2 | 0 | 61 | 1674096 | 1314.483 |
+| [Concurrent CLI](join-baseline.json) | 3 | 3 | 9 | 132019 | 43.964 |
+| [Guarded planning](join-guarded.json) | 3 | 0 | 73 | 1509121 | 1650.105 |
+| [Concurrent CLI](join-guarded.json) | 3 | 3 | 9 | 131783 | 44.200 |
+
+One baseline run paused after two turns with evidence linking gaps and 64164 characters of additional guidance. One stopped before approval when a reviewer assigned the input mutation concern to the file scope rule. The third timed out. In guarded trial two, three worker reports included an extra outcome for a definition outside every selected workflow. Relay paused after the last worker turn. The runner missed this pause message and charged the full timeout. The original measurements are retained. The runner now recognizes that message and the shared workflow form limits outcome IDs to participating requirements. The decoder still checks the exact selected subset.
+
+In a separate live Luna comparison, a private in-memory copy of the second baseline plan was rechecked with cached strategy approvals cleared. Six plain requests used 35886 tokens and one pooled request used 7763. Both accepted all nine assigned requirements, so the original disagreement did not repeat. Clearing the input-preservation owner's checks in the outgoing review data triggered a revision for that owner in both formats (5099 and 7538 tokens respectively for the affected requests). These isolated comparisons do not prove equivalence on other plans.
