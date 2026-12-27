@@ -1777,3 +1777,29 @@ All ten checks passed in each reopened session. Recorded total tokens
 fell below the paired CLI, but fresh input was 4.01 times CLI. Planning
 took 20.682 of 24.149 seconds. The experiment misses both of those targets.
 One small task cannot establish general performance.
+
+### Thirty independent literal files
+
+Run the guide-local configuration with task many. Each column covers
+three runs. Both Relay versions used the opt-in exact writer. The second
+run shared the read-only connection across separate sandbox commands.
+Its report predates a type-only annotation on the receipt array.
+
+| Total | many-local.json | many-connection.json | CLI paired with shared connection |
+|---|---:|---:|---:|
+| Correct | 3/3 | 3/3 | 3/3 |
+| Requests | 9 | 9 | 6 |
+| Tokens | 78,710 | 78,656 | 88,561 |
+| Fresh input | 72,936 | 44,442 | 11,703 |
+| Planning seconds | 81.410 | 468.913 | — |
+| Worker seconds | 37.609 | 4.959 | — |
+| Elapsed seconds including approval | 140.207 | 494.326 | 39.964 |
+
+All reopened Relay runs retained 30 requirements and 270 checks each.
+In a separate alternating comparison of 30 read-only cat commands, median
+time fell from 10.547 to 1.226 seconds over three samples per method.
+The connection change applies only to readbacks. Cache differences and
+planning delays cannot be attributed to it. Planning took 415.159,
+26.997 and 26.758 seconds in the second series. Keeping all trials,
+Relay took 12.37 times CLI time. Even the faster two runs missed the
+1.5 times time target. These development results do not establish readiness.

@@ -16,23 +16,39 @@ export function policy({sandbox,folder,cwd}:Access) {
 
 // Standalone local RPC. No model turn, Codex thread or API credential.
 export async function shell(command:string|string[],request:Access,signal:AbortSignal) {
+  for await (const output of commandSeries([command],request,signal)) return output;
+  throw Error("Shell closed without a result.");
+}
+
+// Hold one app-server connection for a bounded set of readbacks. Each
+// command still runs in a separate sandbox, with its own cancellation ID.
+export function readCommands(commands:string[][],signal:AbortSignal) {
+  return commandSeries(commands,{sandbox:"read-only",cwd:process.cwd()},signal);
+}
+
+async function* commandSeries(commands:(string|string[])[],request:Access,signal:AbortSignal) {
   signal.throwIfAborted();
-  const processId=randomUUID();
+  if (!commands.length) return;
   let stop:(()=>void)|undefined;
+  let expected=1;
   try {
-    for await(const {id,result,send} of connection(cli,"command",false,request.cwd)){
-      if(id===1){
+    for await(const {id,result,send,method} of connection(cli,"command",false,request.cwd)){
+      if (method || id!==expected) continue;
+      signal.throwIfAborted();
+      if (stop) {
+        signal.removeEventListener("abort",stop);
+        stop=undefined;
+        yield "Exit "+result.exitCode+"\n"+result.stdout+result.stderr;
+        if(expected>commands.length)return;
         signal.throwIfAborted();
-        send("command/exec",2,{command:Array.isArray(command)?command:["/bin/sh","-c",command],cwd:request.cwd??process.cwd(),
-          sandboxPolicy:policy(request),processId,outputBytesCap:32000,disableTimeout:true,
-          env:{OPENAI_API_KEY:null,CODEX_API_KEY:null}});
-        stop=()=>send("command/exec/terminate",3,{processId});
-        signal.addEventListener("abort",stop,{once:true});
       }
-      if(id===2) {
-        signal.throwIfAborted();
-        return "Exit "+result.exitCode+"\n"+result.stdout+result.stderr;
-      }
+      const command=commands[expected-1];
+      const processId=randomUUID();
+      send("command/exec",++expected,{command:Array.isArray(command)?command:["/bin/sh","-c",command],cwd:request.cwd??process.cwd(),
+        sandboxPolicy:policy(request),processId,outputBytesCap:32000,disableTimeout:true,
+        env:{OPENAI_API_KEY:null,CODEX_API_KEY:null}});
+      stop=()=>send("command/exec/terminate",commands.length+2,{processId});
+      signal.addEventListener("abort",stop,{once:true});
     }
     throw Error("Shell closed without a result.");
   } finally { if(stop) signal.removeEventListener("abort",stop); }

@@ -68,3 +68,20 @@ test("batch creation checks every name before writing and keeps receipts distinc
   assert.equal(await createFiles([{path:"new.txt",value:"new"},first],signal),undefined);
   assert.deepEqual(readdirSync(".").sort(),files.map(f=>f.path));
 });
+
+test("readback commands keep separate results and stop before the next command on cancellation",
+  {skip: process.platform!=="linux"}, async t=>{
+  const {readCommands}=await import("../src/execution/tools.ts");
+  const dir=mkdtempSync(join(tmpdir(),"relay-readback-"));
+  const home=process.cwd();
+  process.chdir(dir);
+  t.after(()=>{process.chdir(home);rmSync(dir,{recursive:true,force:true});});
+  const controller=new AbortController();
+  const results=readCommands([["printf","%s","first"],["touch","forbidden"],["printf","%s","third"],["sleep","10"]],controller.signal);
+  assert.equal((await results.next()).value,"Exit 0\nfirst");
+  assert.doesNotMatch(String((await results.next()).value),/^Exit 0/);
+  assert.deepEqual(readdirSync("."),[]);
+  assert.equal((await results.next()).value,"Exit 0\nthird");
+  controller.abort();
+  await assert.rejects(results.next(),/abort/i);
+});

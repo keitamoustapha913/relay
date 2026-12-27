@@ -1,12 +1,12 @@
 import { readdirSync, lstatSync } from "node:fs";
-import { shell } from "../execution/tools.ts";
+import { shell, readCommands } from "../execution/tools.ts";
 import { listProposal } from "./list-plan.ts";
 import { exactProposal } from "./exact-proposal.ts";
 import { checkOriginal } from "./specification.ts";
 import { approvedDocument } from "./autonomous.ts";
 import { contract } from "./contracts.ts";
 import { methodForRule, ruleFor, compileRule, ruleClauses } from "./local-rules.ts";
-import { toolEvidence, privateCommand } from "./evidence.ts";
+import { toolEvidence, privateCommand, type Evidence } from "./evidence.ts";
 import { nameResult, resolve } from "./receipts.ts";
 import { metric } from "./performance.ts";
 import type { Goal } from "./goal.ts";
@@ -32,12 +32,16 @@ export async function createFiles(files: File[], signal: AbortSignal) {
     ...files.flatMap(({path,value})=>[path,Buffer.from(value).toString("base64")])];
   const result = await shell(command,{sandbox:"workspace-write"},signal);
   if (result !== "Exit 0\n") return;
-  const receipts = [];
-  for (const [i,{path,value}] of files.entries()) {
+  const receipts: Evidence[] = [];
+  if (files.some(f=>!lstatSync(f.path).isFile())) return;
+  const commands=files.map(f=>["cat",f.path]);
+  for await (const read of readCommands(commands,signal)) {
+    const i=receipts.length;
+    const {path,value}=files[i];
     signal.throwIfAborted();
     if (!lstatSync(path).isFile()) return;
     const method = "cat " + path;
-    const read = await shell(method,{sandbox:"read-only"},signal);
+
     if (read !== "Exit 0\n" + value) return;
     const receipt = toolEvidence({type:"commandExecution",command:method,status:"completed",
       exitCode:0,cwd:process.cwd(),aggregatedOutput:read.slice(7)},"read-only");
@@ -46,7 +50,7 @@ export async function createFiles(files: File[], signal: AbortSignal) {
     receipts.push(receipt);
     if (resolve("@E"+(i+1),receipts) !== receipt) return;
   }
-  if (readdirSync(".").length !== files.length || files.some(f=>!lstatSync(f.path).isFile())) return;
+  if (receipts.length!==files.length || readdirSync(".").length !== files.length || files.some(f=>!lstatSync(f.path).isFile())) return;
   return receipts;
 }
 
