@@ -345,3 +345,17 @@ test("planning exchanges preserve retries and interruptions without adding paral
   assert.throws(()=>planningExchanges(log,{start:5,elapsedMs:14}));
   assert.deepEqual(planningExchanges("",attempt),[]);
 });
+
+test("correction counts belong only to the completed planner exchange",async()=>{
+  const {planningExchanges}=await import("../benchmark/profile.ts");
+  const attempt={start:5,elapsedMs:35};
+  const log=[
+    {stage:"plan.read.start",at:6},
+    {stage:"plan.read.end",at:16,ms:10,prompt:30,response:21},
+    {stage:"plan.correction",at:17,reused:4},
+  ].map(row=>"relay-metric "+JSON.stringify(row)).join("\n");
+  assert.equal(planningExchanges(log,attempt)[0].reused,4);
+  assert.throws(()=>planningExchanges(log.split("\n")[2],attempt));
+  assert.throws(()=>planningExchanges(log.replace('"reused":4','"reused":-2'),attempt));
+  assert.throws(()=>planningExchanges(log+"\n"+log.split("\n")[2],attempt));
+});

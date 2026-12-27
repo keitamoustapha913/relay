@@ -316,7 +316,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     ? await read(text+"\nReviewed requirements in order: "+JSON.stringify(staged!.requirements!.map(r=>r.text))+
         "\nReturn one stepTargets list per step or scheduled job with one-based requirement numbers. For a small local task use one or two steps. Keep a single repeated operation, its stopping condition and final counts together in one job. For independent parallel work give each builder its own job with after=[], its own output files and its own verification. For shared requirements include a final read-only integration job with after=[1,2], files=[] to check published outputs and Relay worker records. Map shared checks to that job. Reuse valid evidence. Inspect relevant scripts and files read-only before defining unfamiliar terms. For event counts inspect the source labels first. Count each named event across all attempts, including interrupted ones. Do not substitute a baseline or a delta for a named event count. Unless a format is specified, label the values in request order. Include all deliverables in the plan. Avoid splitting one repeated operation across multiple steps. Verify existing results without repeating successful work. The temporary planning sandbox does not limit the builder. Assess permissionGap against execution access only. For schedules the first job must have after=[], never [0] or a self dependency. Keep needs empty unless essential input is missing.",schema)
     : goal.specification
-    ? await finalReview({...goal,specification:staged},draftItems,reading,async (extra,scopeRepair)=>{
+    ? await finalReview({...goal,specification:staged},draftItems,reading,async (extra,scopeRepair,disputed)=>{
         if (!extra && reading && fresh && eligible(goal) && !goal.step && !draft.plan && !draft.previous?.length &&
             inlineSource(goal) && canSplit && guidanceMode()==="progressive" &&
             Array.isArray(initial?.guidance) && !initial.guidance.length && process.env.RELAY_FILE_EXAMPLES==="1") {
@@ -325,10 +325,10 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
           if(local) return local;
         }
         const compact = !extra && directSchema;
-        const advice = extra && combine ? "\nSpell out significant formatting differences in words. Example descriptions are compared with whitespace collapsed." : extra || detail === "extended" ? "" : "\n"+planningAdvice+(compact ? "\n"+(linkedPlanning()?linkedAdvice:directAdvice) : "");
+        const advice = extra && combine ? "\nSpell out significant formatting differences in words. Quote exact literals including significant spaces." : extra || detail === "extended" ? "" : "\n"+planningAdvice+(compact ? "\n"+(linkedPlanning()?linkedAdvice:directAdvice) : "");
         // Extended corrections must meet the same minimum strategy shape as compact plans.
         if (economical && extra) constrainStrategy();
-        const repair = reuseProposal && extra ? correction(schema,proposal,scopeRepair && !!thread.id) : undefined;
+        const repair = reuseProposal && extra ? correction(schema,proposal,scopeRepair && !!thread.id,thread.id ? disputed : undefined) : undefined;
         const guide = process.env.RELAY_PLAN_DELTA==="1" && reuseProposal && memory && !joined && !compact
           ? guides.prepare(thread.id,!!extra) : undefined;
         const packet = !extra && !compact && !joined && fresh && eligible(goal) &&

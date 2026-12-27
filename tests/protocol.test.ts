@@ -284,7 +284,7 @@ test("isolated dry-run controls catch temporary writes and reject broken monitor
 });
 test("a compound source with an omitted property is challenged before execution", async () => {
   const x = start("Include a guide and a glossary.", ["Include a guide"]);
-  await reviewStrategies(
+  const disputed=await reviewStrategies(
     x.s,
     async (prompt) => {
       assert.match(prompt, /glossary/);
@@ -295,6 +295,7 @@ test("a compound source with an omitted property is challenged before execution"
     },
     signal,
   );
+  assert.deepEqual(disputed,["R001"]);
   assert.equal(x.s.review!.readiness!.state, "retry");
   x.goal.autonomous = { revisions: [], plan: { understanding: "Docs", steps: ["Work"], needs: [] } };
   assert.throws(() => approve(x.goal), /not ready/);
@@ -1640,4 +1641,29 @@ test("strategy review distinguishes a verified empty baseline and invalidates re
   assert.match(prompts[0],/observed an empty project directory/);
   assert.doesNotMatch(prompts[1],/observed an empty project directory/);
   assert.doesNotMatch(prompts[0],/describes a forbidden example/);
+});
+
+test("later strategy feedback binds only to the last complete reviewed proposal",async()=>{
+  const {finalReview}=await import("../src/goals/coverage.ts");
+  const text="Include a guide and a glossary.";
+  const goal:Goal={objective:text,step:0,references:[],status:"continue",autonomous:{revisions:[]}};
+  preserve(goal);
+  goal.specification!.protocol=policy(text);
+  const row={text,source:"P",quote:text,kind:"required",state:"specified",subject:"guide",action:"include",
+    object:"command",condition:"",exception:"",links:[],
+    parts:[{level:"F2",method:"structure",quote:text,checks:["Guide","Glossary"],strategy}]};
+  const seen:(number[]|undefined)[]=[];
+  let reviews=0;
+  await finalReview(goal,[row],undefined,async (_extra,_scope,disputed)=>{
+    seen.push(disputed);
+    return {requirements:[row],review:{...review,
+      recheck:seen.length===1?["Check the original wording."]:[],decisions:[{inputs:["A1"],targets:[1],outcome:"keep" as const,reason:"Required.",source:"",quote:""}],
+      resolved:seen.length===1?[]:["Checked the guide and glossary."]}};
+  },()=>{},signal,async()=>{
+    reviews++;
+    return {response:JSON.stringify({reviews:[{id:"R001",verdict:"needs_revision",problem:"Verify the glossary separately."}]}),tokens:1};
+  });
+  assert.deepEqual(seen,[undefined,undefined,[1]]);
+  assert.equal(reviews,2);
+  assert.equal(goal.specification!.review!.readiness!.state,"retry");
 });

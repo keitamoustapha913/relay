@@ -282,12 +282,22 @@ export function reviewDiagnostics(log: string) {
 export function planningExchanges(log: string, attempt: { start: number; elapsedMs: number }) {
   const end = attempt.start + attempt.elapsedMs;
   const rounds: {
-    kind: string; ms: number; promptChars?: number; responseChars?: number; interrupted?: true;
+    kind: string; ms: number; promptChars?: number; responseChars?: number; interrupted?: true; reused?: number;
   }[] = [];
   let active: { kind: string; at: number } | undefined;
   let previous = attempt.start;
   for (const match of log.matchAll(/relay-metric (\{[^\n]+?\})/g)) {
-    const { stage, at, ms, prompt, response } = JSON.parse(match[1]);
+    const { stage, at, ms, prompt, response, reused } = JSON.parse(match[1]);
+    if (stage === "plan.correction") {
+      const completed = rounds.at(-1);
+      if (active || !completed || completed.reused !== undefined ||
+          !Number.isSafeInteger(at) || at < previous || at > end ||
+          !Number.isSafeInteger(reused) || reused < 0)
+        throw Error("Invalid planning correction");
+      completed.reused = reused;
+      previous = at;
+      continue;
+    }
     const span = /^plan\.(read|combined)\.(start|end)$/.exec(stage);
     if (!span) continue;
     const kind = span[1];

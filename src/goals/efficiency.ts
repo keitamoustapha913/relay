@@ -49,7 +49,7 @@ export function capabilityAdvice(rows: unknown[]) {
 // Only fields explicitly confirmed by the planner can be copied. The result is
 // a full proposal and goes through the normal source and strategy reviews.
 type Schema = { properties: Record<string, any>; required: string[] };
-export function correction(schema: Schema, previous: any, scopeRepair = false) {
+export function correction(schema: Schema, previous: any, scopeRepair = false, disputed: number[] = []) {
   const old = previous?.requirements;
   if (!Array.isArray(old) || !old.length || !schema.properties.requirements?.items || !previous.review) return;
   const properties = structuredClone(schema.properties);
@@ -65,9 +65,11 @@ export function correction(schema: Schema, previous: any, scopeRepair = false) {
       list.items,
     ],
   };
-  // Only after a complete proposal reached scope review. The planner must
+  // Only after a complete proposal reached scope or independent review. The planner must
   // reconsider every example and mapping and explicitly confirm each reuse.
-  const sections = scopeRepair ? ["scenarios", "decisions"].filter(key =>
+  const disputedRows = new Set(disputed);
+  if (disputed.some(n=>!Number.isInteger(n) || n<1 || n>old.length)) return;
+  const sections = scopeRepair || disputedRows.size ? ["scenarios", "decisions"].filter(key =>
     properties.review?.properties?.[key]?.items && Array.isArray(previous.review[key]) &&
     previous.review[key].length > 0) : [];
   for (const key of sections) {
@@ -101,6 +103,8 @@ export function correction(schema: Schema, previous: any, scopeRepair = false) {
       " use {unchanged:true} only after confirming the prior field is still correct, including all step mappings. Return full values whenever uncertain." +
       (sections.length ? " Reassess every review item against the revised scope. In review." +
         sections.join(" and review.") + " use {confirm:N} for an unaffected item at its SAME one-based list position only if every target uses retain. Rewrite affected items in full, including indirect effects. Never confirm if requirements were added, removed or reordered." : "") +
+      (disputedRows.size ? " Rewrite every review item targeting disputed one-based positions " +
+        disputed.join(", ") + " in full. Retain a requirement only if the correction does not change it. Include all affected tests and interactions." : "") +
       capabilityAdvice(old),
     expand(value: any) {
       const next = { ...value };
@@ -132,7 +136,7 @@ export function correction(schema: Schema, previous: any, scopeRepair = false) {
                 !Array.isArray(value.requirements) || value.requirements.length !== old.length ||
                 !Array.isArray(prior?.targets) || !prior.targets.length ||
                 !prior.targets.every((n: number) => Number.isInteger(n) && n > 0 &&
-                  n <= old.length && value.requirements[n - 1]?.retain === n))
+                  n <= old.length && !disputedRows.has(n) && value.requirements[n - 1]?.retain === n))
               throw new ReviewValidationError("Rewrite review." + key + " in full for changed targets or positions.");
             reused++;
             return structuredClone(prior);

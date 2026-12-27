@@ -1504,3 +1504,31 @@ examples accepted before and 3/3 after. Both versions rejected all three
 reversed examples. An earlier setup attempt omitted the single-ID output
 constraint and failed to return the required ID. It was excluded before
 running the twelve trials with the production constraint.
+
+### Explicit confirmations during independent planning corrections
+
+Repeat the focused planning-only command above with `RELAY_PLAN_RETAIN=1`.
+The planner can explicitly confirm same-position entries whose targets
+are retained and undisputed. Each reference is expanded before review.
+Reviewer feedback maps to requirement positions through structured IDs.
+A later independent strategy objection can receive a separate repair after
+a different readiness issue, still subject to two repairs overall and one
+per category. Planner exchange metrics count reconstructed fields, including
+requirements and step fields as well as examples and decisions.
+
+| Planning probe | Ready | Requests | Tokens | Seconds | Confirmed fields |
+|---|---|---:|---:|---:|---|
+| [prefix](planning-retained.json) | yes | 9 | 110725 | 148.675 | no repair |
+| [lookup](planning-retained.json) | yes | 8 | 79686 | 165.579 | no repair |
+| [quota, initial experiment](planning-retained.json) | no | 26 | 279542 | 538.829 | 54 then 12 |
+| [quota, later dispute tracking](planning-retained-later.json) | no | 14 | 155095 | 373.036 | 15 |
+| [quota, separate strategy repair](planning-retained-strategy.json) | no | 23 | 216434 | 430.024 | 33 |
+
+All fixtures were unchanged. The last trial explicitly requested full
+review items for disputed positions 1 and 2. Its correction took 102.188
+seconds and 20444 response characters versus 161.984 seconds and 34127
+characters for the first proposal. The reviewer still questioned whether
+the checks exposed swapped arguments. These different exchanges are not a
+controlled speed comparison. No run demonstrates better end-to-end
+efficiency. Retention remains optional. A regression test covers the
+distinct earlier readiness and later strategy failures in one review.

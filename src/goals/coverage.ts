@@ -318,13 +318,14 @@ export async function finalReview<
   goal: Goal,
   draft: unknown,
   reading: Reading | undefined,
-  request: (extra: string, scopeRepair: boolean) => Promise<T>,
+  request: (extra: string, scopeRepair: boolean, disputed?: number[]) => Promise<T>,
   progress: () => void,
   signal?: AbortSignal,
   critic?:import('./inspection.ts').Inspector,
 ): Promise<T> {
   const spec = goal.specification!;
   let retry: string[] = [];
+  let disputed: number[] | undefined;
   const flagged = new Map<string, string>();
   const tried = new Set<string>();
   const maxRepairs=2;
@@ -349,7 +350,9 @@ export async function finalReview<
           ". Return the complete revised response including any plan. Explain each resolution in review.resolved. Keep unresolved issues in review.recheck or ask a specific essential question if only the user can decide. Never silently omit a gap. Do not start implementation.";
     let result:T;
     try {
-      result=await request(extra, attempt === 1 && tried.has("scope"));
+      const currentDisputes = disputed;
+      disputed = undefined;
+      result=await request(extra, attempt === 1 && tried.has("scope"), currentDisputes);
       if(!result || typeof result!=="object")throw new ReviewValidationError("Missing structured response.");
     } catch (error) {
       signal?.throwIfAborted();
@@ -415,9 +418,17 @@ export async function finalReview<
       const examples = spec.files.length && (includePlanningSources(goal) ||
         (attempt && efficiency("bc") && eligible(goal) && guidanceMode()==="progressive"))
         ? () => strategySources(goal) : undefined;
-      await reviewStrategies(staged,critic,signal??new AbortController().signal,examples,
+      const before = staged.review?.readiness?.repair.length;
+      const challenged = await reviewStrategies(staged,critic,signal??new AbortController().signal,examples,
         !goal.step && !goal.autonomous?.approved && !goal.references.length && emptyWorkspace());
       signal?.throwIfAborted();
+      // Only a complete, otherwise valid proposal with row-specific reviewer
+      // feedback can reuse unaffected review entries on the immediately following repair.
+      if (before === 0 && challenged?.length && !spec.registry && !spec.requirements?.length &&
+          Array.isArray(result.requirements) && result.requirements.length === staged.requirements?.length) {
+        const positions = challenged.map(id => staged.requirements!.findIndex(row => row.id === id) + 1);
+        if (positions.every(n=>n>0)) disputed = [...new Set(positions)];
+      }
       if(spec.protocol)Object.assign(spec.protocol,{calls:staged.protocol.calls,tokens:staged.protocol.tokens,reviews:staged.protocol.reviews});
     }
     const checked = staged.review!;
@@ -430,7 +441,7 @@ export async function finalReview<
       if (passages?.gaps.length) {
         hints.push("Re-read the flagged passages. Restore omitted duties and quote technical punctuation exactly. Explain nonbinding text in review.passages. Ask only for an essential user decision that the sources cannot resolve.");
       }
-      if(repair(scope?"scope":"readiness",hints))continue;
+      if(repair(scope?"scope":disputed?"strategy":"readiness",hints))continue;
     }
     if (attempt > 0) {
       state.retried = retry;

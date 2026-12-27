@@ -61,6 +61,7 @@ export async function reviewStrategies(
     p.seal = core(s);
   }
   const separate = process.env.RELAY_REVIEW_METHODS === "1";
+  const disputed = new Set<string>();
   const edgeOwners = new Set<string>();
   const critical = [],
     issues: string[] = [];
@@ -206,7 +207,10 @@ export async function reviewStrategies(
           const {verdict}=found[0];
           const empty=/^(?:empty[.]?)?$/i.test(problem.trim());
           if (verdict==="accepted" && empty) accepted.push(reviewKey(row));
-          else if (verdict==="needs_revision" && !empty) issues.push(row.id+" · "+problem.trim());
+          else if (verdict==="needs_revision" && !empty) {
+            disputed.add(row.id);
+            issues.push(row.id+" · "+problem.trim());
+          }
           else throw Error("Inconsistent independent strategy verdict.");
         }
         remaining = missing;
@@ -217,5 +221,6 @@ export async function reviewStrategies(
   if (issues.length && s.review?.readiness) {
     s.review.readiness.repair.push(...new Set(issues));
     s.review.readiness.state = "retry";
+    if (disputed.size === issues.length) return [...disputed];
   }
 }

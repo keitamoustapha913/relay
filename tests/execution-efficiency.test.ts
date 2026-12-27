@@ -344,3 +344,20 @@ test("scope corrections confirm only same-position reviewed cases with retained 
   assert.throws(()=>patch.expand({requirements:[{retain:1}],review}),/Rewrite/);
   assert.throws(()=>patch.expand({requirements,review:{decisions:[{confirm:1},{confirm:2}]}}),/Rewrite/);
 });
+
+test("independent review corrections cannot confirm disputed or joint entries",async()=>{
+  const {planReviewFields}=await import("../src/goals/meaning.ts");
+  const format={properties:planReviewFields([]),required:["requirements","review"]};
+  const previous={...old,review:{
+    scenarios:[{targets:[1],example:"same"},{targets:[1,2],example:"joint"}],
+    decisions:[{targets:[2],inputs:["A2"]}]
+  }};
+  const patch=correction(format,previous,false,[2])!;
+  const requirements=[{retain:1},{retain:2}];
+  const scenarios=[{confirm:1},{targets:[1,2],example:"changed"}];
+  assert.deepEqual(patch.expand({requirements,review:{scenarios}}).review.scenarios,
+    [previous.review.scenarios[0],scenarios[1]]);
+  assert.throws(()=>patch.expand({requirements,review:{scenarios:[{confirm:1},{confirm:2}]}}),/Rewrite/);
+  assert.throws(()=>patch.expand({requirements,review:{decisions:[{confirm:1}]}}),/Rewrite/);
+  assert.equal(correction(format,previous,false,[3]),undefined);
+});
