@@ -669,3 +669,36 @@ These are single paired observations per report. They measure review only.
 A separate offline replay of the archived median case order estimated
 26 to 20 packets under forced expansion. The automatic selector excludes
 those deeper behavior checks, so the estimate does not describe the default.
+
+### Combining final discovery with a complete file read
+
+The existing joint review path can now use a verified Relay file snapshot
+even with a short history of successful commands. The discovery scan
+must see that same file as the sole changed file in full. Checks must
+share that direct read. Failures, interruptions, unrelated changes,
+isolated workers, overlapping actions and complex command histories
+keep the requests separate. Existing scope, risk, completeness and
+18,000-character limits remain. The combined reviewer is independent
+of the worker, but the two assessments share a model call. Disputed
+findings still go to a fresh reviewer.
+
+Run `node benchmark/file-review.ts --live` for the [paired probe](file-review.json).
+It uses real files and cat output, synthetic worker success reports
+and command history, and a live read-only Luna inspector. The first
+trial exposed a combined finding that cited a whole multiline field,
+which failed the single-line check. The final implementation uses the
+same indexed evidence for both paths and includes the exact short file
+text to preserve whitespace. Invalid findings get one fresh correction
+then remain pending if still invalid.
+
+| Three files | Calls | Tokens | Seconds | Correct accepted | Defects confirmed |
+|---|---:|---:|---:|---:|---:|
+| Separate | 8 | 37065 | 66.226 | 1/1 | 2/2 |
+| Combined | 5 | 26692 | 48.682 | 1/1 | 2/2 |
+
+The reversed lines and missing final newline each led to a confirmed
+discovery violation. Both invalidated the earlier checks for their
+requirement, which is why they are marked outdated. Neither path left a
+pending inspection. The order of the two conditions was reversed for
+the out-of-order file. This is one trial per file and measures only the
+review stage. The previous one-line guide campaign was not rerun here.

@@ -1,0 +1,123 @@
+[
+  {
+    "joined": false,
+    "value": "Ready\nOffline\n",
+    "failedHistory": false,
+    "sizes": [
+      6668,
+      2668
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 9503,
+    "ms": 17241,
+    "states": [
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "issues": 0,
+    "pending": false,
+    "limited": false
+  },
+  {
+    "joined": true,
+    "value": "Ready\nOffline\n",
+    "failedHistory": false,
+    "sizes": [
+      9572
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 6073,
+    "ms": 11252,
+    "states": [
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "issues": 0,
+    "pending": false,
+    "limited": false
+  },
+  {
+    "joined": true,
+    "value": "Offline\nReady\n",
+    "failedHistory": false,
+    "sizes": [
+      9572,
+      3232
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 10305,
+    "ms": 17428,
+    "states": [
+      "outdated",
+      "outdated",
+      "outdated"
+    ],
+    "issues": 1,
+    "pending": false,
+    "limited": false
+  },
+  {
+    "joined": false,
+    "value": "Offline\nReady\n",
+    "failedHistory": false,
+    "sizes": [
+      6668,
+      2668,
+      3268
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 13767,
+    "ms": 23529,
+    "states": [
+      "outdated",
+      "outdated",
+      "outdated"
+    ],
+    "issues": 1,
+    "pending": false,
+    "limited": false
+  },
+  {
+    "joined": false,
+    "value": "Ready\nOffline",
+    "failedHistory": false,
+    "sizes": [
+      6270,
+      2666,
+      3233
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 13795,
+    "ms": 25456,
+    "states": [
+      "outdated",
+      "outdated",
+      "outdated"
+    ],
+    "issues": 1,
+    "pending": false,
+    "limited": false
+  },
+  {
+    "joined": true,
+    "value": "Ready\nOffline",
+    "failedHistory": false,
+    "sizes": [
+      9172,
+      3214
+    ],
+    "model": "gpt-6-luna",
+    "tokens": 10314,
+    "ms": 20002,
+    "states": [
+      "outdated",
+      "outdated",
+      "outdated"
+    ],
+    "issues": 1,
+    "pending": false,
+    "limited": false
+  }
+]

@@ -1,3 +1,4 @@
+import type { ReviewHistory } from "../runtime/journal.ts";
 import type { Inspector } from "./inspection.ts";
 import { metric } from "./performance.ts";
 
@@ -9,13 +10,59 @@ export function jointEligible<T extends object>(schema: T) {
   return schema;
 }
 
+// A worker's claim or command label cannot establish file provenance.
+// Only the internal snapshot reader supplies a file identity here.
+const files = new WeakMap<object, string>();
+export function snapshotReview<T extends object>(
+  schema: T,
+  batch: { snapshotFile?: string }[],
+  history?: ReviewHistory,
+) {
+  const file = batch[0]?.snapshotFile;
+  if (
+    file &&
+    history?.length &&
+    batch.every((job) => job.snapshotFile === file) &&
+    history.every(
+      (h) =>
+        h.state === "completed" &&
+        h.exit === 0 &&
+        !h.overlap &&
+        !h.worker &&
+        !h.strategy &&
+        !h.transitions?.length &&
+        !h.exact &&
+        (!h.outcome || h.outcome === "direct") &&
+        (!h.changes ||
+          h.changes.every(
+            (change) =>
+              change === "created " + file || change === "modified " + file,
+          )),
+    )
+  ) {
+    files.set(schema, file);
+  }
+  return schema;
+}
+
 // One fresh reviewer, two disjoint result sets. Never supply worker feature
 // reports to discovery, or reuse a result across snapshots or disagreements.
-export function jointInspection(read: Inspector, discovery: string, schema: object) {
+export function jointInspection(
+  read: Inspector,
+  discovery: string,
+  schema: object,
+  singleFile?: string,
+) {
   let findings: string | undefined,
     attempted = false;
   const evidence: Inspector = async (prompt, signal, reviewSchema) => {
-    if (attempted || !reviewSchema || !eligible.has(reviewSchema) || prompt.length + discovery.length > 18000)
+    if (
+      attempted ||
+      !reviewSchema ||
+      (!eligible.has(reviewSchema) &&
+        (!singleFile || files.get(reviewSchema) !== singleFile)) ||
+      prompt.length + discovery.length > 18000
+    )
       return read(prompt, signal, reviewSchema);
     attempted = true;
     const result = await read(
@@ -36,7 +83,10 @@ export function jointInspection(read: Inspector, discovery: string, schema: obje
     // and rejection. Missing discovery still needs its own fresh assessment.
     try {
       const row = JSON.parse(result.response);
-      if (Array.isArray(row.discovery?.findings) && Array.isArray(row.evidence?.reviews)) {
+      if (
+        Array.isArray(row.discovery?.findings) &&
+        Array.isArray(row.evidence?.reviews)
+      ) {
         findings = JSON.stringify(row.discovery);
         return { ...result, response: JSON.stringify(row.evidence) };
       }

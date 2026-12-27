@@ -1,5 +1,5 @@
 import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
-import { jointEligible } from "./joint-inspection.ts";
+import { jointEligible, snapshotReview } from "./joint-inspection.ts";
 import {workspaceComparison} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
@@ -678,7 +678,7 @@ export async function evaluateMethods(
     audit.confidence = v.basis === "alternative" || v.basis === "both" ? "high" : "supported";
     if (!accepted(audit)) audit.confidence = "limited";
   }
-  type Job = { journal: boolean; edge: boolean; key: string; family: string; data: string; targets: Audit[] };
+  type Job = { snapshotFile?: string; journal: boolean; edge: boolean; key: string; family: string; data: string; targets: Audit[] };
   const jobs = new Map<string, Job>();
   const literal = literalFile(spec, project);
   const sealed = spec.protocol?.seal && spec.protocol.seal === core(spec);
@@ -1154,7 +1154,13 @@ export async function evaluateMethods(
       state.reused++;
       continue;
     }
-    jobs.set(key, { journal: !!journalRead, edge, data, key, family: pattern, targets: [audit] });
+    // A native read receipt must come from Relay itself. A worker command
+    // with an identical name or a historical ledger cannot qualify.
+    const snapshotFile = sealed && directRead?.artifact && !journalRead && !batch &&
+      !alt && !failure && !primary.gaps.length && !original?.problem &&
+      audit.run?.events[0]?.channel === "Relay file snapshot" &&
+      project.files.get(directRead.artifact) === directRead.output ? directRead.artifact : undefined;
+    jobs.set(key, { snapshotFile, journal: !!journalRead, edge, data, key, family: pattern, targets: [audit] });
   }
   const pending = [...jobs.values()];
   const queue = factsFor && spec.protocol && performanceMode("av") && pending.length>1
@@ -1224,6 +1230,7 @@ export async function evaluateMethods(
         const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote);
         const compare = process.env.RELAY_LINE_HINTS === "1" || (automatic && batch.length > 1 && payload.length > standardReviewLimit);
         const hints = quote && compare ? lineHints(selection) : "";
+        if (!compact && !repair && !hint) snapshotReview(schema, selection, history);
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
           prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + hints + hint + body,

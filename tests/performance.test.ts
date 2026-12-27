@@ -206,3 +206,51 @@ test("discovery IDs and observation numbers stay bound to the current snapshot",
   assert.ok(!("enum" in first.quote));
   assert.deepEqual(inspectionSchema.properties.findings.items.properties.requirement, { type: "string" });
 });
+
+test("only the same complete file and uncomplicated execution can share a discovery read", async () => {
+  const { snapshotReview } = await import("../src/goals/joint-inspection.ts");
+  const file = {snapshotFile:"status.txt"};
+  const good = {tool:"shell",state:"completed" as const,exit:0,changes:["created status.txt"]};
+  async function check(items: Parameters<typeof snapshotReview>[1], history: Parameters<typeof snapshotReview>[2], actual?:string) {
+    const schema = snapshotReview({},items,history);
+    let joined = false;
+    const review = jointInspection(async prompt=>{
+      joined=prompt.includes("DISCOVERY");
+      return {response:'{"discovery":{"findings":[]},"evidence":{"reviews":[]}}',tokens:1};
+    },"original observations",{},actual);
+    await review.evidence("actual evidence",new AbortController().signal,schema);
+    return joined;
+  }
+  assert.ok(await check([file,file],[good],file.snapshotFile));
+  assert.equal(await check([file],[good],"other.txt"),false);
+  assert.equal(await check([file],[good]),false);
+  assert.equal(await check([file,{}],[good],file.snapshotFile),false);
+  assert.equal(await check([file,{snapshotFile:"other.txt"}],[good],file.snapshotFile),false);
+  for(const entry of [{exit:1},{overlap:true},{worker:"other"},{strategy:"pair" as const},
+    {state:"interrupted" as const},{exact:true},{outcome:"unknown" as const},
+    {changes:["deleted status.txt"]},{changes:["modified other.txt"]}]){
+    assert.equal(await check([file],[good,{...good,...entry}],file.snapshotFile),false);
+  }
+});
+
+test("a malformed shared discovery gets one separate correction and preserves exact file endings", async t => {
+  const {fileReviewTrial}=await import("../benchmark/file-review.ts");
+  const prior=process.env.RELAY_PERFORMANCE;
+  t.after(()=>{if(prior===undefined)delete process.env.RELAY_PERFORMANCE;else process.env.RELAY_PERFORMANCE=prior;});
+  process.env.RELAY_PERFORMANCE="both";
+  for(const recover of [false,true]){
+    const prompts:string[]=[];
+    const result=await fileReviewTrial(true,"Ready\nOffline",false,async p=>{
+      prompts.push(p);
+      const invalid = {findings:[{line:99,requirement:"R001",result:"violation",reason:"Invalid citation"}]};
+      const payload=prompts.length===1 ? {discovery:invalid,evidence:{reviews:[]}} : recover ? {findings:[]} : invalid;
+      return {response:JSON.stringify(payload),tokens:1};
+    });
+    assert.equal(prompts.length,2);
+    assert.match(prompts[0],/DISCOVERY/);
+    assert.ok(prompts[0].includes('Exact observed text, including line endings: ["status.txt","Ready\\nOffline"]'));
+    assert.match(prompts[1],/Use only listed line indices/);
+    assert.doesNotMatch(prompts[1],/EVIDENCE\n/);
+    assert.equal(result.pending,!recover);
+  }
+});

@@ -521,9 +521,40 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
     const discoveryText = instruction + "\n" + context + "\nObservations: " + JSON.stringify(observations);
     const discoveryFormat=allowJoint && performanceMode("aw")
       ? boundedDiscovery(excerpts,ids) : discoverySchema(excerpts);
+    const singleFile = changed === 1 && sources[0].kind !== "removed" &&
+      now.files.get(sources[0].artifact) === sources[0].text ? sources[0].artifact : undefined;
+    // Where there are no category rules, cite a witnessed line by index.
+    // Relay supplies the exact source and text instead of asking the SDK to retype JSON.
+    const indexed = (ledgerRead || history?.length) && !hasScopes(spec) && !labels.size;
+    const lines = indexed ? excerpts.flatMap((e, source) =>
+      e.text.split(/\r?\n/).flatMap(line => line.match(/.{1,480}/gs)??[])
+        .filter(quote=>quote.trim()).map(quote=>({source,quote}))) : [];
+    function issueSchema(disputed?:Finding[]) {
+      const eligible = disputed ? new Set(disputed.map(f=>f.requirement)) : ids;
+      const indices = lines.flatMap((l,i)=>!disputed || disputed.some(f=>f.source===l.source) ? [i] : []);
+      const properties = {
+        line:{type:"integer",enum:indices}, requirement:{type:"string",enum:[...eligible]},
+        result:{type:"string",enum:["violation","uncertain","resolved"]}, reason:{type:"string",minLength:1,maxLength:480},
+      };
+      return {type:"object",additionalProperties:false,required:["findings"],properties:{
+        findings:{type:"array",items:{type:"object",additionalProperties:false,
+          required:Object.keys(properties),properties}}
+      }};
+    }
+    const useLines = lines.length > 0 && lines.length <= 200 &&
+      lines.every(l => !/[\x00-\x1f\x7f-\x9f]/.test(l.quote));
+    const query = useLines
+      ? instruction.split("For each distinct finding")[0] +
+        "Report only demonstrated violations or material uncertainty. Return empty findings when none. Cite a zero-based line index and eligible requirement. " +
+        (ledgerRead ? "Relay supplies the current receipt IDs, initial IDs if known, and batchRuns for exact requested commands only. corroboratedEffects supports recorded outcomes only, never exact commands. An interrupted attempt with no commit before a retry is resolved when exactly one commit follows." : "Check the actual deliverables against the request. Count all occurrences including identical lines. Distinguish starts from successes. A paused attempt is not a failure of a requirement if the requested total is achieved. Repeated commands may be legitimate. Tool status alone cannot prove success or failure of a requirement.") +
+        " Mark resolved concerns resolved. Reserve uncertain for a specific remaining material gap. During ongoing work, unfinished items alone are not violations." +
+        "\n" + context +
+        (singleFile && sources[0].text.length <= 1600 ? "\nExact observed text, including line endings: " + JSON.stringify([singleFile,sources[0].text]) : "") +
+        "\nIndexed evidence: " + JSON.stringify(lines.map((l,i) => [i,excerpts[l.source].artifact,l.quote]))
+      : discoveryText;
     const joint = defer && complete && !s.limited && changed && !large &&
         !tools.some(t=>t.failed || t.incomplete) && !spec.regression?.limited
-      ? jointInspection(read,discoveryText,discoveryFormat) : undefined;
+      ? jointInspection(read,query,useLines ? issueSchema() : discoveryFormat,singleFile) : undefined;
     if (defer) await assess(joint?.evidence ?? read);
     const certificate =
       complete &&
@@ -567,54 +598,29 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
       return;
     }
     modes = undefined;
-    // Where there are no category rules, cite a witnessed line by index.
-    // Relay supplies the exact source and text instead of asking the SDK to retype JSON.
-    const indexed = (ledgerRead || history?.length) && !hasScopes(spec) && !labels.size;
-    const lines = indexed ? excerpts.flatMap((e, source) =>
-      e.text.split(/\r?\n/).flatMap(line => line.match(/.{1,480}/gs)??[])
-        .filter(quote=>quote.trim()).map(quote=>({source,quote}))) : [];
-    function issueSchema(disputed?:Finding[]) {
-      const eligible = disputed ? new Set(disputed.map(f=>f.requirement)) : ids;
-      const indices = lines.flatMap((l,i)=>!disputed || disputed.some(f=>f.source===l.source) ? [i] : []);
-      const properties = {
-        line:{type:"integer",enum:indices}, requirement:{type:"string",enum:[...eligible]},
-        result:{type:"string",enum:["violation","uncertain","resolved"]}, reason:{type:"string",minLength:1,maxLength:480},
-      };
-      return {type:"object",additionalProperties:false,required:["findings"],properties:{
-        findings:{type:"array",items:{type:"object",additionalProperties:false,
-          required:Object.keys(properties),properties}}
-      }};
-    }
-    const useLines = lines.length > 0 && lines.length <= 200 &&
-      lines.every(l => !/[\x00-\x1f\x7f-\x9f]/.test(l.quote));
-    const query = useLines
-      ? instruction.split("For each distinct finding")[0] +
-        "Report only demonstrated violations or material uncertainty. Return empty findings when none. Cite a zero-based line index and eligible requirement. " +
-        (ledgerRead ? "Relay supplies the current receipt IDs, initial IDs if known, and batchRuns for exact requested commands only. corroboratedEffects supports recorded outcomes only, never exact commands. An interrupted attempt with no commit before a retry is resolved when exactly one commit follows." : "Check the actual deliverables against the request. Count all occurrences including identical lines. Distinguish starts from successes. A paused attempt is not a failure of a requirement if the requested total is achieved. Repeated commands may be legitimate. Tool status alone cannot prove success or failure of a requirement.") +
-        " Mark resolved concerns resolved. Reserve uncertain for a specific remaining material gap. During ongoing work, unfinished items alone are not violations." +
-        "\n" + context + "\nIndexed evidence: " + JSON.stringify(lines.map((l,i) => [i,excerpts[l.source].artifact,l.quote]))
-      : discoveryText;
     let received=false;
     const ask = async (extra: string, disputedFindings?:Finding[]) => {
       signal.throwIfAborted();
       received=false;
       const shared=!extra && joint?.findings();
-      if(shared){received=true;return parse(shared,excerpts,ids,labels);}
       let correction = "";
       for (;;) {
-        const finish=timer("inspection.discovery");
-        s.calls++;
-        const result = await read(
-          query + extra + correction,
-          AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-          useLines ? issueSchema(disputedFindings) : discoveryFormat,
-        );
+        let response = !correction && shared;
+        if (!response) {
+          const finish=timer("inspection.discovery");
+          s.calls++;
+          const result = await read(
+            query + extra + correction,
+            AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+            useLines ? issueSchema(disputedFindings) : discoveryFormat,
+          );
+          finish({tokens:result.tokens});
+          charge(s, extra ? "disagreement" : "discovery", result);
+          response=result.response;
+        }
         received=true;
-        finish({tokens:result.tokens});
-        charge(s, extra ? "disagreement" : "discovery", result);
         signal.throwIfAborted();
         try {
-          let response = result.response;
           if (useLines) {
             const {findings} = JSON.parse(response);
             if (!Array.isArray(findings)) throw Error("Invalid findings");
