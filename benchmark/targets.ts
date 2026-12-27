@@ -117,6 +117,7 @@ type Row = Attempt & {
   category: string;
   complexity: string;
   timing?: ReturnType<typeof profile>;
+  legacy?: { checks: number; failures: string[] };
 };
 export function targets(rows: Row[], audit: Record<string, number> = {}) {
   const m = milestones(rows);
@@ -130,6 +131,13 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
     "quality.correct",
     m.correct >= 98 && e.relay.correct >= e.codex.correct,
   );
+  // Count an existing-project trial as preserved only if all its old
+  // interface probes pass. Keep the independent campaign audit mandatory.
+  const existing = rows.filter(r=>r.category==="existing" && r.mode==="relay");
+  const preserved = existing.filter(({legacy})=>legacy &&
+    Number.isSafeInteger(legacy.checks) && legacy.checks > 0 &&
+    Array.isArray(legacy.failures) && !legacy.failures.length).length;
+  if (existing.length) check("quality.measuredPreservation",100*preserved >= 99*existing.length);
   check("verification.incorrect", m.incorrect === 0);
   check("autonomy.completion", m.completion >= 95);
   check("autonomy.preapproval", m.planningFailures <= 1);
@@ -237,6 +245,7 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
   return {
     score,
     byCategory,
+    existingBehavior: { trials: existing.length, preserved },
     failed,
     missing,
     eligible: score >= 95 && !failed.length && !missing.length,

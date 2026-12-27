@@ -1,6 +1,6 @@
 import {reviewActivity} from "./review-activity.ts";
 import {planningReads,scopedWorker} from "./planning-reads.ts";
-import { boundaries } from "./boundaries.ts";
+import { boundaries, legacyCalls } from "./boundaries.ts";
 import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
 import { reportActivity, toolActivity, activityProfile, inspectionRounds, completionCounts, profile, efficiencyReport } from "./profile.ts";
@@ -181,6 +181,7 @@ function report(dir: string) {
     const cwd = join(dir, a.run);
     const { failures, unexpected } = verifyTask(task, cwd, a.stream, a.elapsedMs);
     const extra = "examples" in task ? boundaries(task,cwd) : undefined;
+    const legacy = "examples" in task ? legacyCalls(task,cwd) : undefined;
     if (a.stream) {
       if (streamHashes.has(a.task) && streamHashes.get(a.task) !== a.stream.hash)
         throw Error("Stream inputs differ");
@@ -208,7 +209,8 @@ function report(dir: string) {
       planningReads: timing ? planningReads(sessions.get(cwd)!) : undefined,
       approvalWaitMs: timing?.approval ?? 0,
       ...measured,
-      quality: !failures.length && !unexpected.length && !extra?.failures.length,
+      quality: !failures.length && !unexpected.length && !extra?.failures.length && !legacy?.failures.length,
+      legacy,
       boundaries:extra,
       failures,
       unexpected,

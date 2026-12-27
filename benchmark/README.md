@@ -1222,3 +1222,7 @@ At 68ab1c0, repeat the worker input trial with RELAY_GUARDED_STEP=1. The planner
 | [Concurrent Codex](sort-guarded.json) | — | 11 | 159053 | 46.568 | 3/3 |
 
 All three worker scripts rejected changed bytes before writing, counted original values and performed a separate readback. Two scripts reopened the target for writing. This is not atomic concurrency protection. These sequential trials reduced total tokens by 15.4% and elapsed time by 3.7%. The experiment stays optional pending broader tests. Against concurrent CLI the ratios remain 2.12× tokens, 6.50× time and 1.91× requests.
+
+### Existing behavior checks
+
+Each existing-project implementation also runs four calls using the original interface in a separate sandbox. The 20 expected results cover all five projects and are checked against both the untouched fixtures and reference solutions in the automated suite. A join implementation that discards empty strings passes the original feature examples but fails the new checks. Missing evidence, an execution error or any failed example leaves that trial without demonstrated preservation. The measured preservation gate requires at least 99% of existing-project Relay trials to preserve all old calls, alongside the independent campaign audit. The probes cannot establish preservation for every possible input.

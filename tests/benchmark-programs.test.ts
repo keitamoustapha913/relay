@@ -50,3 +50,21 @@ test("Distinguish overflow and underflow from ordinary median examples",async()=
     assert.deepEqual(boundaries(task,dir)?.failures,["positive overflow","negative overflow","unequal large values"]);
   }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+test("legacy checks accept the original projects and catch a regression missed by the added feature examples",async()=>{
+  const {legacyCalls}=await import("../benchmark/boundaries.ts");
+  const dir=mkdtempSync(join(tmpdir(),"relay-legacy-"));
+  try{
+    for(const task of programs.filter(t=>t.category==="existing")){
+      for (const files of [task.initial,task.correct]){
+        for(const [name,text] of Object.entries(files))writeFileSync(join(dir,name),text);
+        assert.deepEqual(legacyCalls(task,dir),{checks:4,failures:[]},task.id);
+      }
+      if(task.id==="join"){
+        writeFileSync(join(dir,"main.cjs"),task.correct["main.cjs"].replace("map(helper)","map(helper).filter(Boolean)"));
+        assert.deepEqual(verifyProgram(task,dir).failures,[]);
+        assert.deepEqual(legacyCalls(task,dir)?.failures,["empty items"]);
+      }
+    }
+  }finally{rmSync(dir,{recursive:true,force:true})}
+});

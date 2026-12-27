@@ -29,6 +29,7 @@ const rows =
             output: 30,
             requests: 3,
             quality: true,
+            legacy: category==="existing" ? {checks:4,failures:[] as string[]} : undefined,
             status: "done" as const,
             timing: { planning: 20, worker: 65, inspection: 15, approval: 0 },
           })),
@@ -103,4 +104,15 @@ test("a perfect external audit cannot hide a category with low autonomous succes
   });
   assert.deepEqual(assessment.failed, ["general.measured.simple"]);
   assert.equal(assessment.eligible, false);
+});
+
+test("missing and failed original behavior probes override a perfect preservation audit",()=>{
+  for (const legacy of [undefined,{checks:0,failures:[]},{checks:4,failures:["empty items"]}]) {
+    const changed=structuredClone(rows);
+    changed.find(r=>r.mode==="relay" && r.category==="existing")!.legacy=legacy;
+    const result=targets(changed,audit);
+    assert.deepEqual(result.existingBehavior,{trials:15,preserved:14});
+    assert.ok(result.failed.includes("quality.measuredPreservation"));
+    assert.equal(result.eligible,false);
+  }
 });
