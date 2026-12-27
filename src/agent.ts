@@ -666,7 +666,9 @@ relay --version        Show the installed version`);
     }
     function saveRun(id: string) {
       if (!ordinary) saveGoal(id, goal);
-      track(goal,goal.status === "done" || goal.status === "blocked" ? goal.status : "running",pause);
+      // A completed worker can still be processing usage, compaction or chat.
+      // Publish done only on the synchronous return path after the last input check.
+      track(goal,goal.status === "blocked" ? "blocked" : "running",pause);
     }
     const controller = new AbortController();
     const guard=protection(home,backend,goal.reportRun!);
@@ -1032,11 +1034,12 @@ relay --version        Show the installed version`);
           return showGoal(goal);
         }
         // Re-evaluate the saved checkpoint before delegating any work.
-        if (completion(goal).state==="clear") {
+        if (!messages.pending.length && completion(goal).state==="clear") {
           goal.status="done";
           checkCompletion(goal);
           if((goal as Goal).status!=="continue"){
             saveRun(thread.id);
+            if (goal.status==="done") track(goal,"done");
             return showGoal(goal);
           }
         }
@@ -1050,7 +1053,7 @@ relay --version        Show the installed version`);
         messages.tokens=totalTokens(messages.roles);
         const save=()=>thread.id ? saveRun(thread.id) : track(goal,"paused");
         try {
-          await execute(goal,{checkpoint:async()=>{
+          const runSchedule = () => execute(goal,{checkpoint:async()=>{
             log.reconcile();
             goal.checkpointActivity=log.progress.activity??0;
             delete goal.reconciled;
@@ -1064,7 +1067,15 @@ relay --version        Show the installed version`);
               saveRun(id);
             },
             save,previousTokens:context?.total ?? stats.plannerTokens});
-          await saveName();
+          do {
+            await runSchedule();
+            await saveName();
+            await refreshUsage();
+          } while (!controller.signal.aborted && goal.status === "done" && messages.pending.length);
+          if (!controller.signal.aborted && goal.status === "done") {
+            track(goal,"done");
+            return showGoal(goal);
+          }
         } catch (error) {
           if (!controller.signal.aborted) {
             goal.status="blocked";
@@ -1454,7 +1465,13 @@ relay --version        Show the installed version`);
         const roles=usage?.roles??messages.roles;
         if (pair && roles && goal.status !== "continue") terminalOutput.log(splitLabel(roles));
         if (!ordinary && goal.status === "blocked") terminalOutput.log("Use /goal resume [guidance] when ready.");
-        if(goal.autonomous&&messages.pending.length){goal.status="continue";continue;}
+        if(messages.pending.length && (goal.autonomous || goal.status==="done")){
+          goal.status="continue";
+          if(pair) pair.ready=false;
+          saveRun(thread.id);
+          continue;
+        }
+        if (goal.status==="done") track(goal,"done");
         if (goal.status !== "continue") return;
         if (stalled >= 4) {
           terminalOutput.log("Several attempts made no verifiable progress. Pausing to avoid repeating the same work.");

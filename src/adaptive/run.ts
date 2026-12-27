@@ -103,6 +103,7 @@ export async function execute(goal: Goal, ctx: Context) {
   goal.status = "continue";
   async function finish() {
     await ctx.inspectChanges?.([],true);
+    if (messages.pending.length) return;
     goal.status="done";
     checkCompletion(goal);
     save();
@@ -110,6 +111,7 @@ export async function execute(goal: Goal, ctx: Context) {
   while (!signal.aborted) {
     if(evidence.every(Boolean)&&!state.execution?.finding&&!messages.pending.length){
       await finish();
+      if (messages.pending.length && ctx.beforeWork) continue;
       if(goal.status!=="continue"||evidence.every(Boolean))return;
     }
     const priorPlannerTokens=stats.plannerTokens;

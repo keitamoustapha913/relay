@@ -273,6 +273,26 @@ test("parallel handoff saves both results and resumes at integration", async (t)
   assert.equal(resumed.adaptive!.calls, 3);
   assert.equal(resumed.adaptive!.builderTokens, 300);
   assert.equal(resumed.step, 4);
+  // A correction may arrive after all builders finish, during final inspection.
+  const pending: string[] = [];
+  const order: string[] = [];
+  await execute(resumed, {
+    ...context, signal: new AbortController().signal,
+    messages: {...context.messages,pending},
+    async inspectChanges(_, final) {
+      assert.equal(final, true);
+      if (!order.length) pending.push("Late clarification");
+      order.push("inspect");
+    },
+    async beforeWork() {
+      assert.equal(pending.shift(), "Late clarification");
+      order.push("review");
+      return true;
+    },
+    save() { order.push(resumed.status); },
+  });
+  assert.deepEqual(order, ["inspect", "review", "inspect", "done"]);
+  assert.equal(resumed.adaptive!.calls, 3);
 });
 
 test("paused edits stay private and require the same project, assignment and allowed files", t => {
