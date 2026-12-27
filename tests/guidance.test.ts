@@ -413,6 +413,10 @@ test("focused initial review retains both readings and expands for ambiguity, ri
   process.env.RELAY_FOCUSED_REVIEW="1";
   const short=reviewGuide(g,draft,true,reading,[]);
   assert.ok(short.length<full.length);
+  for (const guide of [short, full, reviewGuide(g,draft,true,reading,["logic"])]) {
+    assert.match(guide, /consistent field names/);
+    assert.match(guide, /attempts from actual effects/);
+  }
   for(const term of ["A1","B1","Independent wording",strategyGuide,"review.scenarios","review.passages","review.decisions"])
     assert.ok(short.includes(term),term);
   assert.ok(reviewGuide(g,draft,true,reading,["logic"]).includes(logicGuide));
