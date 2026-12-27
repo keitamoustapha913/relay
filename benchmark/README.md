@@ -1615,3 +1615,21 @@ instead of the first sorted member R003. The same replay selected R008
 for the charge cap, which still needs separate treatment for the
 above-cap scenario. The named result contradiction checks and primary rule
 selection postdate the trials. No live passes are inferred from replay.
+
+### Bounded results and extended planning
+
+Offline replay of the three saved charge-cap scenarios from quota-measurements
+used synthetic observations. All three required the before and after fields.
+215 cents becoming 200 passed the measurement check, while returning 215
+failed. This tests measurement handling only. It does not establish that
+a worker observed either value or that the goal completed.
+
+[One planning-only probe](quota-brief.json) used the quota-measurements
+options plus RELAY_BRIEF_PLAN=1 and temporarily appended planningAdvice
+on extended initial proposals too (in autonomous.ts allow the existing
+brief-plan flag to bypass the extended-detail advice omission). The plan
+reached approval in 274.145 seconds and 114,340 tokens. The first detailed
+proposal used 32,841 characters and a repair added 11,187. Prior planning
+times were 221.556, 422.964 and 222.507 seconds. The extra advice was
+removed after the probe. This single combined experiment cannot isolate
+the effect of either instruction or establish a speed gain.
