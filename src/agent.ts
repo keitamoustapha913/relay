@@ -1,3 +1,4 @@
+import { exactExecution } from "./goals/exact-execution.ts";
 import {compactionResult,ContextStall,recoveryInput} from "./codex/pressure.ts";
 import {efficiency,eligible,contextChoice,batchWork,gapBrief,recoveryKey} from "./goals/efficiency.ts";
 import {evidenceMode} from "./goals/evidence-mode.ts";
@@ -1272,7 +1273,16 @@ relay --version        Show the installed version`);
             const startingText = !worker && process.env.RELAY_EDIT_SOURCE !== "0" ? editor.startingText() : "";
             prepared.packet.push({type:"text",text:editor.guide()+startingText});
           }
-          turn = await goalTurn(cli, worker, settings, planning ? undefined : folder, prepared.packet, controller.signal,
+          const localExact = process.env.RELAY_EXACT_EXECUTION==="1" && process.env.RELAY_EXACT_PROPOSAL==="1" &&
+            selective && covered && recall && expand && !monitor && !editor && !folder && !failures &&
+            !messages.pending.length && mode==="workspace" && settings.sandboxMode==="workspace-write" &&
+            goal.autonomous?.plannedAccess===goalAccess(goal) && eligible(goal) && !dual.length &&
+            direct.length===offer?.length;
+          const localTurn = localExact ? await exactExecution(goal,direct,controller.signal).then(result=>{
+            if(result){ endWork(); progress.stop(); }
+            return result;
+          },error=>{ endWork(); progress.stop(); throw error; }) : undefined;
+          turn = localTurn ?? await goalTurn(cli, worker, settings, planning ? undefined : folder, prepared.packet, controller.signal,
             messages, id => {
               actual=id;
               if(selective && worker && id!==worker) throw Error("Unexpected worker session.");

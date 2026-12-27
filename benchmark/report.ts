@@ -1,5 +1,5 @@
 import {usageAudit} from "./usage-audit.ts";
-import {savedAudit} from "./saved-audit.ts";
+import {savedAudit,localExecutionAudit} from "./saved-audit.ts";
 import {entries,many} from "./many-fixture.ts";
 import {reviewActivity} from "./review-activity.ts";
 import {planningReads,scopedWorker} from "./planning-reads.ts";
@@ -197,10 +197,15 @@ function report(dir: string) {
     if (a.mode === "relay" && a.status === "done" && !completion)
       throw Error("Completion lacks final recorded check totals for " + a.run);
     const measured = usage(a, sessions.get(cwd)!);
-    if (a.mode === "relay" && (!measured.byRole.planner || (a.status === "done" && !measured.byRole.worker)))
+    const localWorker = a.mode==="relay" && a.status==="done" && !measured.byRole.worker &&
+      a.options?.RELAY_EXACT_EXECUTION==="1" && a.permissions==="workspace-write" && completion &&
+      log.includes('relay-metric {"stage":"worker.localExact"') &&
+      localExecutionAudit(cwd,task.prompt,a.start,a.start+a.elapsedMs,completion.checks);
+    if (a.mode === "relay" && (!measured.byRole.planner || (a.status === "done" && !measured.byRole.worker && !localWorker)))
       throw Error("Missing required session log");
     return {
       ...a,
+      ...(localWorker ? {localWorker:true} : {}),
       category: task.category,
       supplemental: task === many || undefined,
       complexity: task.complexity,

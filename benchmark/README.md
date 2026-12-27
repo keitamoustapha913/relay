@@ -1746,3 +1746,34 @@ reopened with ten checks passed and zero gaps. The earlier series is
 historical and worker request counts also changed. The 54% reduction in
 observed planning time does not establish a general speed gain. Fresh input
 remains 107,910 tokens versus 10,540 for CLI. The task misses its cost limit.
+
+### Approved exact execution
+
+Run `RELAY_SHARED_OBSERVATION=1 RELAY_SHARED_WORKFLOW=1 RELAY_LITERAL_CASES=1 RELAY_FILE_EXAMPLES=1 RELAY_EXACT_PROPOSAL=1 RELAY_EXACT_EXECUTION=1 node benchmark/run.ts guide`.
+
+This opt-in experiment retains model planning and approval. For a confirmed
+single-file contract in an empty Linux workspace where every pending check
+is direct, the existing Codex command runner creates the file exclusively
+in workspace-write mode. A separate read-only command captures actual bytes
+for the normal verification pipeline. No worker model call is made in this
+case. The benchmark only accepts the absence of a worker session when the
+option, runtime event, approved checkpoint, time range, actual file and
+every saved observation agree. Replaying all three audits with an altered
+request, wrong check count or invalid end time rejected all nine variants.
+
+| Three runs | Completed correctly | Total tokens | Uncached input | Seconds | Requests |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Prior model worker](guide-proposal.json) | 3/3 | 165960 | 107910 | 87.689 | 11 |
+| [Local execution](guide-local.json) | 3/3 | 42540 | 42303 | 24.149 | 3 |
+| [Paired CLI](guide-local.json) | 3/3 | 86124 | 10557 | 30.506 | 6 |
+
+The first development attempt checked for an empty directory inside the
+sandbox, where protected mount points were visible. It fell back to model
+execution three times (110.859 seconds total). The measured local version
+checks the actual workspace before entering the sandbox, retains exclusive
+creation inside and checks the resulting inventory again after readback.
+
+All ten checks passed in each reopened session. Recorded total tokens
+fell below the paired CLI, but fresh input was 4.01 times CLI. Planning
+took 20.682 of 24.149 seconds. The experiment misses both of those targets.
+One small task cannot establish general performance.
