@@ -1406,3 +1406,64 @@ test("two reads of a preserved code file provide one structural method and contr
     }
   } finally { rmSync(file); rmSync("caller.cjs"); }
 });
+
+test("individual review admission checks the entire numbered case against the normal budget", async () => {
+  const {reviewAdmission}=await import("../src/goals/adequacy.ts");
+  const {standardReviewLimit}=await import("../src/goals/performance.ts");
+  const data=(size:number,field="safe",count=23)=>{
+    const value={target:{test:{required:Array(count).fill("observe")}},claim:{field},output:{"1":""}};
+    value.output[1]="x".repeat(size-JSON.stringify(value).length);
+    return JSON.stringify(value);
+  };
+  assert.equal(reviewAdmission(data(12000),false),"ordinary");
+  assert.equal(reviewAdmission(data(12400),true),"extended");
+  assert.equal(reviewAdmission(data(12400),false),"oversize");
+  assert.equal(reviewAdmission(data(12400,"password=example"),true),"sensitive");
+  assert.equal(reviewAdmission(data(900,"password=example"),true),"sensitive");
+  assert.equal(reviewAdmission(data(standardReviewLimit),true),"oversize");
+  assert.equal(reviewAdmission(data(standardReviewLimit+1),true),"oversize");
+  assert.equal(reviewAdmission(data(15000,"safe",300),true),"oversize");
+});
+
+test("an exact mapped definition stays in a compact handoff and cannot conceal a missing check",async t=>{
+  const {reviewOffer,coversPlan}=await import("../src/goals/review-turn.ts");
+  const {instructions}=await import("../src/goals/autonomous.ts");
+  const {independentInspection}=await import("../src/goals/inspection.ts");
+  const {verificationGuide}=await import("../src/goals/verification.ts");
+  const prior=process.env.RELAY_DEFINITION_CONTEXT;
+  t.after(()=>{if(prior===undefined)delete process.env.RELAY_DEFINITION_CONTEXT;else process.env.RELAY_DEFINITION_CONTEXT=prior;});
+  const definition="Help means the guide.";
+  const objective=rule+" "+definition;
+  const goal:Goal={objective,references:[],step:0,status:"continue"};
+  preserve(goal);
+  const s=goal.specification!;
+  s.protocol=policy(objective);
+  applyReview(goal,[rule,definition].map((quote,i)=>({
+    text:quote,source:"P",quote,kind:i?"definition":"required",state:"specified",subject:"guide",
+    action:i?"means":"include",object:"command",condition:"",exception:"",links:[],
+    parts:[{level:"F2",method:"structure",quote,checks:[quote],strategy}],
+  })),review);
+  goal.autonomous={revisions:[],plan:{understanding:"Write help",steps:["Provide help"],needs:[],stepRules:[["R001","R002"]],stepRoots:[["R001","R002"]]}};
+  approve(goal);
+  independentInspection(root).start(goal);
+  const approved=approvedDocument(goal);
+  delete process.env.RELAY_DEFINITION_CONTEXT;
+  assert.equal(reviewOffer(goal),undefined);
+  process.env.RELAY_DEFINITION_CONTEXT="1";
+  const offer=reviewOffer(goal)!;
+  assert.ok(offer);
+  assert.ok(coversPlan(goal,offer));
+  assert.ok(instructions(goal,true).includes(definition));
+  assert.ok(instructions(goal,true).length<instructions(goal).length);
+  assert.equal(approvedDocument(goal),approved);
+  assert.ok(!coversPlan(goal,offer.slice(1)));
+  for(const entry of offer)assert.ok(verificationGuide(goal).includes(entry.id));
+  const other=structuredClone(goal);
+  other.autonomous!.plan!.stepRules=[["R001"]];
+  assert.equal(reviewOffer(other),undefined);
+  const row=s.requirements![1];
+  row.text="Help means the manual.";
+  assert.notDeepEqual(reviewOffer(goal),offer);
+  row.meaning!.kind="optional";
+  assert.equal(reviewOffer(goal),undefined);
+});

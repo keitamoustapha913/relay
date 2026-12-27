@@ -350,3 +350,22 @@ test("asking for instructions leaves the full checks available on demand", () =>
   assert.equal(ask("Relay guidance: history"), "history");
   assert.equal(reads, 1);
 });
+
+test("optional recall language keeps the full paged archive accessible", async t => {
+  const prior = process.env.RELAY_RECALL_GAPS;
+  t.after(() => {
+    if (prior === undefined) delete process.env.RELAY_RECALL_GAPS;
+    else process.env.RELAY_RECALL_GAPS = prior;
+  });
+  process.env.RELAY_RECALL_GAPS = "1";
+  const { gapGuide } = await import("../src/goals/guidance.ts");
+  const help = verificationInstructions(new Set(["F2"]), false, false, false).report;
+  for (const instruction of [gapGuide, help]) {
+    assert.ok(instruction.includes(requestLine));
+    assert.doesNotMatch(instruction, /before proceeding/);
+  }
+  const archive = "a".repeat(32000) + "Original clarification";
+  const deliver = guidanceDelivery(() => archive);
+  const ask = (text:string) => deliver({type:"agentMessage",text});
+  assert.equal(ask(requestLine)!.split("\n")[0]+ask(requestLine+" 2"),archive);
+});

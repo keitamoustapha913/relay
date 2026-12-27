@@ -147,26 +147,24 @@ export function applyReview(
     throw new ReviewValidationError("The meaning review is incomplete.");
   const limitations = [...review.limitations];
   const mismatches: string[] = [];
+  const invalidLinks: string[] = [];
   const meanings: Meaning[] = requirements.map((r, i) => {
     if (
       !kinds.includes(r?.kind) ||
       [r.subject, r.action, r.object].some((value) => value !== undefined && typeof value !== "string") ||
       typeof r.condition !== "string" ||
       typeof r.exception !== "string" ||
-      !Array.isArray(r.links) ||
-      !r.links.every(
-        (l: Meaning["links"][number]) =>
-          links.includes(l?.relation) &&
-          (l.scope === undefined || typeof l.scope === "string") &&
-          Number.isInteger(l.target) &&
-          l.target > 0 &&
-          l.target <= requirements.length &&
-          l.target !== i + 1,
-      )
+      !Array.isArray(r.links)
     )
       throw new ReviewValidationError(
         "Invalid classification or relationship for item " + (i + 1) + ".",
       );
+    for (const link of r.links) {
+      const field = !links.includes(link?.relation) || (link.scope !== undefined && typeof link.scope !== "string")
+        ? "invalid relation or scope" : !Number.isInteger(link.target) || link.target < 1 || link.target > requirements.length
+        ? "target outside the final list" : link.target === i+1 ? "self-link" : "";
+      if (field && invalidLinks.length < 8) invalidLinks.push("Item " + (i+1) + ": " + field + ".");
+    }
     const groups = checkedGroups(
       r.groups === undefined ? [] : r.groups,
       r.quote ?? "",
@@ -199,6 +197,13 @@ export function applyReview(
       ...(r.groups ? { groups } : {}),
     };
   });
+  // Never apply malformed links. Report other detected source conflicts
+  // together so a single repair can address both, without guessing targets.
+  if (invalidLinks.length) throw new ReviewValidationError([
+    "Invalid classification or relationship.", ...invalidLinks,
+    "Check every link against the final one-based positions. Use only a different, supported target.",
+    ...mismatches.slice(0,4).map(message=>message.slice(0,500)),
+  ].join(" "));
   // Source filtering must never silently renumber a relationship.
   const next = { ...spec };
   const texts = extract({ ...goal, specification: next }, requirements);

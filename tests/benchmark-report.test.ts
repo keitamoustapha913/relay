@@ -314,3 +314,15 @@ test("evidence diagnostics separate worker turns, count recall pages and omit al
     {requests:0,recallCharacters:32260,unavailableNotices:1,linkGap:false}
   ]);
 });
+
+test("review diagnostics report overlap and admission independently of timing and acceptance", async () => {
+  const { reviewDiagnostics } = await import("../benchmark/profile.ts");
+  const metric = (stage: string) => "relay-metric " + JSON.stringify({stage, secondMs: 120, overlapMs: 87});
+  assert.equal(reviewDiagnostics("old run"), undefined);
+  const log = ["plan.parallel","inspection.case.oversize","inspection.case.extended","inspection.case.sensitive","inspection.case.extended"].map(metric).join("\n");
+  assert.deepEqual(reviewDiagnostics(log), {
+    overlap:[{secondMs:120, overlapMs:87}],
+    decisions:{extended:2, oversize:1, sensitive:1},
+  });
+  assert.throws(() => reviewDiagnostics(log.replace("87","121")), /overlap/);
+});

@@ -9,7 +9,7 @@ import {contextMode, corrections, fullHistory, recallGuide, workingContext} from
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { sharedWorkflows, workflowGuide } from "./goals/shared-workflow.ts";
 import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
-import { guidanceMode, separateGuide, checksLine } from "./goals/guidance.ts";
+import { guidanceMode, separateGuide, checksLine, gapGuide } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
@@ -1172,7 +1172,7 @@ relay --version        Show the installed version`);
         const separate = process.env.RELAY_SEPARATE_RECALL==="1" && !!(focused || delta || recall);
         const helpOnly = separate && process.env.RELAY_GUIDE_FIRST==="1" && !planning && !!goal.specification?.verification;
         if (separate) input.push({type:"text", text:separateGuide + (helpOnly ? " For the full verification table use: " + checksLine : "")});
-        else if (focused || delta) input.push({type:"text", text:recallGuide});
+        else if (focused || delta) input.push({type:"text", text:process.env.RELAY_RECALL_GAPS==="1" ? gapGuide : recallGuide});
         else if (recall) input.push({type:"text", text:focusGuide});
         if (performanceMode("av") && goal.autonomous && !pair && !planning) {
           let current="";

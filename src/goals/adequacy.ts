@@ -6,7 +6,7 @@ import {pathContext} from "./path-context.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { sourceExcerpt } from "./review-error.ts";
-import {fitsReview,standardReviewLimit,performanceMode,groupReviews} from "./performance.ts";
+import {metric,fitsReview,standardReviewLimit,performanceMode,groupReviews} from "./performance.ts";
 import { enabled } from "./optimizations.ts";
 import { factBook } from "./observed-facts.ts";
 import { identicalReads } from "./routine.ts";
@@ -594,6 +594,18 @@ function pack(batch: { data: string }[]) {
     }),
   );
 }
+// A single complex case can fill the ordinary review envelope, but never
+// use the larger pooled allowance. Account for all numbering and wrappers.
+export function reviewAdmission(data: string, sealed: boolean) {
+  if (data.length > standardReviewLimit) return "oversize";
+  if (!safeText(data)) return "sensitive";
+  if (data.length <= 12000) return "ordinary";
+  if (!sealed) return "oversize";
+  const packed = pack([{data}]);
+  if (packed.length > standardReviewLimit) return "oversize";
+  return safeText(packed) ? "extended" : "sensitive";
+}
+
 // Small fixed deliverables can be inspected directly by Relay. Do not
 // substitute file contents for actions, measurements over time or a human.
 function inspectArtifact(
@@ -1089,8 +1101,12 @@ export async function evaluateMethods(
         : undefined,
       claim: r.claim,
     });
-    if (data.length > 12000 || !safeText(data)) {
-      audit.verdict = uncertain("Use a smaller focused check without sensitive information.");
+    const admission = reviewAdmission(data, !!sealed);
+    if (admission !== "ordinary") metric("inspection.case." + admission);
+    if (admission === "sensitive" || admission === "oversize") {
+      audit.verdict = uncertain(admission === "sensitive"
+        ? "Sensitive information was withheld. Use a safe, non-sensitive observation."
+        : "The evidence is too long for one review. Use a focused check with concise output and retain every required outcome.");
       continue;
     }
     // A helper added to file tracking after the first review already has

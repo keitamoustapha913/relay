@@ -571,3 +571,15 @@ test("negative objects preserve both the ban and the scope of every member", () 
     assert.deepEqual(parseLogic(JSON.stringify(audit),source),audit);
   }
 });
+
+test("one rejected proposal identifies self-links and independent event-order conflicts before any registry update",()=>{
+  const texts=["Use the original file.","Payment must occur before shipment."];
+  const goal:Goal={objective:texts.join(" "),references:[],status:"paused",step:0};
+  preserve(goal);
+  const spec=structuredClone(goal.specification);
+  const rows=texts.map((text,i)=>({text,quote:text,source:"P",condition:"",exception:"",kind:"required",state:"specified",
+    links:[{target:i?99:1,relation:"constrained_by"}],logic:i?'["after","payment","shipment"]':""}));
+  assert.throws(()=>applyReview(goal,rows,{allowed:"OK",forbidden:"Wrong",questions:[],findings:[],limitations:[]}),
+    /Item 1: self-link.*Item 2: target outside.*event order is reversed/);
+  assert.deepEqual(goal.specification,spec);
+});

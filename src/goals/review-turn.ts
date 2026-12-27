@@ -32,9 +32,15 @@ export function reviewOffer(goal: Goal) {
   )
     return;
   const { rows, items } = assessment(spec);
+  // An exact definition can govern the work without having a check of
+  // its own. Preserve it in the plan, step mapping and review snapshot.
+  const definitions = rows.filter(r=>!r.required);
+  if (definitions.length && (process.env.RELAY_DEFINITION_CONTEXT !== "1" ||
+      definitions.some(({row,items,reason}) => reason || items.length || row.match!=="exact" ||
+        row.meaning?.kind!=="definition" || row.meaning.state!=="specified" ||
+        !row.quote || !row.citation?.locations.length))) return;
   if (
     !items.length ||
-    rows.some((r) => !r.required) ||
     items.some(
       ({ check, status }) =>
         status === "failed" ||
@@ -48,16 +54,18 @@ export function reviewOffer(goal: Goal) {
   )
     return;
   const mapped = plan.stepRules;
-  const required = new Set(rows.map((r) => r.row.id));
+  const mappedRows = new Set(rows.map((r) => r.row.id));
   if (
     mapped?.length !== plan.steps.length ||
-    mapped.some((ids) => !ids.length || ids.some((id) => !required.has(id))) ||
+    mapped.some((ids) => !ids.length || ids.some((id) => !mappedRows.has(id))) ||
     rows.some((r) => !mapped.some((ids) => ids.includes(r.row.id)))
   )
     return;
   // Snapshot the actual obligation, including all workflow participants.
   // Reports can arrive during inspection, but the reviewed rules must stay fixed.
-  return items.map(({ check }) => ({
+  const context = definitions.length ? JSON.stringify(definitions.map(r=>r.row)) : undefined;
+  return items.map(({ check },index) => ({
+    ...(index===0 && context ? {context} : {}),
     id: check.id,
     obligation: JSON.stringify({ ...check, reports: undefined }),
   }));

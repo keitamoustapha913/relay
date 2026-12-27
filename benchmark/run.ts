@@ -28,6 +28,8 @@ const options = {
   RELAY_EDIT_SOURCE: process.env.RELAY_EDIT_SOURCE === "0" ? "0" : "1",
   RELAY_SCOPED_EDIT: process.env.RELAY_SCOPED_EDIT === "1" ? "1" : "0",
   RELAY_LIVE_MATCH: process.env.RELAY_LIVE_MATCH === "1" ? "1" : "0",
+  RELAY_RECALL_GAPS: process.env.RELAY_RECALL_GAPS === "1" ? "1" : "0",
+  RELAY_DEFINITION_CONTEXT: process.env.RELAY_DEFINITION_CONTEXT === "1" ? "1" : "0",
   RELAY_OVERLAP_READINGS: process.env.RELAY_OVERLAP_READINGS === "1" ? "1" : "0",
   RELAY_FIRST_READER: process.env.RELAY_FIRST_READER === "1" ? "1" : "0",
   RELAY_SOURCE_READER: process.env.RELAY_SOURCE_READER === "0" ? "0" : "1",

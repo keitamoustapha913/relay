@@ -256,3 +256,23 @@ export function evidenceActivity(log:string) {
   }
   return turns;
 }
+
+// Reading overlap is already inside wall time. Never subtract it from elapsed
+// time or count a case reaching the inspector as a successful verification.
+export function reviewDiagnostics(log: string) {
+  const overlap: { secondMs: number; overlapMs: number }[] = [];
+  const decisions = { extended: 0, oversize: 0, sensitive: 0 };
+  for (const line of log.split("\n")) {
+    if (!line.startsWith("relay-metric ")) continue;
+    const { stage, secondMs, overlapMs } = JSON.parse(line.slice("relay-metric ".length));
+    if (stage === "plan.parallel") {
+      if (![secondMs, overlapMs].every(n => Number.isSafeInteger(n) && n >= 0) || overlapMs > secondMs)
+        throw Error("Invalid reading overlap");
+      overlap.push({ secondMs, overlapMs });
+    }
+    for (const key of ["extended", "oversize", "sensitive"] as const)
+      if (stage === "inspection.case." + key) decisions[key]++;
+  }
+  if (Object.values(decisions).some(Boolean)) return { overlap, decisions };
+  if (overlap.length) return { overlap };
+}

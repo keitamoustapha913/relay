@@ -71,6 +71,7 @@ Resolve routine issues independently. Record resolved items with reasons, limita
 
 export const requestLine = "Relay guidance: verification";
 export const checksLine = "Relay guidance: checks";
+export const gapGuide = "Start with the current assignment and checks. The full handoff, discussion and verification guidance are available on demand. If a necessary detail is missing or unclear, request it before relying on an assumption. Send this exact standalone commentary: " + requestLine;
 export const historyLine = "Relay guidance: history";
 export const separateGuide = "Only when needed, send one exact standalone commentary for detailed verification help (" + requestLine + ") or the full handoff and earlier planning context (" + historyLine + ").";
 
@@ -139,7 +140,9 @@ export function verificationInstructions(
         "F3 submit measured facts including a true trigger in observations. Only use verification if unable to measure. Never self-pass F3.",
       "Preserve current passes unless changed or contradicted. Repair confirmed failures, explain the fix and retest. Never repeat blocked attempts without changed conditions. Finish independent work.",
       !concise &&
-        "For detailed verification help send this exact standalone commentary once before proceeding: " +
+        (process.env.RELAY_RECALL_GAPS==="1"
+          ? "If a verification rule is unclear, request detailed help with this standalone commentary: "
+          : "For detailed verification help send this exact standalone commentary once before proceeding: ") +
           requestLine,
     ]
       .filter(Boolean)
