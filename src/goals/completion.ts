@@ -137,14 +137,14 @@ export function guardResume(goal: Goal) {
   });
 }
 
-export function inspectSaved(goal: Goal) {
+export function inspectSaved(goal: Goal, root = process.cwd()) {
   const issue = relationshipIssue(goal.specification);
   if (issue) {
     goal.status = "blocked";
     return issue;
   }
   if (goal.specification?.verification) ensureChecks(goal.specification);
-  inspect(goal);
+  inspect(goal, root);
   if (goal.status === "done" && goal.specification?.verification && completion(goal).state !== "clear")
     goal.status = "paused";
 }

@@ -438,3 +438,20 @@ test("a repeated summary preserves verified joint evidence but never masks fresh
     assert.equal(assessment(g.specification!).passed, variant === "summary" ? 4 : 3, variant);
   }
 });
+
+test("recovery validates linked files in the saved project even when opened from elsewhere", async () => {
+  const {checkpoints}=await import("../src/runtime/checkpoint.ts");
+  const project=mkdtempSync(join(home,"other-project-"));
+  const file=join(project,"result.txt");
+  writeFileSync(file,"first");
+  const g=todo();
+  recordVerification(g,[ok(1),ok(2),ok(3),ok(4)]);
+  assert.equal(finish(g),"done");
+  capture(g,[{file:"result.txt",requirements:["R001"]}],project);
+  const store=checkpoints(home,project);
+  store.save({goal:g,thread:"other",phase:"done",kind:"goal",request:g.objective,readOnly:false});
+  assert.equal(store.read()?.phase,"done");
+  writeFileSync(join(home,"result.txt"),"first");
+  writeFileSync(file,"changed");
+  assert.equal(store.read()?.phase,"paused");
+});

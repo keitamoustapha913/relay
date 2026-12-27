@@ -50,7 +50,7 @@ function unavailable(issue:string):Goal{
   return {objective:"Saved goal unavailable",references:[],status:"blocked",step:0,
     specification:{id:"",files:[],integrityIssue:issue}};
 }
-export function restoreGoal(goal:Goal,legacy:boolean){
+export function restoreGoal(goal:Goal,legacy:boolean,root=process.cwd()){
   if(typeof goal?.objective!=="string"||!Array.isArray(goal.references)||!Number.isInteger(goal.step)||
     !["continue","blocked","done","paused"].includes(goal.status))throw Error(damaged);
   const spec=goal.specification;
@@ -69,7 +69,7 @@ export function restoreGoal(goal:Goal,legacy:boolean){
       if(spec.reviews)spec.reviews.cache=[];
     }
     if(!spec.verification&&spec.requirements?.some(r=>r.revision))ensureChecks(spec);
-    const issue=inspectSaved(goal);
+    const issue=inspectSaved(goal,root);
     if(issue)return goal;
     if(spec.verification)saveStates(spec);
   }

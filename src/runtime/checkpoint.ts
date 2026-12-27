@@ -28,7 +28,8 @@ function runId(work:Work){
 
 export function checkpoints(home: string, cwd = process.cwd(), name = "default") {
   const dir = join(home, "terminal-goals", "recovery");
-  const slot = projectKey(home, cwd, name);
+  const root = realpathSync(cwd);
+  const slot = projectKey(home, root, name);
   const file = join(dir, slot + ".json");
   function list(): Work[] {
     let raw: string;
@@ -41,7 +42,7 @@ export function checkpoints(home: string, cwd = process.cwd(), name = "default")
     const { data:{suspended=[],...latest}, legacy } = decodeRecord<Work & {suspended?:Work[]}>("recovery:" + slot, raw);
     return [latest,...suspended].map(data=>{
       if (data.goal) {
-        restoreGoal(data.goal, legacy);
+        restoreGoal(data.goal, legacy, root);
         if (data.phase === "done" && data.goal.status !== "done")
           data.phase = data.goal.status === "blocked" ? "blocked" : "paused";
       }

@@ -1134,3 +1134,27 @@ identity, single link, size, bytes and timestamps before sending text.
 It withholds the hint after a write attempt or if the comparison fails.
 The writer rechecks the target before writing. Neither the hint nor the
 writer response can substitute for verification of the result.
+
+### Forced application crashes
+
+Run `node benchmark/recovery.ts --crash` on Linux. Only a new temporary
+workspace and the detached child process groups created by the probe
+are used. After one approval, the probe kills Relay with SIGKILL once
+after marker.txt appears and once at the next worker start. Each time
+it loads the interrupted checkpoint and starts a fresh process with
+/recover. The test compares session, goal, approved document, requirements
+and choices. It checks final saved verification, exact bytes, file change
+time and absence of unexpected files.
+
+The first two development runs reached completion but failed the final
+checkpoint assertion from outside the temporary project. Reading each
+again from its project confirmed 16 and 12 passes respectively. The
+checkpoint loader now checks watched files inside the selected project,
+including when the caller has a same-named file in another folder.
+The separate execution environment validation still requires the correct
+working directory. The probe now runs that validation in the project.
+
+The corrected run passed with two forced terminations, two recoveries,
+one approval and 16 saved checks passed. The file change time stayed the
+same through both recoveries. This is a process crash exercise, not a
+power loss, reboot or endurance trial. It does not establish a 99% rate.

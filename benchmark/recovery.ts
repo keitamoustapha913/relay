@@ -10,12 +10,22 @@ import {
   statSync,
 } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { assessment } from "../src/goals/verification.ts";
+import { checkpoints } from "../src/runtime/checkpoint.ts";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 
 const cwd = mkdtempSync(join(tmpdir(), "relay-memory-"));
+const crash = process.argv.includes("--crash");
+// Validate the execution environment in the same project as the child.
+// Reading from the repository should deliberately invalidate those receipts.
+process.chdir(cwd);
+const store = checkpoints(
+  process.env.CODEX_HOME ?? join(homedir(), ".codex"),
+  cwd,
+);
 const file = join(cwd, "marker.txt");
 const request =
   "Create marker.txt containing exactly one line that says violet lantern";
@@ -24,7 +34,11 @@ function start() {
   const child = spawn(
     process.execPath,
     [fileURLToPath(new URL("../src/agent.ts", import.meta.url))],
-    { cwd, detached: true, env: { ...process.env, RELAY_METRICS: "1", RELAY_BACKEND: "codex" } },
+    {
+      cwd,
+      detached: true,
+      env: { ...process.env, RELAY_METRICS: "1", RELAY_BACKEND: "codex" },
+    },
   );
   let log = "";
   const capture = (s: string) => {
@@ -55,6 +69,12 @@ function start() {
     },
     until,
     log: () => log,
+    async crash() {
+      assert.ok(child.pid && child.exitCode === null && !child.signalCode);
+      process.kill(-child.pid, "SIGKILL");
+      await exited;
+      assert.equal(child.signalCode, "SIGKILL");
+    },
     pause() {
       child.kill("SIGINT");
     },
@@ -80,8 +100,10 @@ try {
   await app.until(() => app.log().includes("Type approve to start"));
   app.send("approve");
   await app.until(() => existsSync(file) && app.log().includes("worker.start"));
-  app.pause();
-  await app.until(() => app.log().includes("Goal paused."), 30000);
+  if (!crash) {
+    app.pause();
+    await app.until(() => app.log().includes("Goal paused."), 30000);
+  }
   const stamp = statSync(file, { bigint: true }).ctimeNs;
   const plan = app
     .log()
@@ -90,40 +112,104 @@ try {
   assert.ok(plan);
   const approved = readFileSync(plan, "utf8");
   assert.ok(approved.includes(request));
-  for (let restart = 1; restart <= 2; restart++) {
-    await app.stop();
-    app = start();
-    app.send("/resume");
-    await app.until(() => app.log().includes("Resume ›"), 30000);
-    assert.match(app.log(), /\n1 .*marker\.txt/);
-    app.send("1");
-    await app.until(
-      () => app.log().includes("Use /goal resume to continue."),
-      30000,
-    );
-    assert.ok(app.log().includes(request));
-    for (let i = 1; i <= 10; i++) {
-      app.send("/compact");
-      await app.until(
-        () => app.log().split("Conversation summarized.").length === i + 1,
-        200000,
+  if (crash) {
+    assert.match(readFileSync(file, "utf8"), /^violet lantern\n?$/);
+    let identity: unknown;
+    for (let n = 1; n <= 2; n++) {
+      await app.crash();
+      const saved = store.read();
+      assert.equal(saved?.phase, "running");
+      assert.ok(
+        saved.thread &&
+          saved.goal?.autonomous?.approved &&
+          saved.goal.specification,
       );
+      const current = {
+        thread: saved.thread,
+        request: saved.goal.objective,
+        approved: saved.goal.autonomous.approved,
+        plan: saved.goal.autonomous.plan,
+        specification: saved.goal.specification.id,
+        requirements: saved.goal.specification.requirements,
+        choices: saved.goal.specification.choices,
+      };
+      assert.equal(current.request, request);
+      assert.ok(current.plan?.steps.length && current.requirements?.length);
+      identity ??= current;
+      assert.deepEqual(current, identity);
       assert.equal(readFileSync(plan, "utf8"), approved);
-      console.log({ restart, compactions: (restart - 1) * 10 + i });
+      assert.equal(statSync(file, { bigint: true }).ctimeNs, stamp);
+      console.log("Verified interrupted checkpoint", n);
+      app = start();
+      app.send("/recover");
+      await app.until(
+        () =>
+          /worker.start|Type approve|No unfinished work|Goal paused|unavailable for this folder/.test(
+            app.log(),
+          ),
+        90000,
+      );
+      assert.match(app.log(), /worker\.start/);
+      assert.doesNotMatch(app.log(), /Type approve/);
     }
+    await app.until(() =>
+      /Completion checks passed|Goal paused|Type approve|Use \/goal resume/.test(
+        app.log().split("worker.start").at(-1)!,
+      ),
+    );
+    assert.match(app.log(), /Completion checks passed/);
+    await app.until(() => store.read()?.phase === "done", 15000);
+    const final = store.read()!;
+    assert.equal(final.thread, (identity as { thread: string }).thread);
+    assert.equal(final.goal?.objective, request);
+    assert.equal(final.goal?.autonomous?.approved, plan);
+    assert.doesNotMatch(app.log(), /Type approve/);
+    const checks = assessment(final.goal!.specification!);
+    assert.ok(checks.passed > 0 && checks.gaps.length === 0);
+    console.log("Verified saved checks", checks.passed);
+    assert.equal(readFileSync(plan, "utf8"), approved);
+    assert.equal(statSync(file, { bigint: true }).ctimeNs, stamp);
+    assert.deepEqual(readdirSync(cwd), ["marker.txt"]);
+    assert.match(readFileSync(file, "utf8"), /^violet lantern\n?$/);
+    console.log(
+      "Verified two crash recoveries without reapproval or rewriting.",
+    );
+  } else {
+    for (let restart = 1; restart <= 2; restart++) {
+      await app.stop();
+      app = start();
+      app.send("/resume");
+      await app.until(() => app.log().includes("Resume ›"), 30000);
+      assert.match(app.log(), /\n1 .*marker\.txt/);
+      app.send("1");
+      await app.until(
+        () => app.log().includes("Use /goal resume to continue."),
+        30000,
+      );
+      assert.ok(app.log().includes(request));
+      for (let i = 1; i <= 10; i++) {
+        app.send("/compact");
+        await app.until(
+          () => app.log().split("Conversation summarized.").length === i + 1,
+          200000,
+        );
+        assert.equal(readFileSync(plan, "utf8"), approved);
+        console.log({ restart, compactions: (restart - 1) * 10 + i });
+      }
+    }
+    const before = app.log().length;
+    app.send("/goal resume");
+    await app.until(() =>
+      /Completion checks passed|Goal paused|Type approve|Use \/goal resume/.test(
+        app.log().slice(before),
+      ),
+    );
+    assert.ok(app.log().slice(before).includes("Completion checks passed"));
+    assert.equal(statSync(file, { bigint: true }).ctimeNs, stamp);
+    assert.deepEqual(readdirSync(cwd), ["marker.txt"]);
+    assert.match(readFileSync(file, "utf8"), /^violet lantern\n?$/);
+    console.log("Verified resumed goal without rewriting completed work.");
   }
-  const before = app.log().length;
-  app.send("/goal resume");
-  await app.until(() =>
-    /Completion checks passed|Goal paused|Type approve|Use \/goal resume/.test(
-      app.log().slice(before),
-    ),
-  );
-  assert.ok(app.log().slice(before).includes("Completion checks passed"));
-  assert.equal(statSync(file, { bigint: true }).ctimeNs, stamp);
-  assert.deepEqual(readdirSync(cwd), ["marker.txt"]);
-  assert.match(readFileSync(file, "utf8"), /^violet lantern\n?$/);
-  console.log("Verified resumed goal without rewriting completed work.");
 } finally {
   await app.stop();
 }
