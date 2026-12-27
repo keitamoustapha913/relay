@@ -40,3 +40,31 @@ test("the sandboxed writer creates only a new file and returns an independent re
   assert.deepEqual(readdirSync("."),["existing"]);
   assert.equal(localExecutionAudit(dir,'File existing must contain exactly "keep".',0,Date.now(),1),false);
 });
+
+test("batch creation checks every name before writing and keeps receipts distinct for identical bytes",
+  {skip: process.platform!=="linux"}, async t=>{
+  const {createFiles}=await import("../src/goals/exact-execution.ts");
+  const dir=mkdtempSync(join(tmpdir(),"relay-multiple-"));
+  const home=process.cwd();
+  process.chdir(dir);
+  t.after(()=>{process.chdir(home);rmSync(dir,{recursive:true,force:true});});
+  const signal=new AbortController().signal;
+  const first={path:"a.txt",value:"same\n"};
+  for(const path of ["A.txt","nested/a.txt",".env","../bad","bad;ls"])
+    assert.equal(await createFiles([first,{path,value:"other"}],signal),undefined);
+  assert.deepEqual(readdirSync("."),[]);
+  const files=[first,{path:"b.txt",value:first.value},{path:"c.txt",value:"λ\r\n"}];
+  const receipts=await createFiles(files,signal);
+  assert.ok(receipts);
+  assert.equal(receipts.length,files.length);
+  for (const [i,f] of files.entries()){
+    const receipt=resolve("@E"+(i+1),receipts);
+    assert.ok(receipt);
+    assert.equal(commandResult(receipt)?.method,"cat "+f.path);
+    assert.equal(commandResult(receipt)?.output,f.value);
+    assert.equal(commandResult(receipt)?.access,"read-only");
+    assert.equal(readFileSync(f.path,"utf8"),f.value);
+  }
+  assert.equal(await createFiles([{path:"new.txt",value:"new"},first],signal),undefined);
+  assert.deepEqual(readdirSync(".").sort(),files.map(f=>f.path));
+});

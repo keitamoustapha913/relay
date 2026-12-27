@@ -1,5 +1,5 @@
 import {readFileSync, readdirSync, lstatSync} from "node:fs";
-import {compileRule,methodForRule} from "../src/goals/local-rules.ts";
+import {compileRule,methodForRule,ruleClauses} from "../src/goals/local-rules.ts";
 import {approvedDocument} from "../src/goals/autonomous.ts";
 import {fingerprint} from "../src/goals/contracts.ts";
 import {digest} from "../src/goals/evidence.ts";
@@ -76,22 +76,39 @@ export function localExecutionAudit(dir:string, prompt:string, start:number, end
     process.chdir(dir);
     const work=checkpoints(process.env.CODEX_HOME ?? join(homedir(),".codex")).read();
     const goal=work?.goal;
-    const rule=compileRule(prompt);
-    if (!goal?.specification || goal.objective!==prompt || rule?.kind!=="file" ||
-        rule.test.op!=="exact" || rule.path.includes("/") || !goal.autonomous?.approved ||
-        work?.phase!=="done" || goal.status!=="done" || !checks) return false;
+    const clauses=ruleClauses(prompt);
+    if (!goal?.specification || goal.objective!==prompt ||
+        !goal.autonomous?.approved || work?.phase!=="done" || goal.status!=="done" || !checks ||
+        !clauses.length || clauses.length>32 || readdirSync(".").length!==clauses.length) return false;
     approvedDocument(goal);
-    if (readdirSync(".").length!==1 || !lstatSync(rule.path).isFile() ||
-        !readFileSync(rule.path).equals(Buffer.from(rule.test.value))) return false;
     const result=completion(goal);
-    const method=methodForRule(rule);
-    const output=JSON.stringify({result:digest(rule.test.value),exit:0,rule:digest(JSON.stringify(rule)),met:true});
-    return result.state==="clear" && result.checks.items.length===checks &&
-      result.checks.items.every(({report,status})=>status==="passed" &&
-        report?.artifact===rule.path && report.method===method &&
-        report.audit?.run?.events.length===1 && report.audit.run.events.every(e=>
-          e.channel==="Relay file observation" && e.access==="read-only" && e.at>=start && e.at<=end &&
-          e.method===fingerprint("Relay file check of "+method) && e.output===fingerprint(output)));
+    if (result.state!=="clear" || result.checks.items.length!==checks ||
+        result.checks.required.length!==clauses.length) return false;
+    const paths=new Set<string>();
+    const events=new Set<string>();
+    for(const quote of clauses){
+      const rule=compileRule(quote);
+      const matching=result.checks.required.filter(r=>r.row.quote===quote && r.row.source==="P" && r.row.match==="exact");
+      if (rule?.kind!=="file" || rule.test.op!=="exact" || rule.path.includes("/") ||
+          paths.has(rule.path) || matching.length!==1 || !matching[0].items.length ||
+          !lstatSync(rule.path).isFile() || !readFileSync(rule.path).equals(Buffer.from(rule.test.value))) return false;
+      paths.add(rule.path);
+      const method=methodForRule(rule);
+      const output=JSON.stringify({result:digest(rule.test.value),exit:0,rule:digest(JSON.stringify(rule)),met:true});
+      const current=new Set<string>();
+      for(const {report,status} of matching[0].items){
+        const proof=report?.audit?.run?.events;
+        if(status!=="passed" || report?.artifact!==rule.path || report.method!==method ||
+            proof?.length!==1) return false;
+        const [e]=proof;
+        if (!e.id || events.has(e.id) || e.channel!=="Relay file observation" || e.access!=="read-only" ||
+            !Number.isSafeInteger(e.at) || e.at<start || e.at>end ||
+            e.method!==fingerprint("Relay file check of "+method) || e.output!==fingerprint(output)) return false;
+        current.add(e.id);
+      }
+      for(const id of current)events.add(id);
+    }
+    return true;
   } catch {
     return false;
   } finally { process.chdir(previous); }

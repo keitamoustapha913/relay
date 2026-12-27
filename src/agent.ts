@@ -636,7 +636,7 @@ relay --version        Show the installed version`);
         if(process.env.RELAY_CONTINUOUS==="1" && backend==="codex" && eligible(goal))goal.continuous??=timeline();
         if (pair) pair.accessFixed = true;
         if (thread.id) saveGoal(thread.id, goal);
-        return runGoal(goal, "", memory?.recall(goal));
+        return runGoal(goal, "", memory?.recall(goal), true);
       }
       if (/^(?:sk-|ghp_|github_pat_|AIza|Bearer |-----BEGIN .*PRIVATE KEY)|^[A-Z_]*(?:KEY|TOKEN|PASSWORD|SECRET)\s*=/i.test(answer)) {
         terminalOutput.log("Please give only a file path or setting name. Never paste the secret.");
@@ -647,7 +647,7 @@ relay --version        Show the installed version`);
     }
   }
 
-  async function runGoal(goal: Goal, guidance = "", planningRecall?: string) {
+  async function runGoal(goal: Goal, guidance = "", planningRecall?: string, justApproved = false) {
     ensureLocal(goal.objective);
     checkOriginal(goal);
     if(goal.autonomous && !goal.autonomous.partial && reviewBlocked(goal.specification?.review))throw new Error("The specification still needs review. No work has started.");
@@ -1274,10 +1274,11 @@ relay --version        Show the installed version`);
             prepared.packet.push({type:"text",text:editor.guide()+startingText});
           }
           const localExact = process.env.RELAY_EXACT_EXECUTION==="1" && process.env.RELAY_EXACT_PROPOSAL==="1" &&
-            selective && covered && recall && expand && !monitor && !editor && !folder && !failures &&
+            selective && covered && justApproved && (recall || goal.specification?.reading) && expand && !monitor && !editor && !folder && !failures &&
             !messages.pending.length && mode==="workspace" && settings.sandboxMode==="workspace-write" &&
             goal.autonomous?.plannedAccess===goalAccess(goal) && eligible(goal) && !dual.length &&
             direct.length===offer?.length;
+          justApproved = false;
           const localTurn = localExact ? await exactExecution(goal,direct,controller.signal).then(result=>{
             if(result){ endWork(); progress.stop(); }
             return result;
