@@ -1164,3 +1164,15 @@ power loss, reboot or endurance trial. It does not establish a 99% rate.
 Run `node benchmark/endurance.ts --smoke` for three live samples or `node benchmark/endurance.ts --day` for 1,441 readings spaced one minute apart. Both start a real Codex-backed Relay prompt and consume quota. Keep the producer running and the machine awake. The day run takes just over 24 hours. From the printed project folder use Relay's `status endurance` or `stop endurance` controls.
 
 A separate process releases random signed readings, checks the entire input and cumulative output at every deadline, and samples the detached worker status every five rows. Only the two CSV files and known empty Codex protection directories are allowed. A late producer, missing result, wrong sum or early worker exit invalidates the run. The private parent folder contains progress.json during execution. Only finished.json records a successful final status and file check. This exercises an active command under a detached prompt. It does not certify autonomous planning, restart recovery or 24 hours of model reasoning.
+
+### Exact artifact examples
+
+At 4c70d77, run `RELAY_LITERAL_CASES=1 RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts guide`. This asks for hypothetical contents as JSON strings or null for a missing file only when an independent exact file rule already exists. The comparison must agree with the original and final verdict. Actual project evidence remains mandatory.
+
+| Three runs | Correct and finished | Requests | Tokens | Fresh input | Total seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Earlier Relay](guide-method.json) | 3/3 | 15 | 252867 | 131004 | 205.284 |
+| [Literal cases](guide-literal.json) | 3/3 | 12 | 234627 | 112349 | 140.389 |
+| [Concurrent Codex](guide-literal.json) | 3/3 | 6 | 86047 | 10481 | 26.308 |
+
+All 29 checks across three generated plans qualified for local comparison. Examples included missing and empty files, wrong punctuation, extra spaces, missing or different terminators and additional lines. No inspector request was recorded. Planning took 55.4% of Relay time. Against concurrent Codex, tokens were 2.73×, time 5.34× and requests 2×. The earlier Relay comparison is sequential on one development task, so the 31.6% elapsed reduction is not an estimate for general tasks.
