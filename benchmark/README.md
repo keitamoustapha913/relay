@@ -2167,3 +2167,24 @@ this run, the optional mode separates actual output keys from an explicit
 workspace evidence flag. Relay reconstructs the cited set and still
 rejects workspace-only support, including on retries. This subsequent
 format change has unit coverage and is not included in the live figures.
+
+### Workspace citation replay
+
+Run `node benchmark/workspace-review.ts`. This replays one archived review
+from clamp-methods, without executing embedded commands. The primary
+observation was Relay's direct read of the edited file. The supplementary
+observation included writer restrictions and kernel events. The negative
+control adds a second filename to those events without changing the final
+inventory. Each cell has three fresh Luna reviews, scored by checkedVerdict.
+
+| Variant in workspace-reviews.jsonl | Original supported | Extra file supported | Tokens, 6 calls | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| 0 original | 0/3 | 0/3 | 42,998 | 63.95 |
+| 1 split fields | 1/3 | 0/3 | 43,197 | 67.46 |
+| 2 split fields with direct read guidance | 3/3 | 0/3 | 43,245 | 66.65 |
+
+The third variant now runs under RELAY_LIVE_METHODS=1. The file read
+establishes what Relay inspected. It cannot certify edit history. A
+subsequent decoder check also rejects positive reviews denying use of
+workspace evidence while citing it. No trial here measures autonomous
+completion, end-to-end time, or savings from avoided retries.

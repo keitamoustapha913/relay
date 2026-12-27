@@ -418,14 +418,17 @@ Support only if a violation would be detected. Score sufficient basis primary, a
 const edgePrompt = `Challenges: independently derive edge from rule, exceptions and evidence. Check actual measured inputs and runtime case. For fixed artifacts exhaustive inspection can disprove a hypothetical example. Compare finding, workflow, explanation and observation. confirmed only for consistent compliance, violation for observed breach, unclear for conflict/gap (reject both), ordinary otherwise.\n`;
 // A workspace observation is supplementary. Never supply an output
 // citation on behalf of the reviewer or infer a verdict from the keys.
+export const splitFactGuide = "Separate facts. In outputFacts cite actual primary or alternative result keys. workspaceFact=true cites supplementary key 9. For edit scope, a direct file read can establish the inspected filesystem surface and observation capability. Cite its output for those entries if applicable and quote a complete line when grouped. It cannot establish edit history. Cite 9 for history only if writer restrictions, events and changes support it. Never rely on 9 alone or for runtime behavior. Missing proof means unverified.\n";
+
 export function joinReviewFacts(row:Record<string,unknown>) {
   const {outputFacts,workspaceFact,...rest}=row;
   if (!Array.isArray(outputFacts) || outputFacts.includes(9) ||
+      (row.conclusion==="supported" && !workspaceFact && Array.isArray(row.citations) && row.citations.includes(9)) ||
       typeof workspaceFact!=="boolean" || Object.hasOwn(rest,"facts"))
     throw Error("Invalid separated evidence");
   return {...rest,facts:workspaceFact?[...outputFacts,9]:outputFacts};
 }
-function parseRow(row: Record<string, unknown>): Verdict {
+export function parseRow(row: Record<string, unknown>): Verdict {
   // A positive-only response shape can coerce a contradiction into "met".
   if (Object.hasOwn(row,"confirmed")) throw Error("Explicit independent verdict required");
   const { edge, ...v } = row;
@@ -506,7 +509,7 @@ export function citationGap(reason:string) {
     reason==="The independent review did not cover every observation.";
 }
 // A citation must belong to this particular check even in a mixed batch.
-function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules: string[], independent=false): Verdict {
+export function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules: string[], independent=false): Verdict {
   const objection = ["coverage", "ambiguity", "evidence"].includes(v.concern);
   if (
     ((v.rule || v.concern !== "none") && !rules.includes(v.rule)) ||
@@ -1301,7 +1304,7 @@ export async function evaluateMethods(
         const separate = process.env.RELAY_LIVE_METHODS==="1" && !!spec.protocol &&
           factKeys.some(keys=>keys.includes(9)) && factKeys.every(keys=>keys.some(n=>n!==9));
         const workspaceGuide = separate
-          ? "Facts are split. Give actual command result keys in outputFacts, even for edit scope. Set workspaceFact true only when using supplementary workspace key 9. Include 9 in citations only for scope it supports. Compare writer, events and changes. Never use 9 alone or as runtime evidence. If no result supports a required observation, mark unverified.\n"
+          ? splitFactGuide
           : factKeys.some(keys => keys.includes(9))
           ? "Where present, key 9 is Relay’s independent workspace observation. Cite it for edit scope alongside actual command output for behavior. Compare the restricted writer, events and changes together. Distinguish worker file edits from sandbox directory setup. Reject contrary evidence or gaps material to the requested scope. Never use 9 alone or as runtime evidence.\n" : "";
         const keyGuide = citationGuide + workspaceGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";

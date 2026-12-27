@@ -112,3 +112,24 @@ test("separating command facts preserves explicit citations and never fills in a
   for (const patch of [{outputFacts:[9]},{facts:[1]},{workspaceFact:"true"}])
     assert.throws(()=>joinReviewFacts({...base,...patch}));
 });
+
+test("a direct file read can support the surface but cannot excuse contrary edit history",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const {supported}=await import("./reviewed.ts");
+  const {checkedVerdict,parseRow,joinReviewFacts}=await import("../src/goals/adequacy.ts");
+  const text=readFileSync(new URL("../benchmark/workspace-review.txt",import.meta.url),"utf8");
+  const evidence=JSON.parse(text.slice(text.indexOf('[{"id":0,"case":')))[0].case;
+  const {facts,...base}=supported;
+  const response={...base,id:0,outputFacts:facts,workspaceFact:true,citations:[9,1,1,9],
+    quote:evidence.output[1].split("\n")[0]};
+  function check(row:Record<string,unknown>){
+    return checkedVerdict(parseRow(joinReviewFacts(row)),{edge:false,data:JSON.stringify(evidence)},
+      ["R002","R006"],true).conclusion;
+  }
+  assert.equal(check(response),"supported");
+  assert.throws(()=>check({...response,workspaceFact:false}),/separated evidence/);
+  assert.notEqual(check({...response,quote:"not in the file"}),"supported");
+  assert.notEqual(check({...response,citations:[9,9,9,9]}),"supported");
+  evidence.output[9].kernelEvents.fileNames.push("temporary.js");
+  assert.notEqual(check(response),"supported");
+});
