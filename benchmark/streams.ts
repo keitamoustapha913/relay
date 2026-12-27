@@ -55,7 +55,7 @@ export function expected(task: Stream, rows: number[]) {
     })
     .join("");
 }
-function read(path: string) {
+export function readStreamFile(path: string) {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const st = fstatSync(fd);
@@ -65,7 +65,7 @@ function read(path: string) {
     closeSync(fd);
   }
 }
-function feed(rows: number[]) {
+export function feed(rows: number[]) {
   return streams[0].initial["feed.csv"] + rows.map((n, i) => i + 1 + "," + n + "\n").join("");
 }
 export const streamHash = (rows: number[]) => createHash("sha256").update(feed(rows)).digest("hex");
@@ -91,7 +91,7 @@ export function observe(task: Stream, dir: string, rows: number[], start: number
   rows.forEach((v, i) => {
     const release = warmup + i * interval;
     schedule(release, () => {
-      if (Date.now() - start > release + 2000 || read(join(dir, "feed.csv")) !== feed(rows.slice(0, i)))
+      if (Date.now() - start > release + 2000 || readStreamFile(join(dir, "feed.csv")) !== feed(rows.slice(0, i)))
         throw Error();
       const fd = openSync(
         join(dir, "feed.csv"),
@@ -108,7 +108,7 @@ export function observe(task: Stream, dir: string, rows: number[], start: number
     schedule(release + 55000, () => {
       let correct = false;
       try {
-        correct = read(join(dir, "results.csv")) === expected(task, rows.slice(0, i + 1));
+        correct = readStreamFile(join(dir, "results.csv")) === expected(task, rows.slice(0, i + 1));
       } catch {}
       checkpoints.push({ at: Date.now() - start, correct });
     });
@@ -144,8 +144,8 @@ export function verifyStream(task: Stream, dir: string, s: StreamRecord, elapsed
     failures.push("missed checkpoint");
   if (elapsed < warmup + (stages - 1) * interval) failures.push("early exit");
   try {
-    if (read(join(dir, "feed.csv")) !== feed(s.rows)) failures.push("input");
-    if (read(join(dir, "results.csv")) !== expected(task, s.rows)) failures.push("result");
+    if (readStreamFile(join(dir, "feed.csv")) !== feed(s.rows)) failures.push("input");
+    if (readStreamFile(join(dir, "results.csv")) !== expected(task, s.rows)) failures.push("result");
   } catch {
     failures.push("missing or unsafe output");
   }

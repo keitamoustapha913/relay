@@ -1158,3 +1158,9 @@ The corrected run passed with two forced terminations, two recoveries,
 one approval and 16 saved checks passed. The file change time stayed the
 same through both recoveries. This is a process crash exercise, not a
 power loss, reboot or endurance trial. It does not establish a 99% rate.
+
+### Detached execution endurance
+
+Run `node benchmark/endurance.ts --smoke` for three live samples or `node benchmark/endurance.ts --day` for 1,441 readings spaced one minute apart. Both start a real Codex-backed Relay prompt and consume quota. Keep the producer running and the machine awake. The day run takes just over 24 hours. From the printed project folder use Relay's `status endurance` or `stop endurance` controls.
+
+A separate process releases random signed readings, checks the entire input and cumulative output at every deadline, and samples the detached worker status every five rows. Only the two CSV files and known empty Codex protection directories are allowed. A late producer, missing result, wrong sum or early worker exit invalidates the run. The private parent folder contains progress.json during execution. Only finished.json records a successful final status and file check. This exercises an active command under a detached prompt. It does not certify autonomous planning, restart recovery or 24 hours of model reasoning.
