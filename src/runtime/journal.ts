@@ -1,4 +1,4 @@
-import {digest, fileCounts, privateCommand, safeText} from "../goals/evidence.ts";
+import {commandResult, digest, fileCounts, privateCommand, safeText, type Evidence} from "../goals/evidence.ts";
 import {batchObservation,type BatchEvidence} from "./command-effects.ts";
 import {appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync, readdirSync, lstatSync} from "node:fs";
 import {join,resolve} from "node:path";
@@ -247,6 +247,44 @@ export type ReviewHistory=Array<{
   worker?:string; steps?:number[]; published?:string[]; verifiedOutputs?:string[]; sha256?:Record<string,string>;
   commands?:Array<{tool:string;exit?:number;elapsedMs?:number;wallMs?:number;inputDigest?:string;exact?:boolean}>;
 }>;
+// Restricted writers have a single, live command stream. Keep admissible
+// methods in memory only. This describes recorded calls, never subprocess
+// behavior, earlier sessions, external actors, or the success of a test.
+const editActions = new WeakSet<Action>();
+const recorded = new WeakMap<ReviewHistory, (string|null)[]>();
+export function scopedCommands() {
+  const methods = new Map<string,string>();
+  return (progress:Progress, receipts:Evidence[], writes:number) => {
+    const fallback = () => reviewHistory(progress);
+    if (progress.running.length || progress.failed || progress.interrupted ||
+        progress.completed !== progress.recent.length || progress.partial) return fallback();
+    for (const receipt of receipts) {
+      const run=commandResult(receipt);
+      if (run && run.access==="read-only" && run.exit===0 && run.method===receipt.method &&
+          run.text===receipt.text && !receipt.failed && !receipt.incomplete && !receipt.omittedResults &&
+          !privateCommand(run.method) && safeText(run.method) && run.method.length<=1600 && methods.size<10)
+        methods.set(digest(run.method),run.method);
+    }
+    const actions=progress.recent;
+    if (actions.filter(a=>editActions.has(a)).length!==writes || !writes ||
+        actions.some(a=>a.workspace!=="project" || a.state!=="completed" || a.overlap ||
+          (!editActions.has(a) && (a.exit!==0 || !methods.has(invocationKeys.get(a)??""))))) return fallback();
+    const commands=actions.map(a=>editActions.has(a)?null:methods.get(invocationKeys.get(a)!)!);
+    if (JSON.stringify(commands).length>4200) return fallback();
+    const history=reviewHistory(progress,undefined,true);
+    if (history.length===commands.length && history.every((row,i)=>row.endedAt===actions[i].observedUntil))
+      recorded.set(history,commands);
+    return history;
+  };
+}
+
+export function recordedMethods(history:ReviewHistory, method:string, other?:string) {
+  const commands=recorded.get(history);
+  if (!commands) return;
+  return commands.map(cmd=>cmd===null?{editor:true}:cmd===method?{same:"method"}:
+    cmd===other?{same:"second"}:{command:cmd});
+}
+
 export function matchedInvocations(history: ReviewHistory, method: string, alternative?: string) {
   const primary = digest(method);
   const second = alternative && digest(alternative);
@@ -260,14 +298,14 @@ export function matchedInvocations(history: ReviewHistory, method: string, alter
   return matches.length ? matches : undefined;
 }
 
-export function reviewHistory(p:Progress,batches?:Adaptive["parallelBatches"]):ReviewHistory{
+export function reviewHistory(p:Progress,batches?:Adaptive["parallelBatches"],fullRecent=false):ReviewHistory{
   const view=observations(p);
   const history=new Map<string,Action>();
   for(const a of [...(p.exactRuns??[]),...(p.interruptions??[]).filter(a=>a.workspace!=="isolated").slice(-3),...(p.outcomes??[]).filter(a=>a.workspace!=="isolated").slice(-8),...view.recent.slice(-4)])
     history.set(a.id,a);
   // Only published batches may contribute private worker timing to a project review.
   const workers=batches?.slice(-3).flat() ?? [];
-  const actions=[...history.values()];
+  const actions=fullRecent ? view.recent : [...history.values()];
   const records=actions.map(a=>({
     tool:a.label??a.invocation??a.kind,state:a.state,exit:a.exit,strategy:a.strategy,
     ...(a.exactCommand && {exact:true}),startedAt:a.startedAt,endedAt:a.observedUntil,
@@ -477,6 +515,8 @@ export function journal(home:string,run:string,backend:Backend,root=process.cwd(
           if(!action.candidate)effects.delete(action.id);
         }
       }
+      if (done && item.type==="tool_call" && item.tool==="relay_edit_file" && backend==="codex")
+        editActions.add(action);
       ids.set(item.id,action);
       const outputBytes=backend==="agents" && done && item.type==="command_execution"
         ? Buffer.byteLength(item.aggregated_output??"") : undefined;

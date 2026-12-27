@@ -43,6 +43,8 @@ export function packet(batch: { data: string }[], plain: string) {
     for (const key of [
       "workspaceComparison",
       "recentTools",
+      "recorded",
+      "recordScope",
       "toolScope",
       "originalInput",
       "exactFileContents",

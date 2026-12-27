@@ -5,7 +5,7 @@ import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
 import { jointEligible, snapshotReview } from "./joint-inspection.ts";
 import {workspaceComparison,scopeUnclear} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
-import {matchedInvocations, type ReviewHistory} from "../runtime/journal.ts";
+import {recordedMethods, matchedInvocations, type ReviewHistory} from "../runtime/journal.ts";
 import { fromJournal, ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { sourceExcerpt } from "./review-error.ts";
 import {metric,fitsReview,standardReviewLimit,performanceMode,groupReviews,arrangeReviews} from "./performance.ts";
@@ -369,7 +369,13 @@ const fields = {
   missing: str,
   recommendation: str,
 };
-function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false, quote=false, briefDetail=false) {
+export function reviewContext(method: string, failure?: string) {
+  return {
+      ...(failure && {priorContext:"priorFailure concerns an earlier attempt. Require current evidence addressing it. Do not assign earlier method defects to a different invocation or disregard a real past breach."}),
+      ...(splitShellArgument(method) && {outerShell:"Adjacent quoted segments form one literal shell argument. Inspect the inner command and its observed output separately."}),
+  };
+}
+export function reviewSchema(ids: string[], edge: boolean, protocol: boolean, keys: number[], counts:number[], repair=false, primaryOnly=false, quote=false, briefDetail=false) {
   const { id, ...rest } = fields;
   const citations={
     ...matrixField, items:{type:"integer",enum:repair?keys:[0,...keys]},
@@ -1063,15 +1069,19 @@ export async function evaluateMethods(
       ? attachWorkspace(audit.run, project, r.contract) : undefined;
     if (supplement) output[9] = supplement;
     const measured = directRead && factsFor?.(directRead.output);
-    const matches = history?.length && !batch && witnessed(source)
+    const recorded = history?.length && !batch && workspaceRecord?.editor && witnessed(source)
+      ? recordedMethods(history,source.method,alt && witnessed(alt) ? alt.method : undefined) : undefined;
+    if(recorded) metric("inspection.liveMethods",{calls:recorded.length});
+    const matches = !recorded && history?.length && !batch && witnessed(source)
       ? matchedInvocations(history, source.method, alt && witnessed(alt) ? alt.method : undefined)
       : undefined;
     const data = JSON.stringify({
       initialInventory: sealed && !workers?.length ? startingInventory(spec,project?.root) : undefined,
       workspaceComparison: supplement ? undefined : workspaceRecord,
       ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
+      ...(recorded && {recorded,recordScope:"All journaled worker calls from approval through this check, in recentTools order. editor is the restricted writer. same references exact command text (second = alternative/relatedRun), not output. Does not cover external actors or prove runtime behavior."}),
       ...(history?.length && !batch && {recentTools:history,sameInvocation:matches,
-        toolScope:"Partial history. Only exact=true labels give full commands. sameInvocation pairs [recentTools index from 0, method or second (alternative/relatedRun)] match command text only, not execution or output. Exits cover whole calls, not subcommands. Strategy is observed. Worker intervals prove only worker overlap. Published paths cover all edits of that isolated assignment. Compare current complete files, counting duplicate rows separately. Check field values in requested order unless specified otherwise. Reject swaps. Never assume interrupted work succeeded or require repeating successful launches merely because they precede this turn."}),
+        toolScope:recorded ? "For recorded calls use recordScope. Exit status covers the whole call, not each subcommand." : "Partial history. Only exact=true labels give full commands. sameInvocation pairs [recentTools index from 0, method or second (alternative/relatedRun)] match command text only, not execution or output. Exits cover whole calls, not subcommands. Strategy is observed. Worker intervals prove only worker overlap. Published paths cover all edits of that isolated assignment. Compare current complete files, counting duplicate rows separately. Check field values in requested order unless specified otherwise. Reject swaps. Never assume interrupted work succeeded or require repeating successful launches merely because they precede this turn."}),
       ...(ledgerRead ? {ledgerRead: batch ? undefined : ledgerRead, ledgerScope:"Relay read all IDs and any listed start/commit events in file order. Distinguish attempts from commits. initialIds is the starting ledger when known. batchRuns lists only exact requested commands observed by Relay with the matching numeric argument and result. corroboratedEffects supports recorded outcomes only, never exact commands. Compare batchRuns with the commits and startsAfterReceipt. When commandSequenceConfirmed is true Relay matched the exact requested commands and recorded commits to every new receipt in order and confirmed no starts after receipt. Interrupted attempts before the first receipt are not repeats of committed actions. Judge each duty separately."} : {}),
       ...(literalFiles.length ? { exactFileContents: literalFiles } : {}),
       ...(directRead
@@ -1085,8 +1095,7 @@ export async function evaluateMethods(
           }
         : {}),
       target: r.scope,
-      ...(failure && {priorContext:"priorFailure concerns an earlier attempt. Require current evidence addressing it. Do not assign earlier method defects to a different invocation or disregard a real past breach."}),
-      ...(splitShellArgument(source.method) && {outerShell:"Adjacent quoted segments form one literal shell argument. Inspect the inner command and its observed output separately."}),
+      ...reviewContext(source.method, failure),
       method: source.method,
       parameters: source.details,
       output,
@@ -1182,7 +1191,7 @@ export async function evaluateMethods(
       changed,
       inputs,
       r.scope,
-      history, matches,
+      history, matches, recorded,
       family(source.method),
       source.details,
       source.output,

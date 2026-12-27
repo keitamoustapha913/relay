@@ -48,7 +48,7 @@ import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import {scopedEditor} from "./runtime/file-editor.ts";
 import {codexGuardTools,protection} from "./runtime/guard.ts";
-import { interruptedTestGap, journal,readProgress,describeProgress,reviewHistory } from "./runtime/journal.ts";
+import { interruptedTestGap, journal,readProgress,describeProgress,reviewHistory,scopedCommands } from "./runtime/journal.ts";
 import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
@@ -1000,7 +1000,8 @@ relay --version        Show the installed version`);
       await inspection.ready();
       if(thread.id && goal.specification?.inspection)saveRun(thread.id);
       let luna:string|undefined;
-      const inspectChanges=async(observations:Evidence[],final:boolean)=>{
+      const recorded=editor && justApproved && process.env.RELAY_LIVE_METHODS==="1" ? scopedCommands() : undefined;
+      const inspectChanges=async(observations:Evidence[],final:boolean,receipts:Evidence[]=[])=>{
         if(!thread.id||!goal.specification?.inspection)return;
         const read=backend==="agents"?api.inspect:lunaReader(openInspector,home,thread.id,()=>{
           messages.notice="Luna is checking what changed against your requirements.";
@@ -1019,7 +1020,7 @@ relay --version        Show the installed version`);
           goal.objective.includes("with "+a.invocation.split(" (")[0]+" N") && a.startedAt && a.observedUntil
             ? [[a.startedAt,a.observedUntil] as [number,number]] : []);
         const inspected=timer("inspection");
-        await inspection.review(goal,observations,final,read,controller.signal,reviewHistory(log.progress,goal.adaptive?.parallelBatches)).finally(()=>inspected({calls:state.calls-before,tokens:state.tokens-tokens}));
+        await inspection.review(goal,observations,final,read,controller.signal,recorded && editor ? recorded(log.progress,receipts,editor.summary().writes) : reviewHistory(log.progress,goal.adaptive?.parallelBatches)).finally(()=>inspected({calls:state.calls-before,tokens:state.tokens-tokens}));
         if(state.calls!==before){
           if(messages.roles)messages.roles.Inspector+=state.tokens-tokens;
           messages.tokens=(messages.tokens??0)+state.tokens-tokens;
@@ -1389,7 +1390,7 @@ relay --version        Show the installed version`);
           }
           const combined = offer && goal.autonomous?.review && !messages.pending.length &&
             !turn.unsent.length && reviewed(offer, report);
-          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done" || !!combined || reviewingPair);
+          if(!planning || goal.status==="done")await inspectChanges(planning?[]:turn.observations,goal.status==="done" || !!combined || reviewingPair,turn.receipts);
           // Let the planner review an independently verified result instead
           // of delegating the same checks to the builder again.
           if(reviewingPair && pair && completion(goal).state==="clear"){

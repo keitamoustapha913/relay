@@ -2128,3 +2128,26 @@ historical and mark strictly recognized adjacent quoted segments of a
 literal shell wrapper. Neither annotation supplies a verdict or changes
 the authenticated command. The new annotations have regression coverage
 but no live comparison yet.
+
+### Earlier findings and live command coverage
+
+Run `node benchmark/retry-review.ts` for twelve isolated Luna reviews of a
+single saved comparison. The script never executes archived commands. The
+negative control changes only the last actual result, making it conflict
+with the expected result and the assertion in the observed method.
+
+In retry-reviews.jsonl, with and without the new context, all three altered
+cases returned conflict and all three original cases remained unverified.
+The original review required a complete command history. The supplied
+recent calls did not establish it. Six annotated requests used 45,201
+tokens in 83.12 seconds versus 44,586 in 76.58 seconds without annotations.
+This comparison measures raw model responses, not Relay completion.
+
+RELAY_LIVE_METHODS=1 with RELAY_SCOPED_EDIT=1 lets a newly approved
+restricted worker supply a bounded view of all journaled calls for method
+review. Each command must match an in-process, successful, read-only
+observation. Any missing, failed, interrupted, overlapping, private or
+truncated evidence keeps the ordinary partial history. No extra commands
+or outputs are written to the Relay progress journal. Review inputs can
+still appear in the model provider's session logs. Incomplete saved
+histories are never reconstructed on restart.

@@ -511,3 +511,32 @@ test("live review matches only complete identical commands without saving argume
     assert.doesNotMatch(data,/12345678|87654321|process\.env/);
   }
 });
+
+test("restricted command review requires every recorded call and live evidence without leaking into recovery",async t=>{
+  const {scopedCommands,recordedMethods}=await import("../src/runtime/journal.ts");
+  const {toolEvidence}=await import("../src/goals/evidence.ts");
+  const {home,root}=setup(t);
+  const log=journal(home,"scope","codex",root);
+  const send=log.turn(signal);
+  const edit={id:"edit",type:"tool_call" as const,tool:"relay_edit_file"};
+  send(edit,false);send(edit,true);
+  const run=(command:string,id:string)=>{
+    const call={...item,id,command};
+    send(call,false);send({...call,status:"completed",exit_code:0},true);
+    return toolEvidence({type:"commandExecution",command,cwd:root,aggregatedOutput:"Observed value",exitCode:0},"read-only")!;
+  };
+  const make=scopedCommands();
+  const first=run("node -p '12131415'","a");
+  assert.equal(recordedMethods(make(log.progress,[{...first}],1),"other"),undefined);
+  assert.equal(recordedMethods(make(log.progress,[first],2),"other"),undefined);
+  assert.deepEqual(recordedMethods(make(log.progress,[first],1),first.method!),[{editor:true},{same:"method"}]);
+  const next=run("node -p '41424344'","b");
+  assert.equal(recordedMethods(make(log.progress,[],1),"other"),undefined);
+  const history=make(log.progress,[next],1);
+  assert.deepEqual(recordedMethods(history,next.method!),[{editor:true},{command:first.method},{same:"method"}]);
+  assert.doesNotMatch(JSON.stringify([log.progress,history]),/12131415|41424344/);
+  assert.equal(recordedMethods(structuredClone(history),"other"),undefined);
+  assert.equal(recordedMethods(make(journal(home,"scope","codex",root).progress,[first,next],1),"other"),undefined);
+  run("printenv","missing");
+  assert.equal(recordedMethods(make(log.progress,[],1),"other"),undefined);
+});

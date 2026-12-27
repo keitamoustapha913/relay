@@ -32,6 +32,7 @@ const options = {
   RELAY_RECEIPT_INDEX: process.env.RELAY_RECEIPT_INDEX === "1" ? "1" : "0",
   RELAY_RECEIPT_CONTEXT: process.env.RELAY_RECEIPT_CONTEXT === "1" ? "1" : "0",
   RELAY_EDIT_SOURCE: process.env.RELAY_EDIT_SOURCE === "0" ? "0" : "1",
+  RELAY_LIVE_METHODS: process.env.RELAY_LIVE_METHODS === "1" ? "1" : "0",
   RELAY_SCOPED_EDIT: process.env.RELAY_SCOPED_EDIT === "1" ? "1" : "0",
   RELAY_LIVE_MATCH: process.env.RELAY_LIVE_MATCH === "1" ? "1" : "0",
   RELAY_RECALL_GAPS: process.env.RELAY_RECALL_GAPS === "1" ? "1" : "0",
