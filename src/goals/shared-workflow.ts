@@ -6,8 +6,7 @@ function eligible(check: Check) {
     !check.outdated &&
     check.workflow?.length &&
     check.method !== "human" &&
-    check.level !== "F3" &&
-    !check.challenge?.limits.length
+    check.level !== "F3"
   );
 }
 
@@ -20,7 +19,7 @@ export function sharedWorkflows(checks: Check[]) {
 }
 
 export const workflowGuide =
-  " For multiple successful combined checks tested in ONE actual run, prefer {artifact,source,start,actions,outcomes,combined}. Give ordered actions and a distinct {requirement,observed} once for each requirement in the selected checks’ workflow lists. Do not list other requirements or definitions as outcomes. In combined give each tested check id and distinct observed joint result. For each qualitative challenge include its actual attempt and reason the rule held. Never merge separate tests, methods, gaps or contrary evidence.";
+  " For multiple successful combined checks tested in ONE actual run, prefer {artifact,source,start,actions,outcomes,combined}. Give ordered actions and a distinct {requirement,observed} once for each requirement in the selected checks’ workflow lists. Do not list other requirements or definitions as outcomes. In combined give each tested check id and distinct observed joint result. For each challenge include its actual attempt and reason the rule held. For numerical boundaries include measurements per check, never shared across checks. Never merge separate tests, methods, gaps or contrary evidence.";
 
 export function workflowShape(checks: Check[]) {
   const text = { type: "string" };
@@ -39,16 +38,19 @@ export function workflowShape(checks: Check[]) {
   // Definitions can inform a check without being a separately tested outcome.
   // The decoder additionally checks the exact subset selected in combined.
   const members = [...new Set(candidates.flatMap(c => c.workflow!.map(m=>m.id)))];
-  const variants = [false, true].flatMap((edge) => {
+  const variants = ["ordinary", "edge", "numeric"].flatMap((kind) => {
     const ids = candidates
-      .filter((c) => !!c.challenge === edge)
+      .filter((c) => (!c.challenge ? "ordinary" : c.challenge.limits.length ? "numeric" : "edge") === kind)
       .map((c) => c.id);
     return ids.length
       ? [
           record({
             id: { type: "string", enum: ids },
             observed: text,
-            ...(edge ? { attempt: text, reason: text } : {}),
+            ...(kind !== "ordinary" ? { attempt: text, reason: text } : {}),
+            ...(kind === "numeric" ? {
+              measurements: list(record({ field: text, value: text, unit: text })),
+            } : {}),
           }),
         ]
       : [];
@@ -121,12 +123,23 @@ export function expandWorkflow(group: unknown, checks: Check[]) {
     if (!check?.workflow || seen.has(check.id))
       throw Error("Invalid shared workflow check.");
     seen.add(check.id);
+    const numeric = !!check.challenge?.limits.length;
     exact(
       item,
       check.challenge
-        ? ["id", "observed", "attempt", "reason"]
+        ? ["id", "observed", "attempt", "reason", ...(numeric ? ["measurements"] : [])]
         : ["id", "observed"],
     );
+    const measurements: {field:string; value:string; unit:string}[] = [];
+    if (numeric) {
+      if (!Array.isArray(item.measurements) || !item.measurements.length)
+        throw Error("Missing workflow measurements.");
+      for (const m of item.measurements) {
+        exact(m, ["field", "value", "unit"]);
+        if (typeof m.unit !== "string") throw Error("Invalid measurement unit.");
+        measurements.push({field: text(m.field), value: text(m.value), unit: m.unit});
+      }
+    }
     const results = check.workflow.map(({ id, revision, effective }) => {
       const key = JSON.stringify([revision, effective]);
       if (members.has(id) && members.get(id) !== key)
@@ -142,7 +155,7 @@ export function expandWorkflow(group: unknown, checks: Check[]) {
         ? {
             attempt: text(item.attempt),
             reason: text(item.reason),
-            measurements: [],
+            measurements,
             finding: "rule held",
           }
         : null,

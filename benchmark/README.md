@@ -1651,3 +1651,19 @@ The others did not reach independent inspection. These intervals include
 any ongoing generation or waiting and are not measurements of pure reporting
 time. All 60, 68 and 65 checks respectively were still pending in the
 saved checkpoints. No verdict on live clamp verification can be inferred.
+
+### Numerical checks in shared workflow reports
+
+With both shared workflow and shared observation experiments enabled,
+combined reports can include measured challenges. Only the run, starting
+state, ordered actions and corresponding member outcomes are shared.
+Each numerical check must carry its own measurements, observation,
+attempt and reason. Two-method checks remain outside this format.
+
+Across the twelve saved quota trials from the shared, packed, measurement
+and warning runs, 24 saved numerical workflow reports with measurements
+were available. None within a trial shared the same artifact, method,
+start and ordered actions. The first warning run also emitted eight
+separate numerical workflows with different actions before timeout.
+There is no demonstrated saving for these existing reports. Use the
+ordinary format for distinct actions even if the command is the same.

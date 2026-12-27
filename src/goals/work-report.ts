@@ -31,7 +31,7 @@ export function groupedObservation() {
 }
 
 export const observationReportGuide =
-  "When one actual action and observation proves one or more successes, prefer {artifact,source,attempt,observed,verified:[{id,reason},...]}. Give the precise complete observation once. List each ID once, even for a single check. Give every ID its own distinct concise finding in reason. For each qualitative edge explain how this attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows, measured checks, F3, gaps, limitations, second methods and contrary results.";
+  "When one actual action and observation proves one or more successes, prefer {artifact,source,attempt,observed,verified:[{id,reason},...]}. Give the precise complete observation once. List each ID once, even for a single check. Give every ID its own distinct concise finding in reason. For each qualitative edge explain how this attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows and measured checks unless explicitly eligible for combined reports. Keep F3, gaps, limitations, second methods and contrary results separate.";
 
 function briefEligible(c: Check) {
   return !c.retired && !c.workflow && c.level !== "F3" && !c.challenge?.limits.length;
@@ -177,8 +177,9 @@ export function workReport(
       // Reconstruct only the worker's explicit assertions. The same receipt,
       // per-check probe validation and independent audits still apply.
       if ("combined" in group) {
-        if (!brief || !groupedObservation() || !sharedWorkflows(checks)) throw Error("Shared workflow unavailable.");
-        group = expandWorkflow(group, checks);
+        const single = dual.length ? checks.filter(c => !dual.includes(c.id)) : checks;
+        if (!brief || !groupedObservation() || !sharedWorkflows(single)) throw Error("Shared workflow unavailable.");
+        group = expandWorkflow(group, single);
       }
       if (brief && groupedObservation() && "verified" in group) {
         const { artifact, source, attempt, observed, verified } = group;

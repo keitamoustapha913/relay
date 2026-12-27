@@ -59,6 +59,7 @@ test("shared workflows reproduce separate explicit reports and still need eviden
   assert.match(JSON.stringify(schema), /"combined"/);
   const expand = workReport(checks, [], true);
   const reports = expand([group], []);
+  assert.throws(() => workReport(checks, [], true, ["B"])([group], []), /Shared workflow unavailable/);
   const passes = group.combined.map(({ id, observed, attempt, reason }, i) => ({
     id,
     observed,
@@ -134,4 +135,30 @@ test("combined outcome choices exclude definitions and retired or unrelated memb
   assert.throws(()=>expandWorkflow(added("definition"),checks),/Unassigned/);
   assert.throws(()=>expandWorkflow(added("unrelated"),[...checks,extra]),/Unassigned/);
   assert.equal(expandWorkflow(group,checks).passes.length,2);
+});
+
+test("one workflow can carry distinct numerical probes without sharing or inferring measurements", async () => {
+  const { workflowShape } = await import("../src/goals/shared-workflow.ts");
+  const { measurementGap } = await import("../src/goals/counterexamples.ts");
+  const limit = {field:"count",operator:">" as const,value:"10",unit:""};
+  const high = {focus:"above" as const,example:"11 records",limits:[limit]};
+  const low = {...high,focus:"below" as const,example:"9 records"};
+  const rows = [...checks,{...checks[1],workflow:members,id:"C",challenge:high},{...checks[1],id:"D",challenge:low}];
+  const entry = (id:string,value:string) => ({
+    ...group.combined[1], id, attempt:"Export "+value+" records",
+    measurements:[{field:"count",value,unit:""}],
+  });
+  const a = entry("C","11"), b = entry("D","9");
+  const shared = {...group,combined:[...group.combined,a,b]};
+  assert.match(JSON.stringify(workflowShape(rows)), /"measurements"/);
+  const {passes} = expandWorkflow(shared,rows);
+  assert.deepEqual(passes.map(p=>p.probe?.measurements),[undefined,[],a.measurements,b.measurements]);
+  a.measurements[0].value="0";
+  const valid = passes[2].probe!;
+  assert.equal(measurementGap(high,valid.measurements,valid.attempt),undefined);
+  const wrong = expandWorkflow({...group,combined:[entry("C","9"),b]},rows).passes[0].probe!;
+  assert.ok(measurementGap(high,wrong.measurements,wrong.attempt));
+  for (const measurements of [undefined,[],[{...b.measurements[0],finding:"violation"}], [{field:"count",value:9,unit:""}]])
+    assert.throws(()=>expandWorkflow({...group,combined:[a,{...b,measurements}]},rows));
+  assert.throws(()=>expandWorkflow({...group,combined:[a,{...b,id:"B"}]},rows));
 });
