@@ -881,3 +881,17 @@ test("generated direct labels need independently bound evidence for each distinc
     if(mode==="wrong") assert.equal(results.items[1].status,"failed");
   }
 });
+
+test("continuous collection leaves explicitly grouped checks to the independent report decoder", async()=>{
+  const {continuousGuide}=await import("../src/goals/continuous.ts");
+  assert.match(continuousGuide,/including successful edge and combined tests/);
+  for(const key of ["verified","combined"]){
+    const {run,finish}=continuousFixture();
+    writeFileSync(join(root,"notes.txt"),"Installation\n");
+    run("Installation\n");
+    assert.equal(finish().verification.length,1);
+    const verification=[{[key]:[{id:"VER-0001"}]}];
+    assert.deepEqual(finish({verification}).verification,verification);
+    assert.equal(finish({verification:[{[key]:[{id:"VER-0002"}]}]}).verification.length,2);
+  }
+});

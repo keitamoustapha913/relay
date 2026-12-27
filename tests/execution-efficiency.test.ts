@@ -255,6 +255,10 @@ test("shared observations preserve the action and each edge explanation without 
     measurements: [],
     finding: "rule held",
   });
+  const single=expand([{...group,verified:[group.verified[1]]}],[]);
+  assert.deepEqual(single,[result[1]]);
+  assert.throws(()=>expand([{...group,verified:[]}],[]));
+  assert.throws(()=>expand([{...group,verified:[group.verified[1],{id:"B",reason:"Different explanation"}]}],[]));
   for (const patch of [
     { verified: ["A", { id: "B", reason }] },
     { verified: [group.verified[0], group.verified[0]] },

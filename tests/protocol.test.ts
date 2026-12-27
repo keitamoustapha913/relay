@@ -1667,3 +1667,29 @@ test("later strategy feedback binds only to the last complete reviewed proposal"
   assert.equal(reviews,2);
   assert.equal(goal.specification!.review!.readiness!.state,"retry");
 });
+
+test("joint review context keeps every assigned check and does not create an extra model call", async t=>{
+  const prior=process.env.RELAY_STRATEGY_PACKET;
+  t.after(()=>{if(prior===undefined) delete process.env.RELAY_STRATEGY_PACKET;else process.env.RELAY_STRATEGY_PACKET=prior;});
+  process.env.RELAY_STRATEGY_PACKET="1";
+  const {s,c}=start("Include a guide and a glossary.",["Compare both documents."]);
+  const row=s.requirements![0];
+  const ids=Array.from({length:13},(_,i)=>"R"+String(i+1).padStart(3,"0"));
+  s.requirements=ids.map(id=>({...row,id}));
+  s.verification!.checks=ids.map((requirement,i)=>({...c,requirement,id:"VER-"+String(i+1).padStart(4,"0")}));
+  const seen:string[]=[];
+  let calls=0;
+  await reviewStrategies(s,async input=>{
+    calls++;
+    assert.match(input,/Joint tests/);
+    const {batch}=JSON.parse(input.split("\n").at(-1)!);
+    const reviews=batch.map((entry:{id:string;checks:unknown[]})=>{
+      seen.push(entry.id);
+      assert.equal(entry.checks.length,1);
+      return {id:entry.id,verdict:"accepted",problem:""};
+    });
+    return {tokens:1,response:JSON.stringify({reviews})};
+  },signal);
+  assert.deepEqual(seen,ids);
+  assert.equal(calls,2);
+});

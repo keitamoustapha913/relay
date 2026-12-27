@@ -111,7 +111,7 @@ export const continuousSchema = {
   },
 };
 export const continuousGuide =
-  "Work continuously through ALL approved, available steps, including tests and repairs. Do not stop or submit a checkpoint just to advance a step. Keep reporting Plan and Result lines as you go. Relay saves these results. Use updates only for missing or corrected step results (step, action, check; empty check if unfinished). No duplicate report. Reassess earlier results after changes. Give verification findings only for unresolved judgments, changed results, failures or limitations. Never omit contrary evidence. Use the approved checks for final validation.";
+  "Work continuously through ALL approved, available steps, including tests and repairs. Do not stop or submit a checkpoint just to advance a step. Keep reporting Plan and Result lines as you go. Relay saves these results. Use updates only for missing or corrected step results (step, action, check; empty check if unfinished). No duplicate report. Reassess earlier results after changes. Step updates do not verify checks. For every outstanding check you test, report its result with evidence, including successful edge and combined tests. Omit successes only for explicitly automatic direct checks or current passes. Supply measured facts for F3. Report all failures and limitations. Never omit contrary evidence. Use the approved checks for final validation.";
 type Item = {
   type: string;
   id?: string;
@@ -288,7 +288,7 @@ export function supervise(goal: Goal, direct: string[], access: string, save: ()
     const supplied = new Set<string>();
     for (const e of entries) {
       for (const id of e.directIds ?? []) supplied.add(id);
-      for (const v of e.confirmed ?? e.passes ?? [e]) supplied.add(v.id);
+      for (const v of e.confirmed ?? e.passes ?? e.verified ?? e.combined ?? [e]) supplied.add(v.id);
     }
     let count = 0;
     if (rules.length && report.status === "done" && !report.missing) {

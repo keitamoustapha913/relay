@@ -79,3 +79,14 @@ test("shared workflow checks round trip per owner without merging different obli
   assert.deepEqual(data.batch, before);
   assert.deepEqual(batch, before);
 });
+
+test("the joint review index preserves literal cross-owner checks and omits single-owner claims",async()=>{
+  const {outcomeMap}=await import("../src/goals/strategy-packet.ts");
+  const shared="Inspect both values: Hi  Ada and Hi Ada";
+  const first={id:"R001",outcomes:["First",shared,shared]};
+  assert.equal(outcomeMap([first]),"");
+  const map=outcomeMap([first,{id:"R002",outcomes:[shared,"Second"]}]);
+  assert.match(map,/never evidence/);
+  assert.deepEqual(JSON.parse(map.slice(map.indexOf("[[")).trim()),[[["R001","R002"],shared]]);
+  assert.equal(outcomeMap(["R001","R002"].map(id=>({id,outcomes:["x".repeat(3001)]}))),"");
+});

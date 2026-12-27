@@ -31,7 +31,7 @@ export function groupedObservation() {
 }
 
 export const observationReportGuide =
-  "When one actual action and observation proves several successes, prefer {artifact,source,attempt,observed,verified:[{id,reason},...]}. Give the precise complete observation once. Give every ID its own distinct concise finding in reason. For each qualitative edge explain how this attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows, measured checks, F3, gaps, limitations, second methods and contrary results.";
+  "When one actual action and observation proves one or more successes, prefer {artifact,source,attempt,observed,verified:[{id,reason},...]}. Give the precise complete observation once. List each ID once, even for a single check. Give every ID its own distinct concise finding in reason. For each qualitative edge explain how this attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows, measured checks, F3, gaps, limitations, second methods and contrary results.";
 
 function briefEligible(c: Check) {
   return !c.retired && !c.workflow && c.level !== "F3" && !c.challenge?.limits.length;
@@ -77,7 +77,7 @@ export function sharedSchema(
         passes:{type:"array", minItems:1, items:finding({type:"string",enum:dual})},
       })] : []),
       ...(brief && groupedObservation() && sharedWorkflows(single) ? [workflowShape(single)] : []),
-      ...(allowed.length>=2 && groupedObservation()
+      ...(allowed.length>=1 && groupedObservation()
         ? [
             record({
               artifact,
@@ -86,7 +86,7 @@ export function sharedSchema(
               observed,
               verified: {
                 type: "array",
-                minItems: 2,
+                minItems: 1,
                 items: record({ id:ids(allowed), reason: observed }),
               },
             }),
@@ -184,7 +184,7 @@ export function workReport(
         const { artifact, source, attempt, observed, verified } = group;
         if (
           !Array.isArray(verified) ||
-          verified.length < 2 ||
+          verified.length < 1 ||
           ![attempt, observed].every(
             (v) => typeof v === "string" && v.trim(),
           ) ||

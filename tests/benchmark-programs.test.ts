@@ -68,3 +68,20 @@ test("legacy checks accept the original projects and catch a regression missed b
     }
   }finally{rmSync(dir,{recursive:true,force:true})}
 });
+
+test("price boundaries catch an interior error missed by the original examples and swapped arguments",async()=>{
+  const {boundaries}=await import("../benchmark/boundaries.ts");
+  const task=programs.find(p=>p.id==="quota")!;
+  const dir=mkdtempSync(join(tmpdir(),"relay-price-"));
+  const file=join(dir,"main.cjs");
+  const code=task.correct["main.cjs"];
+  try {
+    writeFileSync(file,code);
+    assert.deepEqual(boundaries(task,dir),{checks:68,failures:[]});
+    writeFileSync(file,code+"\nconst original=module.exports;module.exports=(n,m,p)=>n===2&&p&&!m?45:original(n,m,p);");
+    assert.deepEqual(verifyProgram(task,dir).failures,[]);
+    assert.deepEqual(boundaries(task,dir)?.failures,["charge(2,false,true)"]);
+    writeFileSync(file,code+"\nconst original=module.exports;module.exports=(n,m,p)=>original(n,p,m);");
+    assert.ok(boundaries(task,dir)?.failures.includes("charge(9,true,false)"));
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

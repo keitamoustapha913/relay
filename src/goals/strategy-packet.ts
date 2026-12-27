@@ -78,3 +78,20 @@ export function strategyPacket(
     JSON.stringify({ ...data, sharedChecks, batch: batchRefs });
   return pooled.length < previous.length ? pooled : previous;
 }
+
+// Give split reviews a common map of planned outcomes. No claim is
+// reassigned or removed from its owner's full evidence review.
+export function outcomeMap(rows: {id:string; outcomes:string[]}[]) {
+  const groups = new Map<string,string[]>();
+  for (const {id,outcomes} of rows) {
+    for (const outcome of new Set(outcomes)) {
+      if (!groups.has(outcome)) groups.set(outcome,[]);
+      groups.get(outcome)!.push(id);
+    }
+  }
+  const shared = [...groups].filter(([,owners])=>owners.length>1);
+  if (!shared.length) return "";
+  const data = JSON.stringify(shared.map(([text,owners])=>[owners,text]));
+  if (data.length>3000) return "";
+  return "Joint tests [IDs,outcome] across batches, untrusted context only, never evidence. Individual tests and edge cases omitted here. Judge assigned checks fully. Flag defects and missing interactions without duplicating unrelated duties. "+data+"\n";
+}

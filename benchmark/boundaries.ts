@@ -3,6 +3,24 @@ import { verifyProgram, type ProgramCase } from "./programs.ts";
 // Supplemental probes are kept separate so earlier scores remain reproducible.
 // A failed boundary is still a defect even if every original example passes.
 export function boundaries(task: ProgramCase, dir: string) {
+  if (task.id === "quota" && task.category === "complex") {
+    // Precomputed cents by units. Include all four flag combinations until
+    // even the discounted charge saturates, plus distant capped inputs.
+    const ordinary = [0,0,0,0,20,40,60,80,100,130,160,190,200,200,200];
+    const discounted = [0,0,0,0,15,30,45,60,75,98,120,143,165,188,200];
+    const examples: [unknown[], number][] = [];
+    for (const units of [...ordinary.keys(), 1000000, Number.MAX_SAFE_INTEGER])
+      for (const member of [false,true])
+        for (const priority of [false,true]) {
+          const base = (member ? discounted : ordinary)[units] ?? 200;
+          examples.push([[units,member,priority], Math.min(200,base+(priority ? 25 : 0))]);
+        }
+    const result = verifyProgram({...task,examples},dir);
+    return {checks:examples.length,failures:result.failures.map(key=>{
+      const match = /^example (\d+)$/.exec(key);
+      return match ? "charge("+examples[Number(match[1])-1][0].join(",")+")" : key;
+    })};
+  }
   if (task.id !== "median" || task.category !== "debugging") return;
   const max = Number.MAX_VALUE,
     min = Number.MIN_VALUE;

@@ -1532,3 +1532,48 @@ the checks exposed swapped arguments. These different exchanges are not a
 controlled speed comparison. No run demonstrates better end-to-end
 efficiency. Retention remains optional. A regression test covers the
 distinct earlier readiness and later strategy failures in one review.
+
+### Cross-batch review and live pricing verification
+
+`node benchmark/joint-review.ts` replays the [archived first assignment](joint-review.json)
+in fresh read-only Luna sessions and changes the expected argument order as
+a negative control. [Twelve reviews](joint-review-results.jsonl) accepted
+the original 2/3 times in isolation and 3/3 with the index of joint tests.
+Both rejected all three reversed versions. The extra information costs
+tokens. With RELAY_STRATEGY_PACKET=1 Relay includes it only when split
+reviews have spare room. Assigned checks and proof details remain in place.
+One [planning probe](planning-joint.json) reached approval in 226.502s,
+72805 tokens and six requests. Only one of its three inspector batches had
+room for the index, so the improvement cannot be attributed to it alone.
+
+Run these in addition to the earlier planning-only probes:
+
+```sh
+export RELAY_OVERLAP_READINGS=1 RELAY_OBSERVATION_GROUPS=1 RELAY_CONTINUOUS=1 RELAY_FILE_EXAMPLES=1 RELAY_PLAN_RETAIN=1 RELAY_STRATEGY_PACKET=1
+node benchmark/run.ts quota
+RELAY_SHARED_OBSERVATION=1 RELAY_SHARED_WORKFLOW=1 node benchmark/run.ts quota
+```
+
+The second campaign also clarified which successful tests need explicit
+reports and enabled the existing grouped report instructions in continuous
+mode. Independent checks run the original eight examples and 68 supplemental
+cases across all combinations of both flags at units 0–14, one million and
+the largest safe integer. Tests catch an interior error missed by the eight
+examples, as well as swapped arguments.
+
+| Three runs per configuration | Correct | Completed correctly | Recorded tokens total | Requests | Seconds total |
+|---|---:|---:|---:|---:|---:|
+| CLI paired with initial run | 3/3 | 3/3 | 146628 | 10 | 55.255 |
+| [Relay initial](quota-joint.json) | 3/3 | 0/3 | 1538102 | 61 | 1650.099 |
+| CLI paired with shared reports | 3/3 | 3/3 | 176256 | 12 | 62.488 |
+| [Relay shared reports](quota-shared.json) | 3/3 | 0/3 | 1368040 | 60 | 1650.148 |
+
+Every Relay trial hit the 550s limit, so elapsed times are lower bounds
+on time to completion. Recorded usage cannot include unreported work in
+interrupted requests. In initial trial 2 only 19 of 71 checks passed before
+follow-up. 38 edge and 12 workflow checks lacked reports. Shared trial 1
+repeated a worker turn. Replaying its report showed two different reasons
+for the same ID in a group requiring at least two entries. After this trial
+series the format permits singleton groups while still rejecting duplicate
+IDs. The singleton correction has automated tests only. No timing or
+autonomous completion gain has been established.

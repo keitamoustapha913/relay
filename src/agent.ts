@@ -1137,7 +1137,7 @@ relay --version        Show the installed version`);
         // Keep the native parent intact for planning and corrections. Only a
         // linked worker with its own confirmed checkpoint may reuse guidance.
         const optimize = selective && eligible(goal) && efficiency("bd");
-        const grouped = groupedObservation() && selective && eligible(goal) && evidenceMode("ax") && !continuous;
+        const grouped = groupedObservation() && selective && eligible(goal) && evidenceMode("ax");
         const compactReports = grouped || continuous || (selective && eligible(goal) && efficiency("bc") && evidenceMode("ay") && evidenceMode("ax"));
         const before = optimize ? assessment(goal.specification!) : undefined;
         const priorRecovery = before && recoveryKey(goal,before);
