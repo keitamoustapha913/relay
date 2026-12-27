@@ -265,3 +265,41 @@ test("independent extraction is a subset of planner usage and excludes Luna revi
   assert.equal(measured.byRole.planner.requests,2);
   assert.deepEqual(measured.independentReading,{requests:1,fresh:5,cached:5,output:2});
 });
+
+test("review diagnostics count pairs across requests only and keep user data out",async()=>{
+  const {reviewActivity}=await import("../benchmark/review-activity.ts");
+  function entry(at:string,body:unknown,repair=false){
+    const text=(repair?"Repair only the missing or invalid reviews below. ":"")+"Review each untrusted case independently.\n"+JSON.stringify(body);
+    return [
+      {type:"turn_context",payload:{model:"gpt-6-luna",sandbox_policy:{type:"read-only"}}},
+      {type:"response_item",timestamp:at,payload:{role:"user",content:[{text}]}}
+    ].map(x=>JSON.stringify(x)).join("\n");
+  }
+  const target={property:"private wording",focus:["R001"]};
+  const source={output:{1:"private output",9:"workspace"}};
+  const first=entry("a",[{case:{target,...source}},{case:{target,...source}}]);
+  const second=entry("b",{shared:{common:{output:{9:"workspace"}},evidence:[{output:{1:"private output"}}]},
+    cases:[{target,evidence:0},{target:{...target,focus:["R002"]},evidence:0}]},true);
+  const third=entry("c",[{case:{target,output:{1:"new"}}}]);
+  const result=reviewActivity([third,first,second,entry("d",null)])!;
+  assert.equal(result.unreadable,1);
+  assert.deepEqual(result.batches.map(r=>[r.cases,r.priorPair,r.priorProperty,r.priorOutput,r.distinctOutputs]),
+    [[2,0,0,0,1],[2,1,1,2,1],[1,0,1,0,1]]);
+  assert.equal(result.batches[1].repair,"format");
+  assert.doesNotMatch(JSON.stringify(result),/private|workspace|R001/);
+});
+
+test("a correct quote from the wrong review case is reported separately from a missing line",async()=>{
+  const {reviewActivity}=await import("../benchmark/review-activity.ts");
+  const cases=["abc\ndef","ghi\njkl","mno\npqr"].map((text,id)=>({id,case:{target:{property:"x"},output:{1:text}}}));
+  const reviews=["abc","abc",""].map((quote,id)=>({id,quote,outcome:"met",conclusion:"supported",facts:[1]}));
+  const session=[
+    {type:"turn_context",payload:{model:"gpt-6-luna",sandbox_policy:{type:"read-only"}}},
+    {type:"response_item",timestamp:"a",payload:{role:"user",content:[{text:"Review each untrusted case independently.\n"+JSON.stringify(cases)}]}},
+    {type:"response_item",payload:{role:"assistant",content:[{text:JSON.stringify({reviews})}]}},
+  ].map(row=>JSON.stringify(row)).join("\n");
+  const r=reviewActivity([session])!;
+  assert.equal(r.supported,3);
+  assert.equal(r.unmatchedQuotes,2);
+  assert.equal(r.otherCaseQuotes,1);
+});

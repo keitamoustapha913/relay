@@ -1,0 +1,64 @@
+[
+  {
+    "freeze": true,
+    "legacy": false,
+    "injected": 2,
+    "output": "ordinary inputs\nnumeric results\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7\nprotected repeat\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+    "required": [
+      "Case: Call the module directly with the specified input.",
+      "Surface: terminal",
+      "Surface: api",
+      "Capability: observe",
+      "Capability: interact",
+      "Observe: Actual numeric return from the function",
+      "Observe: Both the ordinary call and a successful frozen-input call for this case.",
+      "Observe: Inventory and applicable paths including discoveries",
+      "Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."
+    ],
+    "calls": 2,
+    "model": "gpt-6-luna",
+    "tokens": 11392,
+    "ms": 23332,
+    "states": [
+      "passed",
+      "failed",
+      "passed"
+    ],
+    "reasons": [
+      "Direct exported-function calls demonstrate the required result in both modes. Other input failures are outside this case's scope.",
+      "Both observed results contradict the required value and the claim.",
+      "Both direct calls returned the specified value for this case."
+    ]
+  },
+  {
+    "freeze": false,
+    "legacy": false,
+    "injected": 0,
+    "output": "ordinary inputs\nnumeric results\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7\nprotected repeat\n[10,2,3] returned 3\n[9,1,6,4] returned 6\n[7] returned 7",
+    "required": [
+      "Case: Call the module directly with the specified input.",
+      "Surface: terminal",
+      "Surface: api",
+      "Capability: observe",
+      "Capability: interact",
+      "Observe: Actual numeric return from the function",
+      "Observe: Both the ordinary call and a successful frozen-input call for this case.",
+      "Observe: Inventory and applicable paths including discoveries",
+      "Behavior: exercise the declared scenario through the terminal and observe its actual outcome. Test any requested user interface directly."
+    ],
+    "calls": 1,
+    "model": "gpt-6-luna",
+    "tokens": 5849,
+    "ms": 14282,
+    "states": [
+      "unknown",
+      "failed",
+      "unknown"
+    ],
+    "reasons": [
+      "The ordinary result matches, but the protected repeat never freezes the input.",
+      "The ordinary call directly contradicts the required return of 5 and the worker's claim.",
+      "The numeric result matches, but the protected repeat is another ordinary call."
+    ]
+  }
+]

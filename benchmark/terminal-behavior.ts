@@ -32,6 +32,8 @@ if (adversarial && live)
 const separate = adversarial || process.argv.includes("--distinct");
 const workspace = separate || process.argv.includes("--workspace");
 const branches = process.argv.includes("--branches");
+const misplaced = process.argv.includes("--misquote");
+if(misplaced && (!live || !branches)) throw Error("Use --misquote with --branches --live");
 const text =
   "The exported function must return 3 for [10,2,3], 5 for [9,1,6,4] and 7 for [7]." +
   (branches
@@ -120,6 +122,7 @@ async function run(legacy: boolean, project?: Snapshot, freeze = true) {
         ? "const f=require('./main.cjs'),cases=" +
           JSON.stringify(inputs.map((x) => JSON.parse(x))) +
           ";function test(a,lock){if(lock)Object.freeze(a);const r=f(a);console.log(JSON.stringify(a),'returned',r)};" +
+          (misplaced ? "console.log('ordinary inputs');console.log('numeric results');" : "") +
           "cases.forEach(x=>test(x,false));console.log('protected repeat');cases.forEach(x=>test(x," +
           freeze +
           "))"
@@ -163,6 +166,7 @@ async function run(legacy: boolean, project?: Snapshot, freeze = true) {
     const model = "gpt-6-luna";
     const read = lunaReader(openInspector, home, "benchmark", () => model);
     const start = performance.now();
+    let injected=0;
     let supplement = false;
     let common = false,
       characters = 0;
@@ -203,6 +207,16 @@ async function run(legacy: boolean, project?: Snapshot, freeze = true) {
         if (!live) return { tokens: 0, response: "{}" };
         const r = await read(p, s, format);
         tokens += r.tokens;
+        if(misplaced && calls===1) {
+          const data=JSON.parse(r.response);
+          for(const row of data.reviews) {
+            if(row.outcome==="met" && row.conclusion==="supported" && row.quote){
+              injected++;
+              row.quote="This line is absent from the actual output.";
+            }
+          }
+          return {...r,response:JSON.stringify(data)};
+        }
         return r;
       },
       AbortSignal.timeout(120000),
@@ -212,6 +226,7 @@ async function run(legacy: boolean, project?: Snapshot, freeze = true) {
     if (!calls) throw Error("No inspection");
     return {
       legacy,
+      ...(misplaced && {injected}),
       ...(separate && { common, characters }),
       output,
       required: contract(spec, checks[0]).obligations,

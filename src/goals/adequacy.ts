@@ -479,6 +479,7 @@ function numbered(output: string, start: number) {
     ]),
   );
 }
+const misplacedQuote = "The reviewer did not quote a complete line from the cited result. Recheck the observed evidence.";
 const missingFact = "The review needs a fact from this check's actual output. Verify the result before changing the work.";
 export function citationGap(reason:string) {
   return reason===missingFact || reason.startsWith("Missing evidence ·") ||
@@ -545,7 +546,7 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
     };
   }
   if (independent && (backed || (outcome === "violation" && !!quote)) && !groundedLine({output,alternative},facts,quote,outcome === "violation"))
-    return uncertain("The reviewer did not quote a complete line from the cited result. Recheck the observed evidence.");
+    return uncertain(misplacedQuote);
   if (backed && independent && target?.test && scopeUnclear(output[9] ?? workspace,target))
     return uncertain("The workspace record does not confirm the approved edit scope. Check unexpected file events, including temporary changes. Their origin is unknown. Do not undo unrelated work.");
   if (backed && target?.test) {
@@ -1269,10 +1270,13 @@ export async function evaluateMethods(
       const checked = batch.map((job, i) => verdicts.has(i) ? checkedVerdict(verdicts.get(i)!, job, rules[i], true) : undefined);
       // Retry only invalid positive citations. Never replace a substantive objection.
       const invalid = checked.flatMap((v, i) =>
-        v && (v.reason===missingFact || (spec.brief && citationGap(v.reason))) && verdicts.get(i)?.conclusion === "supported" ? [i] : []);
+        v && (v.reason===missingFact || (!repair && v.reason===misplacedQuote && verdicts.get(i)?.outcome==="met") || (spec.brief && citationGap(v.reason))) && verdicts.get(i)?.conclusion === "supported" ? [i] : []);
       if (invalid.length) {
         try {
-          const {verdicts:second} = await ask((spec.brief ? "For this repair only, replace 0 citations with [] for the entire unsupported case, never guess a key. " : "") + "Recheck only these cases. IDs restart at zero. Invalid fact references for IDs " +
+          const lines = invalid.flatMap((original,id)=>checked[original]?.reason===misplacedQuote ? [id] : []);
+          const lineRepair = lines.length ?
+            "The previous quote for case IDs "+lines.join(", ")+" did not match a complete line from the cited output. Reassess independently. Follow each case's own evidence index. Never copy from another case, the file excerpt or the worker claim. If a grouped fact is cited, quote one complete decisive line from that fact exactly. If evidence is insufficient, report unverified. " : "";
+          const {verdicts:second} = await ask(lineRepair+(spec.brief ? "For this repair only, replace 0 citations with [] for the entire unsupported case, never guess a key. " : "") + "Recheck only these cases. IDs restart at zero. Invalid fact references for IDs " +
           invalid.map((_,id)=>id).join(", ") + ". Use only integer keys of each case's output or alternative.output, never values, line numbers or case IDs. Give a concrete observed fact. For supported claims, include exactly one valid output key for EACH required entry, reusing keys as needed. If a criterion lacks evidence mark the conclusion unsupported. Keep unsupported conclusions unsupported.\n", invalid.map(i=>batch[i]));
           invalid.forEach((original,id)=>{
             const replacement=second.get(id);

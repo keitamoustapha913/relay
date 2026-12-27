@@ -1,3 +1,4 @@
+import {reviewActivity} from "./review-activity.ts";
 import {planningReads,scopedWorker} from "./planning-reads.ts";
 import { boundaries } from "./boundaries.ts";
 import { targets } from "./targets.ts";
@@ -203,6 +204,7 @@ function report(dir: string) {
       activity: timing ? activityProfile(log) : undefined,
       tools: toolActivity(sessions.get(cwd)!),
       reports: timing ? reportActivity(sessions.get(cwd)!) : undefined,
+      methodReviews: timing ? reviewActivity(sessions.get(cwd)!) : undefined,
       planningReads: timing ? planningReads(sessions.get(cwd)!) : undefined,
       approvalWaitMs: timing?.approval ?? 0,
       ...measured,

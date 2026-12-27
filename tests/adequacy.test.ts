@@ -1038,3 +1038,23 @@ test("an invented quotation cannot trigger a corrective edit on grouped output",
     assert.ok(!JSON.stringify(spec.reviews).includes("Stored row 55"));
   }
 });
+
+test("repair a misplaced positive quote once and keep unsupported cases open", async t => {
+  const root = mkdtempSync(join(tmpdir(),"relay-quote-positive-"));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  writeFileSync(join(root,"restore-test.mjs"),"restoreAndCompare()");
+  writeFileSync(join(root,"backup.bin"),"original data");
+  const output = [...Array.from({length: 10}, (_, i) => "Stored row " + i),result].join("\n");
+  for (const quote of [result, "Different result", ""]) {
+    const g = backup();
+    submit(g,[tool(output)],{...report(),receipt:output});
+    let calls=0;
+    await reviewMethods(g.specification!,async prompt=>{
+      calls++;
+      if(calls===2)assert.match(prompt,/complete line from the cited/);
+      return answer({...yes,quote:calls===1?"Different result":quote});
+    },signal,snapshot(root));
+    assert.equal(calls,2);
+    assert.equal(assessment(g.specification!).items[0].status,quote===result?"passed":"unknown");
+  }
+});

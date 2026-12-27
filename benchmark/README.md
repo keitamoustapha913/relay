@@ -1064,3 +1064,44 @@ but uncached input rose from 24,033 to 36,346 and elapsed time rose from
 cache effects. First-reader isolation remains off by default. After this
 probe, regression tests identified an initialization error in short plans.
 The session tracking set is now initialized before any short plan runs.
+
+### End-to-end debugging after independent reader changes
+
+[Three full paired trials](median-reader-full.json) on 9f325b1 used the
+median-common settings with the new default independent reader and no
+first-reader isolation. Run with RELAY_OUTPUT_QUOTE, RELAY_RECEIPT_CONTEXT,
+RELAY_SCOPED_EDIT, RELAY_PLAN_SOURCES, RELAY_PLAN_RETAIN, RELAY_STRATEGY_PACKET,
+RELAY_SHARED_OBSERVATION and RELAY_SHARED_PROOFS set to 1 and
+RELAY_SHARED_BATCH=0 using `node benchmark/run.ts median`.
+
+| System | Correct | Autonomous | Requests | Tokens | Fresh input | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| Previous Relay | 3/3 | 1/3 | 69 | 1329024 | 471339 | 1313.356 |
+| Relay 9f325b1 | 3/3 | 3/3 | 71 | 1352009 | 431683 | 1350.638 |
+| Paired CLI | 3/3 | 3/3 | 9 | 132175 | 12050 | 53.658 |
+
+All programs passed the original cases and six supplemental numerical
+tests. Relay reported 26, 26 and 36 checks across the seven requirements.
+This comparison includes several changes since the earlier run and does
+not isolate their effects. It misses the efficiency targets.
+
+The report now counts repeated property and output combinations across
+independent method review requests. These comparisons do not infer
+redundancy, since two reviews may test the same result under different
+conditions. They exclude discovery, plan review and joint formats. Only
+counts are recorded. Of 112 positive method findings, eight carried a
+missing or mismatched line. Five matched another case in the same request.
+Trial one returned six cases to the worker for quotation problems. The
+new focused citation retry was added after the campaign.
+
+Run `node benchmark/terminal-behavior.ts --branches --live --misquote`
+for the [controlled follow-up](misquote.json). A seven-line preliminary
+run did not exercise grouped quotations. Two extra diagnostic headers
+make the output span nine lines. The probe substitutes a nonexistent
+line only for initial supported findings with a quotation. Check
+`injected` before inferring any repair coverage. Luna repaired two such
+findings in one extra request. The wrong calculation stayed failed
+(pass/fail/pass, 11,392 tokens across two requests). When the protected
+branch was skipped there were no positive quotes to corrupt, and the
+outcomes remained unknown/fail/unknown (5,849 tokens in one request).
+No net end-to-end savings are established by this controlled test.
