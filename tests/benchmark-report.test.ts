@@ -207,3 +207,29 @@ test("tool diagnostics distinguish repeated calls, tool results and non-tool res
     outputTokens: { withTools: 4, withoutTools: 2 },
   });
 });
+
+test("worker reports count actual use of shared evidence without exporting prose", async () => {
+  const { reportActivity } = await import("../benchmark/profile.ts");
+  const verification = [
+    { verified: [{}, {}] },
+    { combined: [{}, {}, {}] },
+    { passes: [{ workflow: {} }, null] },
+    { workflow: {} },
+    null,
+  ];
+  const text = JSON.stringify({ status: "done", verification, current: "private" });
+  const message = (role: string, text: string) =>
+    JSON.stringify({ type: "response_item", payload: { role, type: "message", content: [{ text }] } });
+  const result = reportActivity([
+    [message("user", text), message("assistant", "{invalid"), message("assistant", text)].join("\n"),
+  ]);
+  assert.deepEqual(result, [
+    {
+      characters: text.length,
+      verificationCharacters: JSON.stringify(verification).length,
+      sharedObservations: 2,
+      sharedWorkflows: 3,
+      separateWorkflows: 2,
+    },
+  ]);
+});

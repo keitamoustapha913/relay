@@ -205,3 +205,30 @@ export function toolActivity(sessions: string[]) {
   }
   return { invocations, repeated, unmatched, outputTokens: { withTools, withoutTools } };
 }
+
+// Inspect structured worker outputs only. Copy no file contents, tool input,
+// model-generated keys or prose into the public benchmark.
+export function reportActivity(sessions: string[]) {
+  const reports = [];
+  for (const session of sessions) {
+    for (const line of session.trimEnd().split("\n")) {
+      const {type,payload:p} = JSON.parse(line);
+      if (type !== "response_item" || p.role !== "assistant" || p.type !== "message" || !Array.isArray(p.content)) continue;
+      const response = p.content.map((c:{text?:unknown})=>typeof c.text==="string"?c.text:"").join("");
+      if (!response.trimStart().startsWith("{")) continue;
+      let value;
+      try { value=JSON.parse(response); } catch { continue; }
+      if(typeof value.status!=="string" || !Array.isArray(value.verification))continue;
+      let sharedObservations=0, sharedWorkflows=0, separateWorkflows=0;
+      for(const row of value.verification){
+        if(Array.isArray(row?.verified))sharedObservations+=row.verified.length;
+        if(Array.isArray(row?.combined))sharedWorkflows+=row.combined.length;
+        if(Array.isArray(row?.passes))separateWorkflows+=row.passes.filter((p:{workflow?:unknown}|null)=>p?.workflow).length;
+        if(row?.workflow)separateWorkflows++;
+      }
+      reports.push({characters:response.length,verificationCharacters:JSON.stringify(value.verification).length,
+        sharedObservations,sharedWorkflows,separateWorkflows});
+    }
+  }
+  return reports;
+}

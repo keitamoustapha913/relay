@@ -729,3 +729,39 @@ Unmatched calls have no subsequent usage record in their turn. Of 18,641
 Relay output tokens, 17,733 came from responses without tool calls,
 including substantive planning and review. This is diagnostic information,
 not an estimate of unnecessary work or a pass on the repetition targets.
+
+## Sharing a workflow across explicit worker findings
+
+[Three pairs](guide-workflow.json) with
+`RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts guide`
+compared with the preceding [three pairs](guide-joint.json). All six Relay
+attempts and all six CLI attempts produced correct files and completed.
+The two samples were sequential. The time figures are sums in seconds.
+
+| Relay measure | Prior | Shared workflow |
+|---|---:|---:|
+| Checks across three runs | 63 | 62 |
+| Combined checks using shared format | 0/13 | 13/13 |
+| Verification characters | 14442 | 9758 |
+| Worker output tokens | 5444 | 4404 |
+| Final worker response intervals | 95.803 | 74.302 |
+| Worker stage | 134.992 | 114.652 |
+| Planning | 144.000 | 136.561 |
+| Inspection | 154.319 | 151.332 |
+| Total time | 434.545 | 403.754 |
+| Total tokens | 309871 | 313636 |
+| Requests | 19 | 19 |
+
+The new reports field counts entries in structured assistant replies before
+validation, independently of check acceptance. The prior character counts
+come from replaying the previous logs through the same diagnostic. The
+worker lists all checks explicitly. It can share a starting state, ordered
+actions and results for each participating requirement in one run. Each
+challenge still needs its own attempt and explanation. Conflicting versions,
+unused outcomes and missing participants are rejected. Human decisions,
+measured challenges, F3 and outdated checks need ordinary reports.
+
+The 22% shorter final response intervals came with higher total input.
+Current paired CLI totals were 86045 tokens, 6 requests and 28.711 seconds.
+The feature remains opt-in. Three trials of a single artifact cannot
+establish broader speed gains or independent defect detection.

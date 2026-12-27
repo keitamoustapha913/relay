@@ -2,7 +2,7 @@ import {planningReads,scopedWorker} from "./planning-reads.ts";
 import { boundaries } from "./boundaries.ts";
 import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
-import { toolActivity, activityProfile, inspectionRounds, completionCounts, profile, efficiencyReport } from "./profile.ts";
+import { reportActivity, toolActivity, activityProfile, inspectionRounds, completionCounts, profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
 import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
@@ -163,6 +163,7 @@ function report(dir: string) {
       inspections: timing ? inspectionRounds(log, a) : undefined,
       activity: timing ? activityProfile(log) : undefined,
       tools: toolActivity(sessions.get(cwd)!),
+      reports: timing ? reportActivity(sessions.get(cwd)!) : undefined,
       planningReads: timing ? planningReads(sessions.get(cwd)!) : undefined,
       approvalWaitMs: timing?.approval ?? 0,
       ...measured,
