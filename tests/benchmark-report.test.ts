@@ -233,3 +233,23 @@ test("worker reports count actual use of shared evidence without exporting prose
     },
   ]);
 });
+
+test("planning probes compare the entire starting fixture without following replacement links", async t=>{
+  const {planningFixture}=await import("../benchmark/report.ts");
+  const {mkdtempSync,writeFileSync,rmSync,symlinkSync}=await import("node:fs");
+  const dir=mkdtempSync((await import("node:os")).tmpdir()+"/relay-plan-fixture-");
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const initial={a:"value",b:"value"};
+  writeFileSync(dir+"/a","value");
+  assert.equal(planningFixture(dir,initial),false);
+  symlinkSync("a",dir+"/b");
+  assert.equal(planningFixture(dir,initial),false);
+  rmSync(dir+"/b");
+  writeFileSync(dir+"/b","value");
+  assert.equal(planningFixture(dir,initial),true);
+  writeFileSync(dir+"/b","value\n");
+  assert.equal(planningFixture(dir,initial),false);
+  writeFileSync(dir+"/b","value");
+  writeFileSync(dir+"/extra","");
+  assert.equal(planningFixture(dir,initial),false);
+});

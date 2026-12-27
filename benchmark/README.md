@@ -941,3 +941,29 @@ the other six IDs (7,380 tokens, 10.78 seconds). This is one isolated
 comparison and a negative control. It does not measure total planning
 or end-to-end performance. The format is opt-in and does not change
 the saved contracts or the independent reading threshold.
+
+### Isolating planning time
+
+Run `node benchmark/run.ts --planning-only median` and pass the printed
+directory to `node benchmark/report.ts`. This runs one Relay trial per
+selected task, stops before approval, and reports native usage and whether
+the initial file names and bytes still match. These results are kept out
+of the full benchmark. They do not establish correctness or autonomy.
+
+[Median planning probes](median-planning.json) ran concurrently with
+RELAY_PLAN_SOURCES, RELAY_PLAN_RETAIN and RELAY_STRATEGY_PACKET enabled.
+The first used ordinary instructions (5 requests, 84,503 tokens, 123.501 s,
+ready for approval). The second added RELAY_BRIEF_PLAN=1 (5 requests,
+96,725 tokens, 171.316 s, stopped before approval). Neither changed the
+fixture. The extra brevity instructions remain experimental. A single
+comparison with different model responses cannot establish causation.
+
+The second plan required a correction for missing interaction capabilities.
+After that correction, one owner exceeded the size limit before packing.
+Its 16 checks alone used 16,068 characters before packing and 6,260 in
+a checks-only packet. Replaying only that outstanding review in memory
+after the fix produced acceptance from Luna (8,844 prompt characters
+including context, 5,722 tokens, 6.646 s). The recorded probe remains
+a failure. The default transport now tries lossless packing for an
+otherwise oversized individual owner. Sensitive or still oversized rows
+remain blocked. The separate method-review format is unchanged.

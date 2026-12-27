@@ -215,6 +215,9 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   async function read(text:string,schema:object,combined=false) {
     confirmedTokens=0;
     if(economical && "properties" in schema && (schema.properties as Record<string,unknown>).review)text+="\n"+concisePlan;
+    if (!economical && process.env.RELAY_BRIEF_PLAN==="1" && eligible(goal) && guidanceMode()==="progressive" &&
+        "properties" in schema && (schema.properties as Record<string,unknown>).review)
+      text+="\n"+concisePlan+" Use compact phrases in internal fields. In steps use plain language. Group one coherent change and its end-to-end checks in one step if safe. Keep independently actionable stages separate. Where one concrete example tests multiple rules, name all its targets instead of repeating it. Preserve all independent claims, counterexamples, boundaries, interactions and failure modes. Never shorten exact quotations.";
     const finish=timer(combined?"plan.combined":"plan.read");
     if (reliability("az") && "properties" in schema && (schema.properties as Record<string,unknown>).review)
       text += "\n"+rolesGuide+(fresh?" Initial review. Always return review.changes=[] even for A and B draft IDs.":"");

@@ -1,0 +1,152 @@
+[
+  {
+    "planningOnly": true,
+    "revision": "7f774921168b6806ebeef3547651db2fa04fdea031f707c8da5a39c74c7f2a2c",
+    "options": {
+      "RELAY_LINE_HINTS": "auto",
+      "RELAY_OVERLAP_REVIEWS": "0",
+      "RELAY_SECTION_REUSE": "0",
+      "RELAY_OUTPUT_QUOTE": "0",
+      "RELAY_RECEIPT_CONTEXT": "0",
+      "RELAY_SCOPED_EDIT": "0",
+      "RELAY_PLAN_SOURCES": "1",
+      "RELAY_PLAN_RETAIN": "1",
+      "RELAY_PLAN_DELTA": "0",
+      "RELAY_STRATEGY_PACKET": "1",
+      "RELAY_SHARED_OBSERVATION": "0",
+      "RELAY_SHARED_WORKFLOW": "0",
+      "RELAY_BRIEF_DETAIL": "0",
+      "RELAY_BRIEF_PLAN": "0",
+      "RELAY_HISTORY_REVIEW": "0",
+      "RELAY_SHARED_PROOFS": "0",
+      "RELAY_SHARED_BATCH": "auto",
+      "RELAY_WORKER_TABLE": "0",
+      "RELAY_LINKED_PLAN": "0"
+    },
+    "probes": [
+      {
+        "task": "median",
+        "status": "plan-ready",
+        "elapsedMs": 123501,
+        "fixtureUnchanged": true,
+        "total": 84503,
+        "fresh": 29577,
+        "cached": 49903,
+        "output": 5023,
+        "requests": 5,
+        "byRole": {
+          "planner": {
+            "requests": 4,
+            "fresh": 22519,
+            "cached": 49903,
+            "output": 4792
+          },
+          "inspector": {
+            "requests": 1,
+            "fresh": 7058,
+            "cached": 0,
+            "output": 231
+          }
+        },
+        "byPosition": {
+          "planner.opening": {
+            "requests": 2,
+            "fresh": 16207,
+            "cached": 11648,
+            "output": 381
+          },
+          "planner.nextTurn": {
+            "requests": 1,
+            "fresh": 6050,
+            "cached": 16104,
+            "output": 123
+          },
+          "planner.withinTurn": {
+            "requests": 1,
+            "fresh": 262,
+            "cached": 22151,
+            "output": 4288
+          },
+          "inspector.opening": {
+            "requests": 1,
+            "fresh": 7058,
+            "cached": 0,
+            "output": 231
+          }
+        }
+      }
+    ]
+  },
+  {
+    "planningOnly": true,
+    "revision": "7f774921168b6806ebeef3547651db2fa04fdea031f707c8da5a39c74c7f2a2c",
+    "options": {
+      "RELAY_LINE_HINTS": "auto",
+      "RELAY_OVERLAP_REVIEWS": "0",
+      "RELAY_SECTION_REUSE": "0",
+      "RELAY_OUTPUT_QUOTE": "0",
+      "RELAY_RECEIPT_CONTEXT": "0",
+      "RELAY_SCOPED_EDIT": "0",
+      "RELAY_PLAN_SOURCES": "1",
+      "RELAY_PLAN_RETAIN": "1",
+      "RELAY_PLAN_DELTA": "0",
+      "RELAY_STRATEGY_PACKET": "1",
+      "RELAY_SHARED_OBSERVATION": "0",
+      "RELAY_SHARED_WORKFLOW": "0",
+      "RELAY_BRIEF_DETAIL": "0",
+      "RELAY_BRIEF_PLAN": "1",
+      "RELAY_HISTORY_REVIEW": "0",
+      "RELAY_SHARED_PROOFS": "0",
+      "RELAY_SHARED_BATCH": "auto",
+      "RELAY_WORKER_TABLE": "0",
+      "RELAY_LINKED_PLAN": "0"
+    },
+    "probes": [
+      {
+        "task": "median",
+        "status": "preapproval",
+        "elapsedMs": 171316,
+        "fixtureUnchanged": true,
+        "total": 96725,
+        "fresh": 50956,
+        "cached": 38504,
+        "output": 7265,
+        "requests": 5,
+        "byRole": {
+          "planner": {
+            "requests": 4,
+            "fresh": 44304,
+            "cached": 38504,
+            "output": 7086
+          },
+          "inspector": {
+            "requests": 1,
+            "fresh": 6652,
+            "cached": 0,
+            "output": 179
+          }
+        },
+        "byPosition": {
+          "planner.opening": {
+            "requests": 2,
+            "fresh": 27843,
+            "cached": 0,
+            "output": 383
+          },
+          "planner.nextTurn": {
+            "requests": 2,
+            "fresh": 16461,
+            "cached": 38504,
+            "output": 6703
+          },
+          "inspector.opening": {
+            "requests": 1,
+            "fresh": 6652,
+            "cached": 0,
+            "output": 179
+          }
+        }
+      }
+    ]
+  }
+]

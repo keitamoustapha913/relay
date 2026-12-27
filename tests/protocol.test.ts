@@ -1333,3 +1333,29 @@ test("repeat runs against a changed deliverable may challenge but never supply a
   }
   rmSync(file);
 });
+
+test("one oversized owner may use lossless packing, never bypass sensitivity or size checks", async t => {
+  const prior = process.env.RELAY_STRATEGY_PACKET;
+  t.after(() => {
+    if (prior === undefined) delete process.env.RELAY_STRATEGY_PACKET;
+    else process.env.RELAY_STRATEGY_PACKET = prior;
+  });
+  for (const enabled of ["0", "1"]) for (const mode of ["shared", "sensitive", "large"]) {
+    process.env.RELAY_STRATEGY_PACKET = enabled;
+    const {s,c} = start("Include a guide and a glossary.", ["Guide"]);
+    s.verification!.checks = Array.from({length: 100}, (_, i) => ({
+      ...c, expected: mode === "large" ? i+" "+"long ".repeat(40) :
+        mode === "sensitive" ? "password=example" : "Outcome "+i,
+    }));
+    let calls = 0;
+    await reviewStrategies(s, async p => {
+      calls++;
+      const data = JSON.parse(p.split("\n").at(-1)!);
+      assert.equal(data.batch[0].checks.length, 100);
+      assert.ok(data.proofText.length);
+      return {response:JSON.stringify({reviews:[{id:"R001",verdict:"accepted",problem:""}]}),tokens:1};
+    }, signal);
+    assert.equal(calls, mode === "shared" ? 1 : 0);
+    assert.equal(s.review!.readiness!.state === "retry", mode !== "shared");
+  }
+});

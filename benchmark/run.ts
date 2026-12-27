@@ -33,6 +33,7 @@ const options = {
   RELAY_SHARED_OBSERVATION: process.env.RELAY_SHARED_OBSERVATION === "1" ? "1" : "0",
   RELAY_SHARED_WORKFLOW: process.env.RELAY_SHARED_WORKFLOW === "1" ? "1" : "0",
   RELAY_BRIEF_DETAIL: process.env.RELAY_BRIEF_DETAIL === "1" ? "1" : "0",
+  RELAY_BRIEF_PLAN: process.env.RELAY_BRIEF_PLAN === "1" ? "1" : "0",
   RELAY_HISTORY_REVIEW: process.env.RELAY_HISTORY_REVIEW === "1" ? "1" : "0",
   RELAY_SHARED_PROOFS: process.env.RELAY_SHARED_PROOFS === "1" ? "1" : "0",
   RELAY_SHARED_BATCH: process.env.RELAY_SHARED_BATCH ?? "auto",
@@ -116,6 +117,7 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
     tail = (tail + b).slice(-16000);
     if (!relay) return;
     if (!approved && tail.includes("Type approve to start, describe a change, or press Enter to save for later")) {
+      if (planningOnly) return finish("plan-ready");
       approved = true;
       child.stdin.write("approve\n");
     }
@@ -159,23 +161,25 @@ async function run(folder: string, task: Task, trial: number, mode: "codex" | "r
   console.log(task.id, trial, mode, status, attempt.elapsedMs);
 }
 
-const selected = process.argv.slice(2);
+const planningOnly = process.argv[2] === "--planning-only";
+const selected = process.argv.slice(planningOnly ? 3 : 2);
 if (!selected.length || selected.some((id) => !tasks.some((f) => f.id === id)))
   throw Error("Specify task IDs from benchmark/tasks.ts.");
-const folder = mkdtempSync(join(tmpdir(), "relay-v1-"));
+const folder = mkdtempSync(join(tmpdir(), planningOnly ? "relay-planning-" : "relay-v1-"));
 console.log(folder);
 writeFileSync(
   join(folder, "manifest"),
-  JSON.stringify({ revision, options, selected: [...new Set(selected)], trials: 3 }),
+  JSON.stringify({ revision, options, selected: [...new Set(selected)], trials: planningOnly ? 1 : 3, ...(planningOnly && { planningOnly }) }),
   { flag: "wx" },
 );
-const queue = Array.from({ length: 3 }, (_, i) =>
+const queue = Array.from({ length: planningOnly ? 1 : 3 }, (_, i) =>
   tasks.filter((t) => selected.includes(t.id)).map((task) => ({ task, trial: i + 1 })),
 ).flat();
 async function worker() {
   for (let next = queue.shift(); next; next = queue.shift()) {
     const { task, trial } = next;
-    await Promise.all([run(folder, task, trial, "codex"), run(folder, task, trial, "relay")]);
+    if (planningOnly) await run(folder, task, trial, "relay");
+    else await Promise.all([run(folder, task, trial, "codex"), run(folder, task, trial, "relay")]);
   }
 }
 await worker();

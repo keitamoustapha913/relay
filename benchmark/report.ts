@@ -4,7 +4,7 @@ import { targets } from "./targets.ts";
 import type { StreamRecord } from "./streams.ts";
 import { reportActivity, toolActivity, activityProfile, inspectionRounds, completionCounts, profile, efficiencyReport } from "./profile.ts";
 import { createHash } from "node:crypto";
-import { globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
+import { lstatSync, globSync, readFileSync, readdirSync, openSync, readSync, closeSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
 import { tasks, verifyTask } from "./tasks.ts";
@@ -84,6 +84,13 @@ export function usage(
   return { fresh, cached, output, requests, byRole, byPosition };
 }
 
+export function planningFixture(dir: string, initial: Record<string,string>) {
+  const files = readdirSync(dir);
+  return files.length === Object.keys(initial).length && files.every(name =>
+    Object.hasOwn(initial,name) && lstatSync(join(dir,name)).isFile() &&
+    readFileSync(join(dir,name)).equals(Buffer.from(initial[name])));
+}
+
 function report(dir: string) {
   const attempts: RecordInfo[] = readdirSync(dir)
     .filter((n) => n.endsWith(".json"))
@@ -95,10 +102,13 @@ function report(dir: string) {
   const manifest = readdirSync(dir).includes("manifest")
     ? JSON.parse(readFileSync(join(dir, "manifest"), "utf8"))
     : undefined;
+  const probe = manifest?.planningOnly === true;
   if (
     manifest &&
-    (manifest.trials !== 3 ||
-      attempts.length !== manifest.selected.length * 6 ||
+    (manifest.trials !== (probe ? 1 : 3) ||
+      attempts.length !== manifest.selected.length * (probe ? 1 : 6) ||
+      (probe && (!attempts.length || new Set(attempts.map(a=>a.task)).size !== attempts.length ||
+        attempts.some(a=>a.mode !== "relay" || a.approved || a.trial !== 1))) ||
       attempts.some(
         (a) =>
           a.revision !== manifest.revision ||
@@ -133,6 +143,23 @@ function report(dir: string) {
     }
   const hash = (s: string) => createHash("sha256").update(s).digest("hex");
   const streamHashes = new Map<string, string>();
+  if (probe) {
+    const probes = attempts.map(a=>{
+      const task = tasks.find(t=>t.id===a.task);
+      if (!task || hash(task.prompt)!==a.promptHash || hash(JSON.stringify(task.initial))!==a.fixtureHash)
+        throw Error("Planning task changed");
+      const cwd=join(dir,a.run);
+      const measured=usage(a,sessions.get(cwd)!);
+      const log=readFileSync(cwd+".log","utf8");
+      if(!measured.byRole.planner || measured.byRole.worker ||
+        (String(a.status)==="plan-ready")!==log.includes("Type approve to start, describe a change, or press Enter to save for later"))
+        throw Error("Invalid planning probe");
+      return {task:a.task,status:a.status,elapsedMs:a.elapsedMs,fixtureUnchanged:planningFixture(cwd,task.initial),
+        total:measured.fresh+measured.cached+measured.output,...measured};
+    });
+    console.log(JSON.stringify({planningOnly:true,revision:manifest.revision,options:manifest.options,probes},null,2));
+    return;
+  }
   const records = attempts.map((a) => {
     const task = tasks.find((t) => t.id === a.task);
     if (!task || hash(task.prompt) !== a.promptHash || hash(JSON.stringify(task.initial)) !== a.fixtureHash)
