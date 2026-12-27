@@ -1164,7 +1164,7 @@ export async function evaluateMethods(
   const parallelReview = !!spec.protocol && !!workers?.length;
   if (parallelReview) queue.sort((a,b) => citationCount(a) - citationCount(b));
   const recovering = new Set<Job>();
-  while (queue.length) {
+  const takeBatch = () => {
     const batch = [queue.shift()!];
     let payload = pack(batch);
     const simple = (job: Job) => {
@@ -1183,6 +1183,9 @@ export async function evaluateMethods(
       payload = next;
       batch.push(queue.shift()!);
     }
+    return {batch, payload, repair, compact};
+  };
+  const inspect = async ({batch, payload, repair, compact}: ReturnType<typeof takeBatch>) => {
     let received = false;
     try {
       signal.throwIfAborted();
@@ -1250,28 +1253,45 @@ export async function evaluateMethods(
           // Keep the original inconclusive result and all other verdicts.
         }
       }
-      const retry: Job[]=[];
-      batch.forEach(({ targets, key, family }, i) => {
-        const result=verdicts.get(i);
-        if (!result) {
-          if (!repair && !partial?.disputed.has(i) && (compact || verdicts.size)) {
-            retry.push(batch[i]);
-            recovering.add(batch[i]);
-          } else for(const t of targets){
-            delete t.sourceKey;
-            t.unavailable=true;
-            t.verdict=uncertain("The inspector returned conflicting or incomplete evidence for this check. Review the original observation.");
-          }
-          return;
-        }
-        const verdict = checked[i]!;
-        for (const t of targets) apply(t, verdict);
-        state.cache.push({ key, family, verdict });
-      });
-      queue.unshift(...retry);
-      state.cache = state.cache.slice(-128);
+      return {partial, verdicts, checked, received};
     } catch {
-      signal.throwIfAborted();
+      return {received};
+    }
+  };
+  const overlap = process.env.RELAY_OVERLAP_REVIEWS === "1" && !!spec.protocol;
+  while (queue.length) {
+    signal.throwIfAborted();
+    const wave = [takeBatch()];
+    if (overlap && !wave[0].repair && queue.length && !recovering.has(queue[0])) wave.push(takeBatch());
+    // Each batch has its own schema, numbering and read-only reviewer. Drain
+    // both requests before publishing in order or propagating cancellation.
+    const results = await Promise.all(wave.map(inspect));
+    signal.throwIfAborted();
+    const stop = results.some(r => !r.verdicts && (!reliability("ba") || !r.received));
+    const retry: Job[] = [];
+    for (const [index, {batch, repair, compact}] of wave.entries()) {
+      const {partial, verdicts, checked, received} = results[index];
+      if (verdicts && checked) {
+        batch.forEach(({ targets, key, family }, i) => {
+          const result=verdicts.get(i);
+          if (!result) {
+            if (!stop && !repair && !partial?.disputed.has(i) && (compact || verdicts.size)) {
+              retry.push(batch[i]);
+              recovering.add(batch[i]);
+            } else for(const t of targets){
+              delete t.sourceKey;
+              t.unavailable=true;
+              t.verdict=uncertain("The inspector returned conflicting or incomplete evidence for this check. Review the original observation.");
+            }
+            return;
+          }
+          const verdict = checked[i]!;
+          for (const t of targets) apply(t, verdict);
+          state.cache.push({ key, family, verdict });
+        });
+        state.cache = state.cache.slice(-128);
+        continue;
+      }
       const isolate = reliability("ba") && received;
       for (const job of isolate ? batch : [...batch, ...queue])
         for (const t of job.targets) {
@@ -1283,7 +1303,8 @@ export async function evaluateMethods(
               : "Independent method review unavailable. Retry with fresh evidence after checking model access.",
           );
         }
-      if (!isolate) break;
     }
+    if (stop) break;
+    queue.unshift(...retry);
   }
 }

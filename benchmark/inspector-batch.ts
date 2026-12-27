@@ -14,6 +14,7 @@ import { lunaReader } from "../src/goals/inspection.ts";
 import { openInspector } from "../src/goals/inspector.ts";
 import type { Goal } from "../src/goals/goal.ts";
 
+const overlapTrial = process.argv.includes("--overlap");
 const live = process.argv.includes("--live");
 const model = "gpt-6-luna";
 const root = mkdtempSync(join(tmpdir(), "relay-batch-"));
@@ -288,16 +289,26 @@ async function run(expand: boolean, fixture: typeof inventory) {
     recordVerification(goal, reports);
     const read = lunaReader(openInspector, root, "benchmark", () => model);
     const sizes: number[] = [];
-    let tokens = 0;
+    let tokens = 0,
+      active = 0,
+      peak = 0;
     const start = performance.now();
     await reviewMethods(
       spec,
       async (prompt, signal, schema) => {
         sizes.push(prompt.length);
-        if (!live) return { tokens: 0, response: "{}" };
-        const result = await read(prompt, signal, schema);
-        tokens += result.tokens;
-        return result;
+        peak = Math.max(peak, ++active);
+        try {
+          if (!live) {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            return { tokens: 0, response: "{}" };
+          }
+          const result = await read(prompt, signal, schema);
+          tokens += result.tokens;
+          return result;
+        } finally {
+          active--;
+        }
       },
       AbortSignal.timeout(300000),
       snapshot(root),
@@ -316,6 +327,10 @@ async function run(expand: boolean, fixture: typeof inventory) {
       name,
       expand,
       sizes,
+      ...(overlapTrial && {
+        overlap: process.env.RELAY_OVERLAP_REVIEWS === "1",
+        peak,
+      }),
       ...(live && {
         model,
         tokens,
@@ -337,11 +352,17 @@ async function run(expand: boolean, fixture: typeof inventory) {
 }
 try {
   process.chdir(root);
-  for (const sample of process.argv.includes("--labels") ? extra.slice(-1) : process.argv.includes("--extended")
-    ? extra
-    : [inventory])
-    for (const expand of [false, true])
-      console.log(JSON.stringify(await run(expand, sample)));
+  for (const sample of process.argv.includes("--labels")
+    ? extra.slice(-1)
+    : process.argv.includes("--extended")
+      ? extra
+      : [inventory])
+    for (const option of [false, true]) {
+      if (overlapTrial)
+        process.env.RELAY_OVERLAP_REVIEWS =
+          option !== (sample === extra[1]) ? "1" : "0";
+      console.log(JSON.stringify(await run(!overlapTrial && option, sample)));
+    }
 } finally {
   process.chdir(original);
   rmSync(root, { recursive: true, force: true });

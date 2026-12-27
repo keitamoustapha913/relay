@@ -881,3 +881,138 @@ test("an ambiguous observation stays open until the same sample gets distinct pr
   assert.doesNotMatch(observationGuide(g),/Unverified samples/);
   assert.equal(completion(g).state,"clear");
 });
+
+test("independent batches finish out of order but retain their own results, limits and charges", async (t) => {
+  const { policy } = await import("../src/goals/contracts.ts");
+  const prior = process.env.RELAY_OVERLAP_REVIEWS;
+  t.after(() => {
+    if (prior === undefined) delete process.env.RELAY_OVERLAP_REVIEWS;
+    else process.env.RELAY_OVERLAP_REVIEWS = prior;
+  });
+  const text = "The report must list each of the 40 regions.";
+  const build = () => {
+    const g: Goal = {
+      objective: text,
+      references: [],
+      status: "done",
+      step: 0,
+    };
+    preserve(g);
+    const spec = g.specification!;
+    spec.protocol = policy(text);
+    const checks = Array.from(
+      { length: 40 },
+      (_, i) => "Check that the report includes region " + (i + 1) + ".",
+    );
+    applyReview(
+      g,
+      [
+        {
+          ...rule(text),
+          subject: "report",
+          action: "list",
+          object: "regions",
+          parts: [
+            {
+              level: "F2",
+              method: "structure",
+              quote: text,
+              checks,
+              strategy: {
+                kind: "structural",
+                surfaces: ["structure"],
+                depth: 1,
+                scenarios: ["Read report"],
+                evidence: ["Each named region appears"],
+                fault: "Missing region",
+                views: [],
+                environments: [],
+                rubric: [],
+              },
+            },
+          ],
+        },
+      ],
+      {
+        questions: [],
+        findings: [],
+        limitations: [],
+        allowed: "Read it",
+        forbidden: "Change it",
+        passages: [],
+      },
+    );
+    const output = "Regions: " + checks.map((_, i) => i + 1).join(", ");
+    const tool = toolEvidence({
+      type: "mcpToolCall",
+      server: "inventory",
+      tool: "read_final_report",
+      status: "completed",
+      result: { content: [{ type: "text", text: output }] },
+    })!;
+    const reports = spec.verification!.checks.map((c, i) => ({
+      id: c.id,
+      version: c.version,
+      result: "passed",
+      implementation: "implemented",
+      artifact: "report",
+      method: "Read the report and compare the region numbers.",
+      observed: "Report contains region " + (i + 1) + ".",
+      receipt: output,
+      limitation: "",
+    }));
+    assert.equal(reports.length, 40);
+    linkTools(reports, [tool]);
+    recordVerification(g, reports);
+    return spec;
+  };
+  const trial = async (overlap: boolean, fail = false, abort = false) => {
+    process.env.RELAY_OVERLAP_REVIEWS = overlap ? "1" : "0";
+    const spec = build();
+    const controller = new AbortController();
+    const calls: string[] = [];
+    let active = 0,
+      peak = 0;
+    const read: Inspector = async (p, _signal, schema) => {
+      const index = calls.push(p) - 1;
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, index === 0 ? 25 : 1));
+      active--;
+      if (abort && index === 1) controller.abort();
+      if (fail && index === 0) throw Error("offline");
+      const size = (schema as { properties: { reviews: { minItems: number } } })
+        .properties.reviews.minItems;
+      return answer(
+        ...Array.from({ length: size }, () => ({
+          ...no,
+          reason: "Batch " + index,
+        })),
+      );
+    };
+    const pending = reviewMethods(spec, read, controller.signal);
+    if (abort) await assert.rejects(pending, /abort/i);
+    else await pending;
+    assert.equal(active, 0);
+    assert.equal(peak, overlap ? 2 : 1);
+    assert.equal(spec.reviews!.calls, calls.length);
+    return {
+      calls,
+      results: spec.reviews!.cache.map((item) => item.verdict.reason),
+      tokens: spec.reviews!.tokens,
+    };
+  };
+  const serial = await trial(false);
+  assert.ok(
+    serial.calls.length >= 3,
+    JSON.stringify([serial.calls.length, serial.results]),
+  );
+  assert.equal(serial.results.length, 40);
+  assert.deepEqual(await trial(true), serial);
+  const failure = await trial(true, true);
+  assert.equal(failure.calls.length, 2);
+  assert.deepEqual(
+    failure.results,
+    serial.results.filter((reason) => reason === "Batch 1"),
+  );
+  assert.equal((await trial(true, false, true)).results.length, 0);
+});

@@ -1,0 +1,182 @@
+[
+  {
+    "name": "configuration",
+    "expand": false,
+    "sizes": [
+      19183,
+      5913
+    ],
+    "overlap": false,
+    "peak": 1,
+    "model": "gpt-6-luna",
+    "tokens": 13837,
+    "ms": 34423,
+    "states": [
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 3
+  },
+  {
+    "name": "configuration",
+    "expand": false,
+    "sizes": [
+      19183,
+      5913
+    ],
+    "overlap": true,
+    "peak": 2,
+    "model": "gpt-6-luna",
+    "tokens": 13820,
+    "ms": 26719,
+    "states": [
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 3
+  },
+  {
+    "name": "deployment",
+    "expand": false,
+    "sizes": [
+      18782,
+      5746
+    ],
+    "overlap": true,
+    "peak": 2,
+    "model": "gpt-6-luna",
+    "tokens": 13818,
+    "ms": 27582,
+    "states": [
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "unknown",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "unknown",
+      "passed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 1
+  },
+  {
+    "name": "deployment",
+    "expand": false,
+    "sizes": [
+      18782,
+      5746
+    ],
+    "overlap": false,
+    "peak": 1,
+    "model": "gpt-6-luna",
+    "tokens": 13845,
+    "ms": 35318,
+    "states": [
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "unknown",
+      "passed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 2
+  },
+  {
+    "name": "translation",
+    "expand": false,
+    "sizes": [
+      18874,
+      5798
+    ],
+    "overlap": false,
+    "peak": 1,
+    "model": "gpt-6-luna",
+    "tokens": 13842,
+    "ms": 35014,
+    "states": [
+      "passed",
+      "failed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 3
+  },
+  {
+    "name": "translation",
+    "expand": false,
+    "sizes": [
+      18874,
+      5798
+    ],
+    "overlap": true,
+    "peak": 2,
+    "model": "gpt-6-luna",
+    "tokens": 13809,
+    "ms": 26458,
+    "states": [
+      "passed",
+      "failed",
+      "failed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "passed",
+      "failed",
+      "passed",
+      "passed",
+      "passed"
+    ],
+    "correctAccepted": 9,
+    "wrongAccepted": 0,
+    "explicitFailures": 3
+  }
+]

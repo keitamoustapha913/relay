@@ -565,3 +565,28 @@ Both configurations had one cold start and one start with 4480 cached
 tokens. Follow-up fresh input fell 71.1%, while follow-up time barely
 changed. This test measures retrieval with a fixed number of turns.
 It does not measure autonomous completion, compaction or implementation quality.
+
+### Overlapping independent evidence requests
+
+`RELAY_OVERLAP_REVIEWS=1` sends up to two already-formed verification
+batches concurrently, with separate read-only reviewers. Responses are
+validated separately and applied in queue order after both settle.
+A transport failure stops further batches. A cancelled wave publishes
+no findings. Repairs for incomplete batches stay in the serial queue.
+
+Run `node benchmark/inspector-batch.ts --overlap --extended --live`.
+[One paired trial per fixture](overlap.json) used six Luna calls in
+each mode with identical packet sizes. Only the deployment fixture
+ran the overlapping condition first. Times are seconds.
+
+| Report | Sequential | Overlap | Explicit defects, sequential / overlap |
+|---|---:|---:|---:|
+| Configuration | 34.423 | 26.719 | 3 / 3 |
+| Deployment | 35.318 | 27.582 | 2 / 1 |
+| Translation | 35.014 | 26.458 | 3 / 3 |
+
+Both accepted all 27 controls and zero faulty entries. Both incorrectly
+quoted the missing deployment row as present. The overlapping run also
+quoted the expected value of a changed row. The independent quote check
+rejected these findings and left them unresolved. Keep overlap opt-in.
+A single pair per report cannot attribute those differences to timing.
