@@ -1,3 +1,4 @@
+import {startingInventory} from "./workspace-context.ts";
 import { detailFields, detailGuide, expandDetail } from "./review-detail.ts";
 import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
 import { jointEligible, snapshotReview } from "./joint-inspection.ts";
@@ -1062,6 +1063,7 @@ export async function evaluateMethods(
     if (supplement) output[9] = supplement;
     const measured = directRead && factsFor?.(directRead.output);
     const data = JSON.stringify({
+      initialInventory: sealed && !workers?.length ? startingInventory(spec,project?.root) : undefined,
       workspaceComparison: supplement ? undefined : workspaceRecord,
       ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
       ...(history?.length && !batch && {recentTools:history,

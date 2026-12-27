@@ -1860,3 +1860,22 @@ Offline replay of the two completed worker messages in quota-warnings
 reconstructed 60/60 and 65/65 IDs in order. Compact JSON array lengths
 changed from 661 to 172 and 716 to 187 characters. Both underlying goals
 timed out. This measures only one field, without live speed or token claims.
+
+### Interrupted continuous steps
+
+Run `node benchmark/recovery.ts --step-crash` to interrupt after the file
+appears and a progress marker has been saved. Use `--reported-crash` to
+require at least one reported step at the first interruption. Both use a
+fresh temporary project, enable continuous execution and kill the second
+process at worker startup. The probe checks the approval, plan, thread,
+requirements, file identity by change time, and saved final checks.
+
+The active-step trial passed 14 checks. The first reported-step trial
+retained the step through two restarts but blocked six of 15 checks for
+lack of pre-creation evidence. Relay now records an empty directory only
+on fresh approval, bound to the workspace and specification. This proves
+initial absence only. A resumed worker and reviewer still need current
+evidence. The reported-step rerun retained one reported step through
+both restarts and passed 16 checks without rewriting or reapproval.
+The generated verification plans differed. These are isolated application
+crashes, not proof of machine reboot recovery or a population success rate.

@@ -1,3 +1,4 @@
+import {observeEmptyStart} from "./workspace-context.ts";
 import {compareWorkspace,workspaceComparison,recordEditor} from "./workspace-comparison.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
@@ -26,6 +27,7 @@ import { projectDelta, countMismatch, lineCounts, commandResult, digest, differe
 import { linkBuilder } from "../codex/usage.ts";
 
 export type Inspection = {
+  emptyStart?: string;
   costs?: Costs;
   ledgerIssue?: string;
   countIssue?:ReturnType<typeof countMismatch>;
@@ -267,7 +269,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
   const observed: Evidence[] = [];
   const pendingTools = new Map<string, Evidence>();
   function close() { compare?.close(); compare = undefined; }
-  function start(goal: Goal) {
+  function start(goal: Goal, freshApproval=false) {
     close();
     initial = undefined;
     modes = undefined;
@@ -297,7 +299,11 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
     const initialLedger = ledgerFacts(spec, snap);
     const absentLedger = !snap.limited && ![...snap.files.keys()].some(path => path.endsWith(".jsonl"));
     const files: [string,string][] = [...snap.files].map(([path,value]) => [path,digest(value)]);
+    const emptyStart=freshApproval && goal.autonomous?.approved && !goal.step &&
+      !goal.autonomous.previous?.length && !goal.autonomous.recovery && !snap.limited && !files.length
+      ? observeEmptyStart(spec,root) : undefined;
     spec.inspection = {
+      ...(emptyStart ? {emptyStart} : {}),
       parallelBaseline: goal.adaptive && !snap.limited && files.length <= 64 ? files : undefined,
       initialIds: initialLedger?.ids ?? (spec.brief && absentLedger ? [] : undefined),
       ...(originals.length ? { originals } : {}),

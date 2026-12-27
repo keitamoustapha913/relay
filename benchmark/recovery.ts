@@ -18,7 +18,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import assert from "node:assert/strict";
 
 const cwd = mkdtempSync(join(tmpdir(), "relay-memory-"));
-const crash = process.argv.includes("--crash");
+const reportedCrash = process.argv.includes("--reported-crash");
+const stepCrash = reportedCrash || process.argv.includes("--step-crash");
+const crash = stepCrash || process.argv.includes("--crash");
 // Validate the execution environment in the same project as the child.
 // Reading from the repository should deliberately invalidate those receipts.
 process.chdir(cwd);
@@ -37,7 +39,7 @@ function start() {
     {
       cwd,
       detached: true,
-      env: { ...process.env, RELAY_METRICS: "1", RELAY_BACKEND: "codex" },
+      env: { ...process.env, ...(stepCrash ? {RELAY_CONTINUOUS:"1"} : {}), RELAY_METRICS: "1", RELAY_BACKEND: "codex" },
     },
   );
   let log = "";
@@ -100,6 +102,15 @@ try {
   await app.until(() => app.log().includes("Type approve to start"));
   app.send("approve");
   await app.until(() => existsSync(file) && app.log().includes("worker.start"));
+  if (stepCrash) {
+    const ready=()=>{
+      const progress=store.read()?.goal?.continuous?.pendingSteps;
+      return reportedCrash ? !!progress?.reported.length : !!progress;
+    };
+    await app.until(()=>ready() || /worker.end|Goal paused/.test(app.log()),90000);
+    assert.ok(ready(),"Requested progress milestone was not observed");
+    assert.ok(store.read()?.goal?.continuous?.pendingSteps,"Missing live step checkpoint");
+  }
   if (!crash) {
     app.pause();
     await app.until(() => app.log().includes("Goal paused."), 30000);
@@ -124,6 +135,12 @@ try {
           saved.goal?.autonomous?.approved &&
           saved.goal.specification,
       );
+      if (stepCrash) {
+        const progress=saved.goal.continuous?.pendingSteps;
+        assert.ok(progress);
+        if (reportedCrash && n===1) assert.ok(progress.reported.length);
+        console.log("Interrupted step",progress.active,"reported",progress.reported.length);
+      }
       const current = {
         thread: saved.thread,
         request: saved.goal.objective,
@@ -166,6 +183,7 @@ try {
     assert.doesNotMatch(app.log(), /Type approve/);
     const checks = assessment(final.goal!.specification!);
     assert.ok(checks.passed > 0 && checks.gaps.length === 0);
+    if (stepCrash) assert.equal(final.goal!.continuous?.pendingSteps,undefined);
     console.log("Verified saved checks", checks.passed);
     assert.equal(readFileSync(plan, "utf8"), approved);
     assert.equal(statSync(file, { bigint: true }).ctimeNs, stamp);

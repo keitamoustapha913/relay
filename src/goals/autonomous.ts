@@ -549,6 +549,7 @@ export function checkPlan(goal: Goal, response: string) {
       evidence.some(value => typeof value !== "string")) {
     throw new Error("Each planned step needs its own result.");
   }
+  const withdrawn = new Set(goal.continuous?.pendingSteps?.invalid);
   const results: string[] = evidence.map(s =>
     /^(?:done|not done|pending|incomplete|n\/a|unverified|not verified|todo|skipped|blocked)[.!]?$/i.test(s.trim())
       ? "" : s.trim().slice(0, 800));
@@ -569,7 +570,7 @@ export function checkPlan(goal: Goal, response: string) {
   // invalidation or new work on that step must still be able to reopen it.
   if ((!state.review || (goal.status==="done" && goal.specification?.brief)) && !missing?.trim() && Array.isArray(actions)) {
     results.forEach((_,i)=>{
-      if (!evidence[i].trim() && actions[i]==="" && state.evidence?.[i]) results[i]=state.evidence[i];
+      if (!withdrawn.has(i+1) && !evidence[i].trim() && actions[i]==="" && state.evidence?.[i]) results[i]=state.evidence[i];
     });
   }
   const hold=state.execution?.hold;
@@ -584,6 +585,7 @@ export function checkPlan(goal: Goal, response: string) {
     state.actions = actions.map((s, i) => (hold && !hold.allowed.includes(i+1) ? "" : s.trim().slice(0, 800)) || state.actions?.[i] || "");
   }
   state.evidence = results;
+  if (goal.continuous && !hold) delete goal.continuous.pendingSteps;
   state.review = false;
   state.recovery = undefined;
   if (review && complete && goal.status === "done") return;

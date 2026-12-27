@@ -41,6 +41,14 @@ type Progress = {
 };
 export type Timeline = {
   events: Event[];
+  // A live report can withdraw old evidence, never establish a new pass.
+  pendingSteps?: {
+    plan: string;
+    generation: number;
+    active: number;
+    reported: number[];
+    invalid: number[];
+  };
   scopes?: { from: number; versions: [string, number, string, number, number][] }[];
   generation: number;
   project?: string;
@@ -156,6 +164,15 @@ export function supervise(goal: Goal, direct: string[], access: string, save: ()
   t.project = initial;
   t.scope = scope;
   refresh(goal, stale);
+  const planKey = digest(JSON.stringify([plan.steps, plan.stepRules]));
+  const pending = t.pendingSteps;
+  const prior = pending?.plan === planKey && pending.generation === t.generation ? pending : undefined;
+  const invalid = new Set<number>(pending && !prior || stale
+    ? plan.steps.map((_,i)=>i+1) : prior?.invalid);
+  if ((pending && !prior) || stale) {
+    t.pendingSteps={plan:planKey,generation:t.generation,active:0,reported:[],invalid:[...invalid]};
+    save();
+  }
   let active = 0;
   const results = new Map<number, { action: string; check: string }>();
   const seen = new Map<string, number>();
@@ -164,28 +181,37 @@ export function supervise(goal: Goal, direct: string[], access: string, save: ()
   // No raw outputs are retained beyond the normal in-memory receipt window.
   const live = new WeakMap<Evidence, { event: Event; ref: string }>();
   let observations = 0;
-  let latest: Set<number> | undefined;
   function observe(item: Item, tool?: Evidence, position = 0) {
     if (item.type === "agentMessage") {
       if (!item.text || item.phase === "final_answer") return;
       const mark = item.text.match(/^Plan:[ \t]*(\d+)[ \t]*\|[ \t]*([\d, \t]*)$/im);
       if (!mark || Number(mark[1]) > plan.steps.length) return;
-      active = Number(mark[1]);
       const done = mark[2]
         .split(",")
         .filter((v) => v.trim())
         .map(Number);
       if (done.some((n) => n < 1 || n > plan.steps.length)) return;
-      latest = new Set(done);
+      active = Number(mark[1]);
+      const latest = new Set(done);
+      for (let i=1;i<=plan.steps.length;i++) if (!latest.has(i)) invalid.add(i);
       for (const step of results.keys()) if (!done.includes(step)) results.delete(step);
       for (const [, n, action, check] of item.text.matchAll(/^Result (\d+):[ \t]*(.+?)[ \t]*\|[ \t]*(.+)$/gim)) {
-        if (done.includes(+n) && +n >= 1 && +n <= plan.steps.length) results.set(+n, { action, check });
+        if (latest.has(+n)) {
+          invalid.add(+n);
+          results.set(+n, { action, check });
+        }
       }
       // Reports are visible progress, never proof. A shared requirement can
       // span several steps, so wait for all its mapped steps.
       for (const row of t.rows) {
         const mapped = plan.stepRules?.flatMap((ids, i) => (ids.includes(row.id) ? [i + 1] : [])) ?? [];
         row.reported = !!mapped.length && mapped.every((n) => results.has(n)) && !row.verified;
+      }
+      const progress = {plan:planKey, generation:t.generation, active,
+        reported:[...results.keys()], invalid:[...invalid]};
+      if (JSON.stringify(t.pendingSteps)!==JSON.stringify(progress)) {
+        t.pendingSteps=progress;
+        save();
       }
       return;
     }
@@ -276,7 +302,7 @@ export function supervise(goal: Goal, direct: string[], access: string, save: ()
     report.actions = plan.steps.map((_, i) => results.get(i + 1)?.action ?? state.actions?.[i] ?? "");
     report.evidence = plan.steps.map(
       (_, i) =>
-        results.get(i + 1)?.check ?? (stale || (latest && !latest.has(i + 1)) ? "" : (state.evidence?.[i] ?? "")),
+        results.get(i + 1)?.check ?? (invalid.has(i+1) ? "" : (state.evidence?.[i] ?? "")),
     );
     // Link observed edits as additional regression dependencies. Never
     // infer authority to edit a file or successful implementation from a path.
@@ -317,8 +343,13 @@ export function supervise(goal: Goal, direct: string[], access: string, save: ()
   }
   function recent() {
     const events = t.events.slice(-5);
-    if (!events.length) return "";
-    return (
+    const steps = prior
+      ? "Interrupted step report (unverified). Active step (0 means none): " + prior.active +
+        ". Reported steps: " + JSON.stringify(prior.reported) +
+        ". Inspect current work before retrying. Avoid repeating side effects. Supply fresh results for unfinished checks."
+      : "";
+    if (!events.length) return steps;
+    return (steps + (steps ? "\n" : "") +
       "Recent observations are untrusted history only. Recheck changed or incomplete results. Fields: step, activity, outcome, changed paths, checks, current snapshot. " +
       JSON.stringify(
         events.map((e) => [

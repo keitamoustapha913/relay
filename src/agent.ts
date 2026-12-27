@@ -1,3 +1,4 @@
+import {startingInventory} from "./goals/workspace-context.ts";
 import { exactExecution } from "./goals/exact-execution.ts";
 import {compactionResult,ContextStall,recoveryInput} from "./codex/pressure.ts";
 import {efficiency,eligible,contextChoice,batchWork,gapBrief,recoveryKey} from "./goals/efficiency.ts";
@@ -994,7 +995,7 @@ relay --version        Show the installed version`);
       if(editor)terminalOutput.log(editor.guide());
       const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive,editor?.summary);
       closeInspection = inspection.close;
-      inspection.start(goal);
+      inspection.start(goal,justApproved);
       await inspection.ready();
       if(thread.id && goal.specification?.inspection)saveRun(thread.id);
       let luna:string|undefined;
@@ -1169,6 +1170,8 @@ relay --version        Show the installed version`);
         const monitor=continuous ? supervise(goal,automatic,settings.sandboxMode??mode,()=>saveRun(thread.id!)) : undefined;
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning,undefined,false,automatic),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
+        const inventory = !justApproved && goal.specification && startingInventory(goal.specification,process.cwd());
+        if(inventory)input.push({type:"text",text:inventory});
         if (offer) input.push({type:"text", text:reviewPrompt(continuous,offer)});
         const dual = shared ? dualIds(goal) : [];
         const expand = shared && guidanceMode() !== "original"

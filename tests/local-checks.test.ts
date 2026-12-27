@@ -895,3 +895,60 @@ test("continuous collection leaves explicitly grouped checks to the independent 
     assert.equal(finish({verification:[{[key]:[{id:"VER-0002"}]}]}).verification.length,2);
   }
 });
+
+test("continuous: interruption before another tool saves progress without promoting reported results", async()=>{
+  const {checkPlan}=await import("../src/goals/autonomous.ts");
+  const {goal,monitor,load}=continuousFixture();
+  goal.autonomous!.evidence=["Old","Older"];
+  monitor.observe({type:"agentMessage",text:"Plan: 2 | 1\nResult 1: New action | New check"});
+  const saved=load();
+  assert.equal(saved.events.length,0);
+  assert.deepEqual(saved.pendingSteps?.reported,[1]);
+  assert.doesNotMatch(JSON.stringify(saved),/New action|New check/);
+  goal.continuous=saved;
+  const resumed=supervise(goal,[],"workspace-write",()=>{},root);
+  assert.match(resumed.recent(),/Active step .*2\. Reported steps: \[1\]/);
+  const response=resumed.finish(JSON.stringify({status:"done",updates:[],verification:[]}),[]);
+  assert.deepEqual(JSON.parse(response).evidence,["",""]);
+  checkPlan(goal,response);
+  assert.deepEqual(goal.autonomous!.evidence,["",""]);
+  assert.equal(goal.status,"continue");
+  assert.equal(goal.continuous.pendingSteps,undefined);
+});
+
+test("continuous: changed plans or access invalidate interrupted step hints",()=>{
+  for(const changed of ["access","plan"]){
+    const {goal,monitor,load}=continuousFixture();
+    monitor.observe({type:"agentMessage",text:"Plan: 2 | 1\nResult 1: Wrote | Read"});
+    goal.continuous=load();
+    if(changed==="plan")goal.autonomous!.plan!.steps[0]="Different step";
+    const resumed=supervise(goal,[],changed==="access"?"read-only":"workspace-write",()=>{},root);
+    assert.doesNotMatch(resumed.recent(),/Reported steps: \[1\]/);
+    assert.deepEqual(goal.continuous.pendingSteps?.invalid,[1,2]);
+  }
+});
+
+test("empty starting inventory is bound to the approved workspace and never inferred on recovery",async()=>{
+  const {startingInventory}=await import("../src/goals/workspace-context.ts");
+  function inspectStart(dir:string,fresh:boolean){
+    const goal=prepared('File notes.txt must contain "Installation".');
+    goal.autonomous={approved:"plan"} as Goal["autonomous"];
+    const scanner=independentInspection(dir);
+    scanner.start(goal,fresh);
+    scanner.close();
+    return goal.specification!;
+  }
+  const dir=mkdtempSync(join(root,"inventory-"));
+  assert.equal(startingInventory(inspectStart(dir,false),dir),undefined);
+  const original=inspectStart(dir,true);
+  assert.match(startingInventory(original,dir)??"",/zero entries/);
+  const saved=JSON.parse(JSON.stringify(original));
+  writeFileSync(join(dir,".hidden"),"private");
+  assert.equal(startingInventory(inspectStart(dir,true),dir),undefined);
+  assert.equal(startingInventory(saved,dir),startingInventory(original,dir));
+  assert.equal(startingInventory(saved,root),undefined);
+  assert.equal(startingInventory({...saved,id:"another"},dir),undefined);
+  rmSync(dir,{recursive:true});
+  mkdirSync(dir);
+  assert.equal(startingInventory(saved,dir),undefined);
+});
