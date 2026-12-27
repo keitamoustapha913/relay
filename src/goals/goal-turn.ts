@@ -3,7 +3,7 @@ import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery, type CheckLookup } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
-import {nameResult,receiptNotice,receiptIndex,longCommandNotice} from "./receipts.ts";
+import {nameResult,receiptWarnings,receiptIndex,longCommandNotice} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -68,9 +68,8 @@ export async function goalTurn(
   // A turn can start with many reads. Keep recent verification output
   // separately so it does not increase the feature inspector’s prompt.
   let position=0;
-  let notified=false;
   const verifying = !!(outputSchema as {properties?:{verification?:unknown}})?.properties?.verification;
-  const feedback = verifying && process.env.RELAY_RECEIPT_CONTEXT==="1" && options.sandboxMode!=="read-only";
+  const feedback = verifying ? receiptWarnings(process.env.RELAY_RECEIPT_CONTEXT==="1" && options.sandboxMode!=="read-only") : undefined;
   const lookup = verifying ? receiptIndex() : undefined;
   const completedCommand = verifying && process.env.RELAY_RECEIPT_INDEX==="1" ? longCommandNotice() : undefined;
   const receipts: Evidence[] = [];
@@ -213,10 +212,9 @@ export async function goalTurn(
               if (receipts.length > 32) receipts.shift();
             }
             if(activeTurn && !signal.aborted && !recovering && !messages.pending.length){
-              const warning = feedback && !notified && receiptNotice(position,item,receipts);
+              const warning = feedback?.(position,item,receipts);
               const notice = warning || completedCommand?.(position,item,receipts);
               if(notice){
-                if (warning) notified=true;
                 metric(warning ? "worker.unavailable" : "worker.longReceipt",{position});
                 send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(notice)]});
               }

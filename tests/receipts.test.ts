@@ -817,3 +817,21 @@ if(result.status !== 7 || result.stderr.trim() !== "missing input") process.exit
   assert.equal(check(8,"missing input"),undefined);
   assert.equal(resolve("@E1",[command("missing input",7,1)]),undefined);
 });
+
+test("withheld evidence warns once per verification turn even without experimental receipt options", async () => {
+  const { receiptWarnings } = await import("../src/goals/receipts.ts");
+  if (!evidenceMode("ax")) return;
+  const item = { type: "commandExecution", command: "node -e 'console.log([\".codex\"])'",
+    status: "completed", exitCode: 0, aggregatedOutput: "withheld material" };
+  const ordinary = { ...item, command: "ls" };
+  for (const extended of [false, true]) {
+    const warn = receiptWarnings(extended);
+    assert.equal(warn(1, { ...item, exitCode: 1 }, []), undefined);
+    assert.equal(!!warn(2, ordinary, []), extended);
+    const notice = warn(3, item, [])!;
+    assert.match(notice, /@E3 is unavailable.*privacy filter/);
+    assert.doesNotMatch(notice, /\.codex|withheld material|node|console/);
+    assert.equal(warn(4, item, []), undefined);
+    assert.equal(warn(5, ordinary, []), undefined);
+  }
+});

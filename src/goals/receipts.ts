@@ -102,8 +102,9 @@ export function receiptGuide(goal: Goal, backend: Backend) {
       : backend === "agents"
       ? "For each current verification check, use the exact displayed Relay receipt ID (ref-...) from a successful command in this turn. If none is displayed, quote the exact output. Report each check with its ID and version separately from plan evidence."
       : "For receipt use @method with the exact unique command, or @E1, @E2 etc. in completion order counting ALL commands and tool calls this turn, even listings. Cite successful complete results only. Silent success shows exit 0 only. Keep failures visible.") +
+    (backend === "codex" ? " Keep inventories separate from tests. Naming protected configuration folders withholds the entire command from verification." : "") +
     (backend === "codex" && indexEnabled()
-      ? ` Keep directory inventories separate from other tests. Naming protected configuration folders even in a comparison with a listing withholds that whole command. Waiting for a running command does not create another result. If unsure of receipt numbers before reporting, send standalone commentary "${lookupRequest}" for the current list. Never guess or reuse earlier turns.`
+      ? ` Waiting for a running command does not create another result. If unsure of receipt numbers before reporting, send standalone commentary "${lookupRequest}" for the current list. Never guess or reuse earlier turns.`
       : "") +
     (files.length
       ? " To compare saved and current small text directly, use receipt " +
@@ -241,10 +242,27 @@ export function longCommandNotice() {
 
 // Never copy commands, arguments or output into a steering message. Only
 // identify the unavailable ordinal. A result can still be invalidated later.
+// A withheld command never enters the receipt list. Tell the worker before
+// it builds a report around a missing event. Never echo the command or output.
+export function receiptWarnings(extended: boolean) {
+  let warnedPrivate = false;
+  let warnedOther = false;
+  return (position: number, item: Parameters<typeof receiptNotice>[1], tools: Evidence[]) => {
+    if (item.type !== "commandExecution") return;
+    const withheld = privateCommand(item.command);
+    if (withheld ? warnedPrivate : !extended || warnedOther) return;
+    const notice = receiptNotice(position, item, tools);
+    if (!notice) return;
+    if (withheld) warnedPrivate = true;
+    else warnedOther = true;
+    return notice;
+  };
+}
+
 export function receiptNotice(n:number, item:{type:string;status?:string;exitCode?:number;command?:string}, tools:Evidence[]){
   if(item.type!=="commandExecution" || item.status!=="completed" || item.exitCode!==0 ||
      !evidenceMode("ax") || resolve("@E"+n,tools))return;
-  if (indexEnabled() && privateCommand(item.command))
+  if (privateCommand(item.command))
     return "Relay evidence notice: @E"+n+" is unavailable. The privacy filter withheld the entire command, including unrelated test results. Even a directory comparison can mention protected names. Keep inventory separate. Use only permitted, independent checks of the requested outputs. Do not retry the protected operation, disclose withheld data or replay side effects.";
   return "Relay evidence notice: @E"+n+" is unavailable. Successful execution alone is insufficient. Use other complete evidence from this turn. For missing proof use a focused read-only check, keeping command and output each under 1600 characters. Avoid private paths, credentials and environment listings. Never replay side effects or disclose withheld information.";
 }
