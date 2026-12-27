@@ -112,7 +112,7 @@ function planningContext(goal: Goal) {
   }
   if (goal.specification?.files?.length)
     context += " Distinguish final-state preservation from restrictions on actions. Use before/after comparisons for final-state claims. Require history for restrictions throughout execution. Do not invent a history requirement or drop an explicit one.";
-  if (emptyWorkspace()) context += " Relay checked the current workspace just now. It is empty.";
+  if (emptyWorkspace()) context += " Relay checked the current workspace just now. It is empty. This can change before approval. For change checks, plan a fresh inventory immediately before writing. Compare against that inventory, never assumed emptiness. Preserve unrelated files.";
   return (
     context +
     " Inspect other project state only when it affects the plan. Combine compatible read-only observations. Reuse unchanged findings."

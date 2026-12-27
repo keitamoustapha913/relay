@@ -1802,3 +1802,26 @@ test("numbered citations cannot turn a missed, reordered or qualified duty into 
   }
   assert.equal(propose([...clauses,"Do not create any file before confirmation."],[...ids,7]),undefined);
 });
+
+test("partial strategy reviews retain distinct duties even when a sibling was already reviewed",async()=>{
+  const {s,c}=start("Include a guide and a glossary.",["Read the guide."]);
+  const row=s.requirements![0];
+  const other={...row,id:"R002",text:"Include a glossary.",quote:"Include a glossary and an index."};
+  s.requirements!.push(other);
+  const sibling={...c,id:"VER-0002",requirement:other.id,expected:"Read the glossary."};
+  s.verification!.checks.push(sibling);
+  const batches:string[][]=[];
+  const run=()=>reviewStrategies(s,async input=>{
+    for (const duty of [row,other]) assert.ok(input.includes(JSON.stringify([duty.id,duty.text])));
+    const {batch}=JSON.parse(input.split("\n").at(-1)!);
+    const ids=batch.map((v:{id:string})=>v.id);
+    batches.push(ids);
+    return {tokens:1,response:JSON.stringify({reviews:ids.map((id:string)=>({id,verdict:"accepted",problem:""}))})};
+  },signal);
+  await run();
+  c.expected="Check the guide contents.";
+  await run();
+  other.text="Include a bilingual glossary.";
+  await run();
+  assert.deepEqual(batches,[["R001","R002"],["R001"],["R001","R002"]]);
+});

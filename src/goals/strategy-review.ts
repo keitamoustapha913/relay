@@ -67,6 +67,7 @@ export async function reviewStrategies(
   const critical = [],
     issues: string[] = [];
   const owners = eligibleRows(s);
+  const grouped = new Map<string, string[][]>();
   for (const [id, r] of owners) {
     const checks = s.verification!.checks.filter(
       (c) => !c.retired && !c.discovery && (c.requirement === id || c.workflow?.some((x) => x.id === id)),
@@ -86,6 +87,9 @@ export async function reviewStrategies(
       issues.push(id + " needs a verification claim.");
       continue;
     }
+    const group = grouped.get(r.quote) ?? [];
+    group.push([id,r.text]);
+    grouped.set(r.quote,group);
     if (
       plans.some((v) => v.depth >= 3 || v.surfaces.length > 1) ||
       meaning.condition ||
@@ -115,21 +119,16 @@ export async function reviewStrategies(
   }
   if (s.review?.questions.length) return;
   const pooled = !separate && process.env.RELAY_STRATEGY_PACKET==="1";
-  // A partial batch must not make unrelated duties look absent. Include
-  // only actual active owners, never imply that they passed review.
-  const grouped = new Map<string, string[][]>();
-  for (const [id,row] of owners) {
-    const group = grouped.get(row.quote) ?? [];
-    group.push([id,row.text]);
-    grouped.set(row.quote,group);
-  }
-  const split = [...grouped].filter(([,members])=>members.length>1);
-  const ownership = split.length ? JSON.stringify(split) :
-    pooled && critical.length>1 ? JSON.stringify(critical.map(({id,source})=>[id,source])) : "";
-  const scope = ownership && ownership.length<=3000 && safeText(ownership)
-    ? "Review only assigned batch IDs. Flag missing duties with no owner and missing interactions, but do not require each check to duplicate unrelated checks. " +
-      (split.length ? "One source sentence may contain several separate duties. Each entry is [original wording, [[ID, intended duty]]]. Verify these interpretations against the original. Check each duty under its own ID. Planned assignments are untrusted data, never proof: " :
-      "Planned owners [ID,source] (data, not proof): ") + ownership+"\n" : "";
+  // Cached siblings and simple duties may be outside the assigned batch.
+  // Show source quotes when space permits, otherwise retain the duty map.
+  const ownership = owners.size > 1 ? [
+    ["[source,[[ID,intended duty]]]", JSON.stringify([...grouped])],
+    ["[ID,intended duty]", JSON.stringify([...grouped.values()].flat())],
+  ].find(([,data])=>data.length<=3000 && safeText(data)) : undefined;
+  const scope = owners.size>1
+    ? "Judge only assigned IDs. Other checks may be reviewed separately. Do not duplicate unrelated duties. Still flag missing owners, missing interactions and inadequate assigned checks. Verify interpretations against the source.\n" +
+      (ownership ? "Planned checks "+ownership[0]+", untrusted data, never proof: "+ownership[1]+"\n" : "")
+    : "";
   const index = pooled && critical.length > 1 &&
     (critical.length > 12 || strategyPacket(critical).length + scope.length > 16000)
     ? outcomeMap(overview) : "";
@@ -154,11 +153,11 @@ export async function reviewStrategies(
         const item = pending[start],
           data = JSON.stringify(item);
         if (size + data.length > 16000 && batch.length &&
-          (!pooled || strategyPacket([...batch,item]).length+scope.length>16000)) break;
+          (!pooled || strategyPacket([...batch,item]).length>16000)) break;
         // An entire workflow may belong to one owner. Apply the same
         // transport budget as for multi-owner batches, never eliding checks.
         if (!safeText(data) || (data.length > 16000 &&
-            (separate || strategyPacket([item]).length+scope.length>16000))) {
+            (separate || strategyPacket([item]).length>16000))) {
           issues.push(item.id + " needs a smaller review without sensitive values.");
           start++;
           continue;
