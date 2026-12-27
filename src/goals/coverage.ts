@@ -17,7 +17,7 @@ import { scopeGuide, readScope, assignScopes } from "./scope.ts";
 import { checkRelationships, relationshipGuide, prepare, connect, names } from "./relationships.ts";
 import { formalizationGuide, classify, checkPreservation } from "./formalization.ts";
 import { SourceConflict, parseLogic, logicGuide, type Expression } from "./logic.ts";
-import { policyGuide, checkPolicy, recordChoices } from "./authority.ts";
+import { DecisionError, policyGuide, checkPolicy, recordChoices } from "./authority.ts";
 import { register, identityGuide, historyIssue } from "./registry.ts";
 import { assess, validationGuide, needsRecheck } from "./readiness.ts";
 import { fidelityAudit } from "./fidelity.ts";
@@ -433,6 +433,9 @@ export async function finalReview<
       } else if (error instanceof GroupConflict) {
         stage="rules";
         hints=[error.message, 'Use only literal source digits for numeric comparisons. Use an empty string for the unit of a category. Keep identifiers and ordering in words when they are not comparisons. Omit unsupported groups and preserve the original obligation.'];
+      } else if (error instanceof DecisionError) {
+        stage="authority";
+        hints=[error.message];
       } else if (error instanceof ProposalError) {
         stage="relationships";
         hints=[error.message, "For each link use a valid final target, an exact excerpt of either endpoint and a scope for conditional, excluded or unknown applicability. Preserve exceptions."];

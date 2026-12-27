@@ -189,7 +189,7 @@ test("omitting an explicitly optional title never exempts a supporting mandatory
   assert.deepEqual(g.specification!.choices![0].links, [{ id: "R002", revision: 1 }]);
   assert.doesNotMatch(reviewRequest(g, "review R001")!, /Skipped/);
   assert.equal(g.specification!.review!.readiness?.state, "ready");
-  assert.throws(() => applyReview(g, [greeting, optional], review({ ...omit, targets: [1] })), /Invalid decision/);
+  assert.throws(() => applyReview(g, [greeting, optional], review({ ...omit, targets: [1] })), /Invalid decision #1.*optional or permitted target/);
 });
 
 test("a new restriction prevents silently carrying forward a prior routine choice", () => {

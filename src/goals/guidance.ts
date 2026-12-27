@@ -52,7 +52,7 @@ export function reviewTopics(goal: Goal, count: number, requested: unknown, inde
 }
 
 export const choiceCoverage =
-  "For every entailed, delegated or not_applicable requirement include its own one-based final position in review.choices targets with the SAME state, reason and bounds, even if no user decision is needed.";
+  "For every entailed, delegated or not_applicable requirement include its own one-based final position in review.choices targets with the SAME state, reason and bounds, even if no user decision is needed. Skip only optional, permitted or not_applicable targets. Put unrequested variants in review.limitations, never skip a mandatory target.";
 
 export const brief = {
   authority:

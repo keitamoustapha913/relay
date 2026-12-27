@@ -69,17 +69,21 @@ const grant = (r: Requirement) =>
   /^(P|V\d+)$/.test(r.source) &&
   r.meaning.kind === "permitted";
 
+export class DecisionError extends ProposalError {}
+
 export function checkPolicy(rows: Requirement[], review: Review) {
   const choices = review.choices ?? [];
   const topics = new Set<string>(),
     covered = new Set<number>();
   const questions = new Set(review.questions),
     repairs = new Set([...(review.recheck ?? []), ...authorityConflicts(rows).values()]);
-  function fail(): never {
-    throw new ProposalError("Invalid decision or missing supporting requirement. Use /goal resume to review it again.");
+  let position = 0;
+  function fail(reason: string): never {
+    throw new DecisionError("Invalid decision" + (position ? " #" + position : "") + ". " + reason);
   }
-  if (!Array.isArray(choices)) fail();
+  if (!Array.isArray(choices)) fail("Supply review.choices as a list.");
   for (const c of choices) {
+    position++;
     if (
       !states.includes(c?.state) ||
       !routes.includes(c.route) ||
@@ -92,31 +96,31 @@ export function checkPolicy(rows: Requirement[], review: Review) {
       new Set(c.targets).size !== c.targets.length ||
       c.targets.some((n) => !Number.isInteger(n) || n < 1 || n > rows.length)
     )
-      fail();
+      fail("Supply a unique topic, valid state and route, reason, string fields and distinct one-based final targets.");
     topics.add(norm(c.topic));
     const targets = c.targets.map((n) => rows[n - 1]);
     const chosen = c.route === "use" || c.route === "routine";
-    if (chosen !== !!c.value.trim() || (c.route === "ask") !== !!c.question.trim()) fail();
-    if (c.route === "use" && !["specified", "entailed", "delegated"].includes(c.state)) fail();
+    if (chosen !== !!c.value.trim() || (c.route === "ask") !== !!c.question.trim()) fail("Provide a value only and always for use or routine, and a question only and always for ask.");
+    if (c.route === "use" && !["specified", "entailed", "delegated"].includes(c.state)) fail("Use requires specified, entailed or delegated authority.");
     if (
       chosen &&
       targets.some((r) => ["conflicting", "ambiguous", "not_applicable"].includes(r.meaning!.state ?? ""))
     )
-      fail();
+      fail("Resolve ambiguous, conflicting or inapplicable targets before choosing a value.");
     if (
       c.route === "routine" &&
       targets.some(
         (r) => r.meaning!.kind === "undecided" || (binding(r.meaning!) && r.meaning!.state === "unspecified"),
       )
     )
-      fail();
+      fail("Routine choices cannot settle undecided or unspecified binding requirements.");
     if (
       c.route === "skip" &&
       c.state === "not_applicable" &&
       !targets.some((r) => r.meaning?.state === "not_applicable")
     )
-      fail();
-    if (c.route === "routine" && c.state !== "unspecified") fail();
+      fail("Skipping as not_applicable needs a target with that same state.");
+    if (c.route === "routine" && c.state !== "unspecified") fail("Routine choices require state unspecified.");
     if (
       c.route === "skip" &&
       c.state !== "not_applicable" &&
@@ -125,23 +129,24 @@ export function checkPolicy(rows: Requirement[], review: Review) {
         targets.some((r) => ["optional", "permitted"].includes(r.meaning!.kind))
       )
     )
-      fail();
-    if (c.state === "not_applicable" && c.route !== "skip") fail();
-    if (c.state === "delegated" && (!targets.some(grant) || !c.bounds.trim())) fail();
-    if (chosen && c.state !== "delegated" && targets.every(grant)) fail();
+      fail("Skip requires a specified or unspecified choice supported by an optional or permitted target, or established nonapplicability. Put unrequested variants in review.limitations.");
+    if (c.state === "not_applicable" && c.route !== "skip") fail("Use skip for not_applicable.");
+    if (c.state === "delegated" && (!targets.some(grant) || !c.bounds.trim())) fail("Delegation requires an exact user grant among targets and explicit bounds.");
+    if (chosen && c.state !== "delegated" && targets.every(grant)) fail("Decisions based solely on grants need delegated state and bounds.");
     if (c.route === "use" && c.state === "specified" && !targets.some((r) => r.meaning?.state === "specified"))
-      fail();
-    if (c.state === "conflicting" && c.route !== "ask" && c.route !== "check") fail();
+      fail("Include the specified target supporting this decision.");
+    if (c.state === "conflicting" && c.route !== "ask" && c.route !== "check") fail("Use check or ask for unresolved conflicts.");
     if (c.route === "ask") questions.add(c.question.trim());
     if (c.route === "check") repairs.add(c.topic + " · " + c.reason);
     for (const n of c.targets) if (rows[n - 1].meaning?.state === c.state) covered.add(n);
   }
+  position = 0;
   rows.forEach((row, i) => {
     const m = row.meaning!,
       state = m.state;
     if (state === undefined) return;
-    if (!states.includes(state)) fail();
-    if (state === "delegated" && !grant(row)) fail();
+    if (!states.includes(state)) fail("Invalid state on requirement #" + (i + 1) + ".");
+    if (state === "delegated" && !grant(row)) fail("Requirement #" + (i + 1) + " needs an exact permitted user grant for delegation.");
     if (!covered.has(i + 1)) {
       if (state === "delegated" || state === "not_applicable" || state === "entailed")
         repairs.add("Explain the basis and limits for " + row.text);

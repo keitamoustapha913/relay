@@ -193,7 +193,10 @@ test("unsupported decisions get one read-only correction with the complete autho
     undefined,
     async (extra) => {
       attempts++;
-      if (attempts === 2) assert.match(extra, /Invalid decision/);
+      if (attempts === 2) {
+        assert.match(extra, /Invalid decision #1.*Routine choices require state unspecified/);
+        assert.doesNotMatch(extra, /For each link use/);
+      }
       return {
         requirements: [
           { ...draft[0], kind: "required", state: "specified", links: [], condition: "", exception: "" },
