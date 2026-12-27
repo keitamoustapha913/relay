@@ -648,6 +648,7 @@ test("mandatory isolated readings overlap without leaking the draft, suppressing
   const item={text:"Review",quote:"Review",source:"P"};
   const draft={requirements:[{...item,text:"PRIVATE_DRAFT"}]};
   let runs=0, linked="", child="second", aborted=false;
+  const replies:string[]=[], ids:string[]=[], structured:boolean[]=[];
   const reader:import("../src/goals/independent.ts").Reader={
     options:{},home:root,start(){},open(){throw Error("unexpected regular session");},
     onReading(id){linked=id;},
@@ -655,12 +656,13 @@ test("mandatory isolated readings overlap without leaking the draft, suppressing
       assert.equal(opts.networkAccessEnabled,false);
       assert.equal(opts.sandboxMode,"read-only");
       runs++;
-      return {id:null,async runStreamed(input:unknown,{signal}:{signal:AbortSignal}){
+      return {id:null,async runStreamed(input:unknown,{signal,outputSchema}:{signal:AbortSignal,outputSchema?:unknown}){
+        structured.push(!!outputSchema);
         signal.addEventListener("abort",()=>{aborted=true});
         assert.doesNotMatch(JSON.stringify(input),/PRIVATE_DRAFT/);
         async function* events(){
-          yield {type:"thread.started",thread_id:child};
-          yield {type:"item.completed",item:{type:"agent_message",text:JSON.stringify({requirements:[item]})}};
+          yield {type:"thread.started",thread_id:ids.shift()??child};
+          yield {type:"item.completed",item:{type:"agent_message",text:replies.shift()??JSON.stringify({requirements:[item]})}};
           yield {type:"turn.completed",usage:{input_tokens:10,output_tokens:2}};
         }
         return {events:events()};
@@ -693,6 +695,35 @@ test("mandatory isolated readings overlap without leaking the draft, suppressing
       });
       assert.equal(!!pair.reading,list===clauses);
       if(pair.reading) assert.equal(pair.reading.first.length,1);
+    }
+    const env={...process.env};
+    try {
+      process.env.RELAY_PASSAGE_READING="1";
+      process.env.RELAY_READER_FORMAT="local";
+      const run=()=>overlapReadings(setup([],clauses.join(" ")),reader,undefined,async start=>{
+        start("first");return draft;
+      });
+      const valid='{"requirements":[1,2,3,4,5,6]}';
+      replies.push(valid);
+      const result=await run();
+      assert.equal(structured.at(-1),false);
+      assert.equal(result.reading?.tokens,12);
+      assert.equal(result.reading?.second.length,6);
+      for(const invalid of ['{"requirements":[7]}','{"requirements":[1],"requirements":[2]}']){
+        replies.push(invalid,valid);
+        ids.push("second","retry");
+        const retried=await run();
+        assert.equal(retried.reading?.tokens,24);
+        assert.equal(retried.reading?.second.length,6);
+        assert.deepEqual(structured.slice(-2),[false,true]);
+      }
+      replies.push("invalid");
+      await assert.rejects(run(),/reused/);
+    } finally {
+      for(const key of ["RELAY_PASSAGE_READING","RELAY_READER_FORMAT"]){
+        if(env[key]===undefined)delete process.env[key];
+        else process.env[key]=env[key];
+      }
     }
   } finally {
     if(previous===undefined)delete process.env.RELAY_OVERLAP_READINGS;

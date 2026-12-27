@@ -2004,3 +2004,25 @@ text and differing schema settings. Only the three calls without enforced
 formatting recorded cached input. All three of those responses declined
 the proposal because the isolated prompt omitted the worker's access.
 No response was approved or executed. Cache behavior can vary.
+
+### Independent reader formatting experiment
+
+`many-reader-format.json` repeats the `many-format.json` configuration with
+`RELAY_READER_FORMAT=local`. For parallel independent readings with indexed
+passages, Relay checks the returned JSON locally. Invalid format gets one
+new isolated schema-constrained reading. Neither session sees the planner's
+draft. Both attempts count toward usage.
+
+Totals for three trials creating 30 files each, including approval time:
+
+| Configuration | Uncached input | Cached input | Total tokens | Requests | Seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous Relay | 26,940 | 32,640 | 60,012 | 6 | 41.45 |
+| Experimental Relay | 17,664 | 41,856 | 59,934 | 6 | 32.44 |
+| Paired CLI for experimental Relay | 15,346 | 72,478 | 88,683 | 6 | 40.63 |
+
+All deliverables passed. Relay retained 30 requirements and 270 checks
+per trial. The 34% decrease in uncached input mostly shifted input to cache.
+Total tokens barely changed. Planning still consumed 23.50 seconds across
+three trials. Cache availability and worker timing varied, so these runs
+cannot establish a general speed improvement. This option remains off by default.

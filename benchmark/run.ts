@@ -51,6 +51,7 @@ const options = {
   RELAY_FILE_EXAMPLES: process.env.RELAY_FILE_EXAMPLES === "1" ? "1" : "0",
   RELAY_EXACT_PROPOSAL: process.env.RELAY_EXACT_PROPOSAL === "1" ? "1" : "0",
   RELAY_LOCAL_FORMAT: process.env.RELAY_LOCAL_FORMAT === "1" ? "1" : "0",
+  RELAY_READER_FORMAT: process.env.RELAY_READER_FORMAT === "local" ? "local" : "structured",
   RELAY_EXACT_EXECUTION: process.env.RELAY_EXACT_EXECUTION === "1" ? "1" : "0",
   RELAY_OBSERVATION_GROUPS: process.env.RELAY_OBSERVATION_GROUPS === "1" ? "1" : "0",
   RELAY_WORKER_SOURCES: process.env.RELAY_WORKER_SOURCES === "1" ? "1" : "0",

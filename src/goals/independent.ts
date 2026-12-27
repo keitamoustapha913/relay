@@ -1,4 +1,4 @@
-import {quoteReading} from "./quote-reading.ts";
+import {quoteReading,parsePlanningReply,validReading} from "./quote-reading.ts";
 import { localList, ruleClauses } from "./local-rules.ts";
 import { bundledReading, planningInput } from "./planning-input.ts";
 import { metric } from "./performance.ts";
@@ -90,16 +90,21 @@ async function readSecond(
   reader: Reader,
   signal?: AbortSignal,
   requireBundle = false,
-) {
+  retryAfter?: string,
+): Promise<{second:Candidate[];tokens:number|undefined;ms:number}> {
   signal?.throwIfAborted();
   reader.start();
   const start = Date.now();
   // Never resume the planner or include the draft, previous plan or chat history.
   const quote=quoteReading(goal);
+  const localFormat = !retryAfter && requireBundle && quote?.count && process.env.RELAY_READER_FORMAT==="local";
   const text =
     readingPrompt(goal) + (quote?.advice??"") +
     "\nRead independently. Start with prohibitions, exceptions, boundaries, design constraints and observable results, then check the full request for required actions. Use only supplied sources. Do not look up prior conversations, plans, reviews or other agents' work.";
-  const bundled = reader.openBundled && bundledReading(goal, text);
+  const formatHint = localFormat
+    ? "\nReturn only a JSON object with one field, requirements, an array of citation integers or objects with text, source and quote strings."
+    : "";
+  const bundled = reader.openBundled && bundledReading(goal, text+formatHint);
   if (requireBundle && !bundled)
     throw Error("Independent reading needs the complete saved sources.");
   const open = bundled ? reader.openBundled! : reader.open;
@@ -115,20 +120,20 @@ async function readSecond(
   const { events } = await fresh.runStreamed(
     bundled ?? planningInput(goal, text),
     {
-      outputSchema: quote?.schema??draftSchema,
+      outputSchema: localFormat ? undefined : quote?.schema??draftSchema,
       signal,
     },
   );
-  let linked = false;
+  let linked = "";
   let response = "",
     tokens: number | undefined;
   for await (const event of events) {
     if (event.type === "thread.started") {
-      if (event.thread_id === parent)
+      if (event.thread_id === parent || event.thread_id === retryAfter)
         throw new Error("The independent reader reused the main session.");
       if (requireBundle && (linked || !event.thread_id))
         throw Error("Unexpected independent session.");
-      linked = true;
+      linked = event.thread_id;
       if (reader.onReading) reader.onReading(event.thread_id);
       else linkBuilder(reader.home, parent, event.thread_id);
     }
@@ -143,6 +148,19 @@ async function readSecond(
   }
   signal?.throwIfAborted();
   if (requireBundle && !linked) throw Error("Missing independent session.");
+  if (localFormat && quote?.count) {
+    const reply=parsePlanningReply(response);
+    if(reply && typeof reply==="object" && Object.keys(reply).length===1 && "requirements" in reply &&
+       validReading({requirements:reply.requirements,guidance:[]},quote.count,[])) {
+      const second=candidates(quote.expand(reply).requirements);
+      return {second,tokens,ms:Date.now()-start};
+    }
+    // Never pass a malformed response, the main reading or its findings
+    // into the retry. Preserve usage for both independent sessions.
+    const retry=await readSecond(goal,parent,reader,signal,true,linked);
+    return {second:retry.second,ms:Date.now()-start,
+      tokens:tokens===undefined || retry.tokens===undefined ? undefined : tokens+retry.tokens};
+  }
   if (!response)
     throw new Error(
       "Independent reading returned no requirements. Use /goal resume to retry.",
