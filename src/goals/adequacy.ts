@@ -1,3 +1,4 @@
+import {splitShellArgument} from "./shell-argument.ts";
 import {startingInventory} from "./workspace-context.ts";
 import { detailFields, detailGuide, expandDetail } from "./review-detail.ts";
 import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
@@ -1084,6 +1085,8 @@ export async function evaluateMethods(
           }
         : {}),
       target: r.scope,
+      ...(failure && {priorContext:"priorFailure concerns an earlier attempt. Require current evidence addressing it. Do not assign earlier method defects to a different invocation or disregard a real past breach."}),
+      ...(splitShellArgument(source.method) && {outerShell:"Adjacent quoted segments form one literal shell argument. Inspect the inner command and its observed output separately."}),
       method: source.method,
       parameters: source.details,
       output,

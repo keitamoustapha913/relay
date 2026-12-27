@@ -2110,3 +2110,21 @@ turn when a successful command is unavailable for citation. The first
 scoped retry referenced @E1 after embedding earlier scripts as arguments
 to a new command longer than the 1600-character method budget. The warning
 does not qualify any new evidence. Its live effect remains unmeasured.
+
+### Live command correlation
+
+clamp-history.json repeats the scoped comparison after the unavailable
+receipt warning and live journal matching at 271de2f. All three Relay
+outputs passed external tests. One timed out during inspection and two
+paused. Relay recorded 100 requests, 2,678,064 tokens and 1,458.80 seconds
+versus 9 requests, 132,409 tokens and 49.17 seconds for CLI. The timeout
+has incomplete usage. Command matches appeared in live review prompts,
+but the results show no autonomous improvement. Do not interpret text
+equality as proof of the same execution or of complete history.
+
+An earlier complaint about shell quoting carried into reviews of subsequent
+commands. After this comparison, review inputs identify prior findings as
+historical and mark strictly recognized adjacent quoted segments of a
+literal shell wrapper. Neither annotation supplies a verdict or changes
+the authenticated command. The new annotations have regression coverage
+but no live comparison yet.

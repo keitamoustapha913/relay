@@ -17,18 +17,28 @@ export function traceArgument(raw: string) {
     const decoded = commandText(raw);
     if (decoded !== raw) return decoded;
   }
+  return literalSegments(raw)?.value ?? raw;
+}
+
+// This describes only the outer wrapper. The inner program may still be invalid.
+export function splitShellArgument(raw: string) {
+  return (literalSegments(raw)?.count ?? 0) > 1;
+}
+
+function literalSegments(raw: string) {
   const prefix = /^\/(?:usr\/)?bin\/(?:ba)?sh -l?c /.exec(raw);
-  if (!prefix || raw.length > (process.env.RELAY_RENDERED_METHOD==="1" ? 4096 : 1600)) return raw;
+  if (!prefix || raw.length > (process.env.RELAY_RENDERED_METHOD==="1" ? 4096 : 1600) || prefix[0].length === raw.length) return;
   const part = /"((?:[^"\\$`]|\\["\\$`])*)"|'([^']*)'/y;
-  let index = prefix[0].length, value = "";
+  let index = prefix[0].length, value = "", count = 0;
   while (index < raw.length) {
     part.lastIndex = index;
     const match = part.exec(raw);
-    if (!match) return raw;
+    if (!match) return;
+    count++;
     value += match[2] ?? match[1].replace(/\\(["\\$`])/g, "$1");
     index = part.lastIndex;
   }
-  return value;
+  return {value,count};
 }
 
 // Count a literal shell wrapper separately from the command body. Do not

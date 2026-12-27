@@ -622,3 +622,24 @@ test("reviewer can associate a witnessed method with a live abbreviated journal 
     assert.doesNotMatch(JSON.stringify(goal),/12345678/);
   }
 });
+
+test("review distinguishes a previous failure from a later command with adjacent shell quotes",async()=>{
+  const {splitShellArgument}=await import("../src/goals/shell-argument.ts");
+  const {evaluateMethods,attach}=await import("../src/goals/adequacy.ts");
+  const method=`/bin/bash -lc "node -p '1"'!=='"2'"`;
+  assert.equal(splitShellArgument(method),true);
+  for(const other of [method+"; false",method+" 'extra'",'/bin/bash -lc "a$HOME"\'b\'',
+      "/bin/sh -c 'unclosed", "node -e 'program'", "/bin/sh -c 'one'"]){
+    assert.equal(splitShellArgument(other),false);
+  }
+  const tool=command(method,"actual output");
+  const target={};
+  attach(target,{},tool.text,[tool]);
+  let seen="";
+  await evaluateMethods(make().specification!,[{target,scope:{priorFailure:"Earlier malformed invocation"},
+    binding:"second",revision:1,claim:"current"}],async p=>{seen=p;return respond({});},signal,snapshot(project({})));
+  assert.match(seen,/Earlier malformed invocation/);
+  assert.match(seen,/priorFailure concerns an earlier attempt/);
+  assert.match(seen,/Adjacent quoted segments/);
+  assert.ok(seen.includes(JSON.stringify(method)));
+});
