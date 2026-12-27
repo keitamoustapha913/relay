@@ -11,7 +11,7 @@ import { sharedWorkflows, workflowGuide } from "./goals/shared-workflow.ts";
 import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
 import { guidanceMode, separateGuide, checksLine, gapGuide, specificGuide } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
-import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
+import { coversPlan, liveCriteriaOnly, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
 import { clearWorkerDrafts } from "./adaptive/files.ts";
 import { understandingSchema } from "./goals/guidance.ts";
@@ -1130,7 +1130,9 @@ relay --version        Show the installed version`);
         const compactReports = grouped || continuous || (selective && eligible(goal) && efficiency("bc") && evidenceMode("ay") && evidenceMode("ax"));
         const before = optimize ? assessment(goal.specification!) : undefined;
         const priorRecovery = before && recoveryKey(goal,before);
-        const planInput = !pair && goal.autonomous ? instructions(goal, covered, continuous) : "";
+        const tableOnly = !covered && process.env.RELAY_LIVE_CRITERIA==="1" && !failures &&
+          !guidance && !messages.pending.length && selective && eligible(goal) && liveCriteriaOnly(goal);
+        const planInput = !pair && goal.autonomous ? instructions(goal, covered || tableOnly, continuous) : "";
         const handoffSize = planInput.length + input.reduce((n,i)=>n+(i.type==="text"?i.text.length:0),0);
         const focused = !!editor || selective && contextMode("focus") && (!optimize || !!child ||
           !!failures || contextChoice(context,handoffSize));

@@ -8,6 +8,19 @@ import type { Goal } from "./goal.ts";
 // An offer lives for one turn only. Never transfer it across agents, queued
 // corrections, a restart or a changed set of verification obligations.
 export function reviewOffer(goal: Goal) {
+  return snapshotChecks(goal, false);
+}
+
+// A complete live table may replace the display copy even when a separate
+// final review is mandatory. Never return an early review offer from here.
+export function liveCriteriaOnly(goal: Goal) {
+  if (goal.step || goal.pending?.length || goal.autonomous?.amendment ||
+      goal.autonomous?.revisions.length || goal.specification?.clarifications?.length) return false;
+  const snapshot = snapshotChecks(goal, true);
+  return !!snapshot && coversPlan(goal, snapshot);
+}
+
+function snapshotChecks(goal: Goal, displayOnly: boolean) {
   const state = goal.autonomous,
     plan = state?.plan,
     spec = goal.specification;
@@ -35,9 +48,9 @@ export function reviewOffer(goal: Goal) {
   // An exact definition can govern the work without having a check of
   // its own. Preserve it in the plan, step mapping and review snapshot.
   const definitions = rows.filter(r=>!r.required);
-  if (definitions.length && (process.env.RELAY_DEFINITION_CONTEXT !== "1" ||
+  if (definitions.length && ((!displayOnly && process.env.RELAY_DEFINITION_CONTEXT !== "1") ||
       definitions.some(({row,items,reason}) => reason || items.length || row.match!=="exact" ||
-        row.meaning?.kind!=="definition" || row.meaning.state!=="specified" ||
+        (row.meaning?.kind!=="definition" && !(displayOnly && row.meaning?.kind==="context")) || row.meaning.state!=="specified" ||
         !row.quote || !row.citation?.locations.length))) return;
   if (
     !items.length ||
@@ -49,7 +62,7 @@ export function reviewOffer(goal: Goal) {
         check.method === "human" ||
         check.outdated ||
         check.retried ||
-        contract(spec, check).depth > 2,
+        contract(spec, check).depth > (displayOnly ? 3 : 2),
     )
   )
     return;

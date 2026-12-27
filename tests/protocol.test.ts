@@ -1511,3 +1511,39 @@ test("action evidence guidance follows the review rule before the worker acts", 
   process.env.RELAY_RECEIPT_INDEX = "0";
   assert.doesNotMatch(verificationGuide(x.goal), /Capture live evidence/);
 });
+
+test("using a single live table for high-risk work preserves fault controls and a separate review", async () => {
+  const { liveCriteriaOnly, reviewOffer } = await import("../src/goals/review-turn.ts");
+  const { instructions } = await import("../src/goals/autonomous.ts");
+  const { independentInspection } = await import("../src/goals/inspection.ts");
+  const { verificationGuide } = await import("../src/goals/verification.ts");
+  const {goal, s, c} = start(rule, [rule], {...strategy, depth:3});
+  goal.autonomous = {revisions:[], plan:{
+    understanding:"Write help", steps:["Write"], needs:[], stepRules:[["R001"]], stepRoots:[["R001"]]
+  }};
+  approve(goal);
+  independentInspection(root).start(goal);
+  const original = approvedDocument(goal);
+  assert.equal(reviewOffer(goal), undefined);
+  assert.equal(liveCriteriaOnly(goal), true);
+  const compact = instructions(goal, true);
+  assert.ok(compact.length < instructions(goal).length);
+  assert.ok(compact.includes(goal.objective));
+  const table = verificationGuide(goal);
+  assert.ok(table.includes(c.id));
+  assert.ok(table.includes(c.expected));
+  assert.match(table, /Isolated known-good control accepted/);
+  assert.match(table, /Isolated fault detected/);
+  assert.equal(approvedDocument(goal),original);
+  assert.equal(reviewOffer(goal), undefined);
+  assert.equal(liveCriteriaOnly({...goal, pending:["Please change the plan"]}),false);
+  assert.equal(liveCriteriaOnly({...goal, step:1}),false);
+  assert.equal(liveCriteriaOnly({...goal, autonomous:{...goal.autonomous,review:true}}),false);
+  assert.equal(liveCriteriaOnly({...goal, autonomous:{...goal.autonomous,revisions:["Changed"]}}),false);
+  c.retried = true;
+  assert.equal(liveCriteriaOnly(goal),false);
+  delete c.retried;
+  s.protocol!.criteria[0] += " added condition";
+  assert.equal(liveCriteriaOnly(goal),false);
+  assert.throws(()=>instructions(goal,true),/saved plan has changed/);
+});
