@@ -3,7 +3,7 @@ import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery, type CheckLookup } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
-import {nameResult,receiptNotice,receiptIndex} from "./receipts.ts";
+import {nameResult,receiptNotice,receiptIndex,longCommandNotice} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -69,9 +69,10 @@ export async function goalTurn(
   // separately so it does not increase the feature inspector’s prompt.
   let position=0;
   let notified=false;
-  const feedback=process.env.RELAY_RECEIPT_CONTEXT==="1" && options.sandboxMode!=="read-only" &&
-    !!(outputSchema as {properties?:{verification?:unknown}})?.properties?.verification;
-  const lookup = (outputSchema as {properties?:{verification?:unknown}})?.properties?.verification ? receiptIndex() : undefined;
+  const verifying = !!(outputSchema as {properties?:{verification?:unknown}})?.properties?.verification;
+  const feedback = verifying && process.env.RELAY_RECEIPT_CONTEXT==="1" && options.sandboxMode!=="read-only";
+  const lookup = verifying ? receiptIndex() : undefined;
+  const completedCommand = verifying && process.env.RELAY_RECEIPT_INDEX==="1" ? longCommandNotice() : undefined;
   const receipts: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
@@ -211,12 +212,13 @@ export async function goalTurn(
               receipts.push(observed);
               if (receipts.length > 32) receipts.shift();
             }
-            if(feedback && !notified && activeTurn && !signal.aborted && !messages.pending.length){
-              const warning=receiptNotice(position,item,receipts);
-              if(warning){
-                notified=true;
-                metric("worker.unavailable",{position});
-                send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(warning)]});
+            if(activeTurn && !signal.aborted && !recovering && !messages.pending.length){
+              const warning = feedback && !notified && receiptNotice(position,item,receipts);
+              const notice = warning || completedCommand?.(position,item,receipts);
+              if(notice){
+                if (warning) notified=true;
+                metric(warning ? "worker.unavailable" : "worker.longReceipt",{position});
+                send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(notice)]});
               }
             }
             messages.observeWork?.(item,observed,position);

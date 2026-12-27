@@ -729,3 +729,29 @@ test("receipt index exposes only available numbers and sizes once per tool posit
   assert.match(receiptIndex()(ask, [], 2)!, /none/);
   assert.match(receiptIndex()(ask, [command()], 2)!, /@E2 \(0 chars, 0 lines\)/);
 });
+
+test("one long command gets one reference across waits without exposing its contents", async t => {
+  const { longCommandNotice } = await import("../src/goals/receipts.ts");
+  const old = process.env.RELAY_RECEIPT_INDEX;
+  t.after(() => {
+    if (old === undefined) delete process.env.RELAY_RECEIPT_INDEX;
+    else process.env.RELAY_RECEIPT_INDEX = old;
+  });
+  const notify = longCommandNotice();
+  const item = { type: "commandExecution", status: "completed", exitCode: 0, durationMs: 30000 };
+  const result = command("confidential measurements", 0, 3);
+  process.env.RELAY_RECEIPT_INDEX = "0";
+  assert.equal(notify(3,item,[result]), undefined);
+  if (!evidenceMode("ax")) return;
+  process.env.RELAY_RECEIPT_INDEX = "1";
+  for (const change of [{durationMs:29999},{durationMs:undefined},{status:"inProgress"},{exitCode:1},{type:"agentMessage"}])
+    assert.equal(notify(3,{...item,...change},[result]), undefined);
+  assert.equal(notify(3,item,[]), undefined);
+  assert.equal(notify(3,item,[command("",0,3)]), undefined);
+  assert.equal(notify(3,item,[result,command("different result",0,4)]), undefined);
+  const notice = notify(3,item,[result])!;
+  assert.match(notice, /@E3/);
+  assert.doesNotMatch(notice, /confidential|measurements|verify.cjs/);
+  assert.equal(notify(4,item,[result,command("second event",0,4)]), undefined);
+  assert.equal(resolve("@E3",[result,command("changed later",0,4)]),undefined);
+});
