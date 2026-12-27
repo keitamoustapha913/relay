@@ -1194,3 +1194,15 @@ All three saved plans contained the nine proposed scenarios plus the main requir
 At 139ec85, run `RELAY_TOOL_SEQUENCE=1 RELAY_FILE_EXAMPLES=1 RELAY_LITERAL_CASES=1 RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts guide sort`. All six workers received an extra instruction to group safe sequential actions in one model turn with separate tool results. The actual calls remained separate in every run. The instruction and flag were removed after measurement.
 
 [Six development pairs](tool-sequence.json) completed correctly on both systems. Relay used 748646 tokens, 44 requests and 461.008 seconds versus 259480 tokens, 18 requests and 79.610 seconds for Codex. Each sorting planner used four requests including two tool continuations. Each file creation worker used three requests and each sorting worker used four. No causal comparison for sorting without the hint was available on this revision.
+
+### Sorting with verified original data at planning time
+
+At 647ff01, run `RELAY_PLAN_SOURCES=1 RELAY_LIVE_MATCH=1 RELAY_FILE_EXAMPLES=1 RELAY_LITERAL_CASES=1 RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts sort`. Compare the three sorting trials only. The previous worker hint was removed, so the end-to-end comparison includes two changes.
+
+| Three runs | Planner requests | Planning tokens | Planning seconds | Total tokens | Total seconds | Correct and finished |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Previous sorting subset](tool-sequence.json) | 12 | 222600 | 134.963 | 506485 | 337.947 | 3/3 |
+| [Verified sources](sort-sources.json) | 6 | 112989 | 121.561 | 406313 | 334.363 | 3/3 |
+| [Concurrent Codex](sort-sources.json) | — | — | — | 158916 | 38.738 | 3/3 |
+
+All six planner tool continuations disappeared. Planner fresh input only fell from 61125 to 60430 tokens. Most savings came from removing repeated cached context. Total Relay tokens fell 19.8% but elapsed time fell only 1.1%. Relay still used 2.56× the concurrent CLI tokens and 8.63× the time. This supports supplying verified source data for this workload, without establishing a general speed improvement.
