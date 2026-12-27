@@ -69,14 +69,29 @@ export function correction(schema: Schema, previous: any, scopeRepair = false, d
   // reconsider every example and mapping and explicitly confirm each reuse.
   const disputedRows = new Set(disputed);
   if (disputed.some(n=>!Number.isInteger(n) || n<1 || n>old.length)) return;
-  const sections = scopeRepair || disputedRows.size ? ["scenarios", "decisions"].filter(key =>
+  // Workflows may depend on several requirements. Only offer
+  // reuse for a targeted independent review of an otherwise valid proposal.
+  // Scope changes and authority choices still require a fresh assessment.
+  const targeted = disputedRows.size > 0 && !scopeRepair;
+  const workflows: number[] = [];
+  if (targeted && Array.isArray(previous.review.workflows)) {
+    previous.review.workflows.forEach((row: any, i: number) => {
+      if (Array.isArray(row?.targets) && row.targets.length >= 2 &&
+          row.targets.every((n: number) => Number.isInteger(n) && n > 0 &&
+            n <= old.length && !disputedRows.has(n))) workflows.push(i + 1);
+    });
+  }
+  const candidates = ["scenarios", "decisions", ...(workflows.length ? ["workflows"] : [])];
+  const sections = scopeRepair || disputedRows.size ? candidates.filter(key =>
     properties.review?.properties?.[key]?.items && Array.isArray(previous.review[key]) &&
     previous.review[key].length > 0) : [];
   for (const key of sections) {
     const field = properties.review.properties[key];
     const marker = {
       type: "object", additionalProperties: false, required: ["confirm"],
-      properties: { confirm: { type: "integer", minimum: 1, maximum: previous.review[key].length } },
+      properties: { confirm: key === "workflows"
+        ? { type: "integer", enum: workflows }
+        : { type: "integer", minimum: 1, maximum: previous.review[key].length } },
     };
     field.items = { anyOf: [marker, ...(field.items.anyOf ?? [field.items])] };
   }
@@ -103,6 +118,8 @@ export function correction(schema: Schema, previous: any, scopeRepair = false, d
       " use {unchanged:true} only after confirming the prior field is still correct, including all step mappings. Return full values whenever uncertain." +
       (sections.length ? " Reassess every review item against the revised scope. In review." +
         sections.join(" and review.") + " use {confirm:N} for an unaffected item at its SAME one-based list position only if every target uses retain. Rewrite affected items in full, including indirect effects. Never confirm if requirements were added, removed or reordered." : "") +
+      (sections.includes("workflows") ?
+        " For workflows confirm only when every requirement is retained and the list length and order are unchanged. Rewrite entries without targets or with any changed dependency." : "") +
       (disputedRows.size ? " Rewrite every review item targeting disputed one-based positions " +
         disputed.join(", ") + " in full. Retain a requirement only if the correction does not change it. Include all affected tests and interactions." : "") +
       capabilityAdvice(old),
@@ -132,7 +149,10 @@ export function correction(schema: Schema, previous: any, scopeRepair = false, d
           next.review[key] = next.review[key].map((row: any, i: number) => {
             if (!row || typeof row !== "object" || !("confirm" in row)) return row;
             const prior = previous.review[key][i];
+            const additional = key === "workflows";
             if (Object.keys(row).length !== 1 || row.confirm !== i + 1 ||
+                (additional && (!workflows.includes(i+1) || next.review[key].length !== previous.review[key].length ||
+                  !Array.isArray(value.requirements) || !value.requirements.every((r:any,j:number) => r?.retain === j+1))) ||
                 !Array.isArray(value.requirements) || value.requirements.length !== old.length ||
                 !Array.isArray(prior?.targets) || !prior.targets.length ||
                 !prior.targets.every((n: number) => Number.isInteger(n) && n > 0 &&

@@ -365,3 +365,34 @@ test("independent review corrections cannot confirm disputed or joint entries",a
   assert.throws(()=>patch.expand({requirements,review:{decisions:[{confirm:1}]}}),/Rewrite/);
   assert.equal(correction(format,previous,false,[3]),undefined);
 });
+
+test("only unaffected joint tests can be confirmed in a targeted repair", async () => {
+  const {planReviewFields}=await import("../src/goals/meaning.ts");
+  const format={properties:planReviewFields([]),required:["requirements","review"]};
+  const requirements=[{retain:1},{retain:2},{retain:3}];
+  const workflows=[{targets:[1,3],action:"inspect"},{targets:[1,2],action:"compare"},{targets:[],action:"general"}];
+  const previous={...old,requirements:[...old.requirements,{text:"check"}],review:{workflows,choices:[{targets:[1]}]}};
+  const patch=correction(format,previous,false,[2])!;
+  const fields=patch.schema.properties.review.properties;
+  assert.deepEqual(fields.workflows.items.anyOf[0].properties.confirm.enum,[1]);
+  assert.doesNotMatch(JSON.stringify(fields.choices),/"confirm"/);
+  const expand=(items: unknown[],reqs:unknown[]=requirements) =>
+    patch.expand({requirements:reqs,review:{workflows:items}}).review.workflows;
+  const repaired=[{confirm:1},{...workflows[1],action:"updated"},workflows[2]];
+  const result=expand(repaired);
+  assert.deepEqual(result,[workflows[0],...repaired.slice(1)]);
+  assert.ok("targets" in result[0]);
+  result[0].targets.push(2);
+  assert.deepEqual(workflows[0].targets,[1,3]);
+  assert.throws(()=>expand([{confirm:1},{confirm:2},workflows[2]]),/Rewrite/);
+  assert.throws(()=>expand([workflows[0],workflows[1],{confirm:3}]),/Rewrite/);
+  assert.throws(()=>expand(repaired.slice(0,2)),/Rewrite/);
+  assert.throws(()=>expand(repaired,[requirements[0],old.requirements[1],requirements[2]]),/Rewrite/);
+  assert.throws(()=>expand([{confirm:1,action:"new"},...workflows.slice(1)]),/Rewrite/);
+  for(const scope of [false,true]) {
+    const field=correction(format,previous,scope)!.schema.properties.review.properties.workflows;
+    assert.doesNotMatch(JSON.stringify(field),/"confirm"/);
+  }
+  const all=correction(format,previous,false,[1])!;
+  assert.doesNotMatch(JSON.stringify(all.schema.properties.review.properties.workflows),/"confirm"/);
+});

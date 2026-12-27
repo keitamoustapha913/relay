@@ -1686,3 +1686,20 @@ of trials two and three. Every other field of each recorded attempt
 matched the earlier report. The six completed attempts in a separate
 30-file run had matching boundaries and usage records. The audit cannot
 detect an entirely missing log or reconstruct unrecorded provider usage.
+
+### Targeted planning corrections
+
+In the two independent-review corrections from quota-warnings, the
+disputed positions were 8 and 6. In each, three joint test descriptions
+were byte-identical to their prior entries at the same positions and did
+not name a disputed requirement. Replacing only those six descriptions
+with explicit confirmations produced the same fully expanded plans under
+deep equality. The correction responses went from 8,454 to 8,043 and
+6,964 to 6,504 characters (5.65% combined reduction). This excludes the
+additional schema and instruction cost. It is an offline comparison,
+not evidence of a reduction in live tokens or latency.
+
+The existing planning correction experiment now accepts joint test
+confirmations only for a targeted review with every requirement retained
+and the same list length. Scope repairs still rewrite joint tests.
+Decisions on implementation choices remain explicit.
