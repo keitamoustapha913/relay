@@ -1,3 +1,4 @@
+import { fileExamples } from "./file-examples.ts";
 import { capabilityGuide } from "./contracts.ts";
 import { brief, coreReview } from "./guidance.ts";
 import { localPlanning } from "./local-rules.ts";
@@ -24,6 +25,7 @@ export function combinePlan(goal: Goal) {
 }
 
 export function combinedGuide(goal: Goal) {
+  const examples = fileExamples(goal.objective);
   return [
     "The complete request is source P. Use P for every requirement source, never a passage ID. First extract each separate obligation into draft as an exact continuous quotation from P. Then compare this draft with the original and provide the full reviewed plan. Set escalate=true for ambiguity, difficult scope, risks, missing guidance or interdependent rules requiring further analysis. Do not lose any conditions.",
     "Use draft IDs A1,A2,... in order. Account for each once in decisions with targets covering all final requirements. Keep accurate proposals, correct errors, add omissions with empty inputs. Leave source and quote empty on these decisions. Cite original wording for rejected or disputed proposals. For exact one-to-one keeps you can supply keepReasons in order instead, one specific explanation per draft with decisions=[]. Never use both.",
@@ -36,6 +38,7 @@ export function combinedGuide(goal: Goal) {
     brief.relationships,
     brief.verification,
     localPlanning(goal.objective),
+    examples && "If one unchanged direct requirement covers all P and you agree with these cases under source, draft and final, set exactContents to the complete required file string including line endings. Relay adds these review.scenarios automatically (first allowed, rest forbidden). Return only additional cases in review.scenarios, [] if none. Otherwise set exactContents=null and supply all scenarios. Examples: " + JSON.stringify(examples.cases.map(c=>c.example)),
     passageGuide(indexes(goal), true),
     capabilityGuide,
     planningAdvice,
@@ -45,8 +48,9 @@ export function combinedGuide(goal: Goal) {
     .join("\n");
 }
 
-export function combinedSchema(schema: { properties: object; required: string[] }) {
+export function combinedSchema(schema: { properties: object; required: string[] }, request = "") {
   const additions = {
+    ...(fileExamples(request) ? {exactContents:{type:["string","null"]}} : {}),
     draft: { type: "array", minItems: 1, items: { type: "string" } },
     escalate: { type: "boolean" },
     keepReasons: { type: "array", items: { type: "string" } },
@@ -60,7 +64,7 @@ export function combinedSchema(schema: { properties: object; required: string[] 
 
 export function unpackPlan(request: string, value: any) {
   if (!value || typeof value !== "object") return;
-  const { draft, escalate, keepReasons, ...result } = value;
+  const { draft, escalate, keepReasons, exactContents, ...result } = value;
   if (
     !Array.isArray(draft) ||
     !draft.length ||
@@ -104,6 +108,13 @@ export function unpackPlan(request: string, value: any) {
       source: "",
       quote: "",
     }));
+  }
+  if (exactContents != null) {
+    const examples = fileExamples(request);
+    if (!examples || exactContents !== examples.value || draft.length !== 1 || draft[0] !== request ||
+        keepReasons.length !== 1 || result.requirements[0].direct !== request ||
+        "links" in result.requirements[0] || !Array.isArray(result.review.scenarios)) return fallback;
+    result.review.scenarios = [...examples.cases,...result.review.scenarios];
   }
   return { requirements, guidance: [], result };
 }

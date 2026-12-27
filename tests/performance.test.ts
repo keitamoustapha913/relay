@@ -254,3 +254,34 @@ test("a malformed shared discovery gets one separate correction and preserves ex
     assert.equal(result.pending,!recover);
   }
 });
+
+test("computed file cases require an unchanged reading and explicit agreement on every byte", t=>{
+  const before = {...process.env};
+  t.after(()=>{process.env=before;});
+  process.env.RELAY_FILE_EXAMPLES="1";
+  const request="Write note.txt containing exactly one line that says Ready 🦊! End the line with a single CRLF newline.";
+  const plan=()=>({
+    draft:[request],keepReasons:["Exact text and line ending"],escalate:false,
+    requirements:[{direct:request}],exactContents:"Ready 🦊!\r\n",
+    review:{decisions:[],scenarios:[{example:"Additional planner case"}]}
+  });
+  const result=unpackPlan(request,plan())!;
+  assert.ok("result" in result);
+  const cases=result.result.review.scenarios;
+  assert.equal(cases.length,10);
+  assert.equal(cases.at(-1).example,"Additional planner case");
+  for (const c of cases.slice(0,-1)){
+    const actual=JSON.parse(c.example.slice("note.txt = ".length));
+    assert.equal(c.original,actual===plan().exactContents?"allowed":"forbidden");
+    assert.equal(c.original,c.draft);
+    assert.equal(c.original,c.final);
+  }
+  for(const change of [{draft:["Write note.txt"]},{exactContents:"Ready 🦊!\n"},{requirements:[{direct:request,links:[]}]},{keepReasons:[]}]){
+    assert.deepEqual(unpackPlan(request,{...plan(),...change})?.guidance,["all"]);
+  }
+  const declined=unpackPlan(request,{...plan(),exactContents:null})!;
+  assert.ok("result" in declined);
+  assert.equal(declined.result.review.scenarios.length,1);
+  process.env.RELAY_FILE_EXAMPLES="0";
+  assert.deepEqual(unpackPlan(request,plan())?.guidance,["all"]);
+});

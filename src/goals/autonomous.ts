@@ -285,7 +285,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   }
   const joined = combine
     ? unpackPlan(goal.objective,await read([text,planningContext(goal),combinedGuide(goal)].join("\n"),
-        combinedSchema(compactFormat()!),true)) : undefined;
+        combinedSchema(compactFormat()!,goal.objective),true)) : undefined;
   const initial = joined ?? (goal.specification && !concise ? await read(understandingPrompt(goal),understandingSchema(draftSchema),false,true) : undefined);
   const draftItems = initial?.requirements;
   const firstReader = pendingReaders.values().next().value;
