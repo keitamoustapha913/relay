@@ -1206,3 +1206,7 @@ At 647ff01, run `RELAY_PLAN_SOURCES=1 RELAY_LIVE_MATCH=1 RELAY_FILE_EXAMPLES=1 R
 | [Concurrent Codex](sort-sources.json) | — | — | — | 158916 | 38.738 | 3/3 |
 
 All six planner tool continuations disappeared. Planner fresh input only fell from 61125 to 60430 tokens. Most savings came from removing repeated cached context. Total Relay tokens fell 19.8% but elapsed time fell only 1.1%. Relay still used 2.56× the concurrent CLI tokens and 8.63× the time. This supports supplying verified source data for this workload, without establishing a general speed improvement.
+
+### Verified input for the fresh worker
+
+At 3b9cd2d repeat the previous sorting command with RELAY_WORKER_SOURCES=1. The [three paired trials](sort-worker-sources.json) finished correctly on both systems. Relay used 398682 tokens, 24 requests and 314.295 seconds versus 155304 tokens, 11 requests and 41.095 seconds for Codex. All three workers received the matching files. The workers still made 12 requests in total including separate pre-edit observations. In the first plan, reopening and counting input values was a separate approved step. A 6% wall time decrease on a sequential sample with unchanged request counts is weak evidence.
