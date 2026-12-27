@@ -2,7 +2,7 @@ import { currentMatch } from "../runtime/current-match.ts";
 import { readFileSync, lstatSync, realpathSync } from "node:fs";
 import { relative } from "node:path";
 import { safeFile } from "../adaptive/schedule.ts";
-import { commandResult, digest, privateFile, safeText, snapshot, type Snapshot, type Evidence } from "./evidence.ts";
+import { commandResult, digest, privateCommand, privateFile, safeText, snapshot, type Snapshot, type Evidence } from "./evidence.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { commandText } from "./routine.ts";
 import { checkOriginal, sourcePath, type Specification } from "./specification.ts";
@@ -103,7 +103,7 @@ export function receiptGuide(goal: Goal, backend: Backend) {
       ? "For each current verification check, use the exact displayed Relay receipt ID (ref-...) from a successful command in this turn. If none is displayed, quote the exact output. Report each check with its ID and version separately from plan evidence."
       : "For receipt use @method with the exact unique command, or @E1, @E2 etc. in completion order counting ALL commands and tool calls this turn, even listings. Cite successful complete results only. Silent success shows exit 0 only. Keep failures visible.") +
     (backend === "codex" && indexEnabled()
-      ? ` Waiting for a running command does not create another result. If unsure of receipt numbers before reporting, send standalone commentary "${lookupRequest}" for the current list. Never guess or reuse earlier turns.`
+      ? ` Keep directory inventories separate from other tests. Naming protected configuration folders even in a comparison with a listing withholds that whole command. Waiting for a running command does not create another result. If unsure of receipt numbers before reporting, send standalone commentary "${lookupRequest}" for the current list. Never guess or reuse earlier turns.`
       : "") +
     (files.length
       ? " To compare saved and current small text directly, use receipt " +
@@ -233,9 +233,11 @@ export function longCommandNotice() {
 
 // Never copy commands, arguments or output into a steering message. Only
 // identify the unavailable ordinal. A result can still be invalidated later.
-export function receiptNotice(n:number, item:{type:string;status?:string;exitCode?:number}, tools:Evidence[]){
+export function receiptNotice(n:number, item:{type:string;status?:string;exitCode?:number;command?:string}, tools:Evidence[]){
   if(item.type!=="commandExecution" || item.status!=="completed" || item.exitCode!==0 ||
      !evidenceMode("ax") || resolve("@E"+n,tools))return;
+  if (indexEnabled() && privateCommand(item.command))
+    return "Relay evidence notice: @E"+n+" is unavailable. The privacy filter withheld the entire command, including unrelated test results. Even a directory comparison can mention protected names. Keep inventory separate. Use only permitted, independent checks of the requested outputs. Do not retry the protected operation, disclose withheld data or replay side effects.";
   return "Relay evidence notice: @E"+n+" is unavailable. Successful execution alone is insufficient. Use other complete evidence from this turn. For missing proof use a focused read-only check, keeping command and output each under 1600 characters. Avoid private paths, credentials and environment listings. Never replay side effects or disclose withheld information.";
 }
 

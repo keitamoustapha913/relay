@@ -755,3 +755,22 @@ test("one long command gets one reference across waits without exposing its cont
   assert.equal(notify(4,item,[result,command("second event",0,4)]), undefined);
   assert.equal(resolve("@E3",[result,command("changed later",0,4)]),undefined);
 });
+
+test("a protected name in a comparison withholds the command and explains why without disclosing it", async t => {
+  const { receiptNotice } = await import("../src/goals/receipts.ts");
+  const old = process.env.RELAY_RECEIPT_INDEX;
+  t.after(() => {
+    if (old === undefined) delete process.env.RELAY_RECEIPT_INDEX;
+    else process.env.RELAY_RECEIPT_INDEX = old;
+  });
+  if (!evidenceMode("ax")) return;
+  process.env.RELAY_RECEIPT_INDEX = "1";
+  const item = { type:"commandExecution", command:'python3 -c \'import os; assert ".codex" in os.listdir()\'',
+    status:"completed", exitCode:0, aggregatedOutput:"private content" };
+  assert.equal(toolEvidence(item, "workspace-write"),undefined);
+  const notice = receiptNotice(4,item,[])!;
+  assert.match(notice,/privacy filter/);
+  assert.match(notice,/inventory separate/);
+  assert.doesNotMatch(notice,/private content|\.codex|python3|listdir/);
+  assert.doesNotMatch(receiptNotice(4,{...item,command:"ls -A"},[])!,/privacy filter/);
+});

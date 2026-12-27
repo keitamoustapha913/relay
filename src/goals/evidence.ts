@@ -156,16 +156,14 @@ export function terminalTranscript(raw: string) {
   if (safeText(text)) return text;
 }
 
+export function privateCommand(command?: string) {
+  return /(?:printenv|\benv\b|\.env|password|secret|token|credential|api[_-]?key|\.ssh|\.codex)/i.test(command ?? "");
+}
+
 export function toolEvidence<T extends ToolItem>(item: T, access?: string): Evidence | undefined {
   const command = item.type === "commandExecution";
   if (!command && !["dynamicToolCall", "mcpToolCall"].includes(item.type)) return;
-  if (
-    command &&
-    /(?:printenv|\benv\b|\.env|password|secret|token|credential|api[_-]?key|\.ssh|\.codex)/i.test(
-      item.command ?? "",
-    )
-  )
-    return;
+  if (command && privateCommand(item.command)) return;
   if (
     command &&
     /^(?:pwd|ls|git status|git diff --stat|which|command -v)(?:\s|$)/.test(item.command?.trim() ?? "")
