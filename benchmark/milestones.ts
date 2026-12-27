@@ -17,6 +17,7 @@ export type Attempt = {
   output: number;
   requests: number;
   quality: boolean;
+  approved?: boolean;
   status: "done" | "paused" | "timeout" | "preapproval" | "error";
 };
 
@@ -53,6 +54,8 @@ export function milestones(records: Attempt[]) {
       !(r.fresh + r.cached) ||
       r.approvalWaitMs >= r.elapsedMs ||
       typeof r.quality !== "boolean" ||
+      (r.approved !== undefined && typeof r.approved !== "boolean") ||
+      (r.mode === "relay" && r.status === "done" && r.approved === false) ||
       !["done", "paused", "timeout", "preapproval", "error"].includes(
         r.status,
       ) ||
@@ -93,7 +96,11 @@ export function milestones(records: Attempt[]) {
   const tokens = ratio((r) => r.fresh + r.cached + r.output);
   const time = ratio((r) => r.elapsedMs - r.approvalWaitMs);
   const requests = ratio((r) => r.requests);
-  const planningFailures = percent((r) => r.status === "preapproval");
+  // A timeout or crash before approval is still a failure to deliver a
+  // usable plan in this campaign. Older records lack an approval marker.
+  const planningFailures = percent(
+    (r) => r.status === "preapproval" || r.approved === false,
+  );
   const incorrect = relay.filter(
     (r) => r.status === "done" && !r.quality,
   ).length;

@@ -151,24 +151,50 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
   );
   if (audit["campaign.hiddenTasks"] !== undefined)
     check("campaign.holdout", audit["campaign.hiddenTasks"] < ids.size);
+  const byCategory: Record<
+    string,
+    { trials: number; correct: number; completed: number }
+  > = {};
   for (const category of "simple programming debugging existing frontend backend data writing complex long".split(
     " ",
   )) {
     const subset = rows.filter((r) => r.category === category);
+    const trials = subset.filter((r) => r.mode === "relay");
+    if (trials.length) {
+      const completed = trials.filter(
+        (r) => r.status === "done" && r.quality,
+      ).length;
+      const correct = trials.filter((r) => r.quality).length;
+      byCategory[category] = { trials: trials.length, correct, completed };
+      // A separate audit can demand more evidence but cannot override
+      // observed failures in the campaign's corresponding task family.
+      const threshold = category === "simple" ? 98 : 95;
+      check(
+        "general.measured." + category,
+        100 * completed >= threshold * trials.length,
+      );
+    }
     check(
       "campaign." + category,
       new Set(subset.map((r) => r.task)).size === 5,
     );
   }
+  const inputs = new Set<string>();
   for (const id of ids) {
     const group = rows.filter((r) => r.task === id);
     const first = group[0];
+    const input = first.promptHash + ":" + first.fixtureHash;
+    check("campaign.distinct." + id, !inputs.has(input));
+    inputs.add(input);
     check(
       "campaign.trials." + id,
       group.length >= 6 &&
         group.every(
           (r) =>
-            r.category === first.category && r.complexity === first.complexity,
+            r.category === first.category &&
+            r.complexity === first.complexity &&
+            r.promptHash === first.promptHash &&
+            r.fixtureHash === first.fixtureHash,
         ),
     );
     const limit = Object.hasOwn(limits, first.complexity)
@@ -210,6 +236,7 @@ export function targets(rows: Row[], audit: Record<string, number> = {}) {
   );
   return {
     score,
+    byCategory,
     failed,
     missing,
     eligible: score >= 95 && !failed.length && !missing.length,

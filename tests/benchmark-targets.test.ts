@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { targets } from "../benchmark/targets.ts";
@@ -18,7 +19,9 @@ const rows =
             effort: "medium",
             permissions: "workspace-write",
             fixtureHash: "a".repeat(64),
-            promptHash: "b".repeat(64),
+            promptHash: createHash("sha256")
+              .update(category + i)
+              .digest("hex"),
             elapsedMs: 100,
             approvalWaitMs: 0,
             fresh: 30,
@@ -60,9 +63,44 @@ test("overall averages cannot hide a task over its cost budget or a false accept
   assert.ok(targets(altered, audit).failed.includes("verification.incorrect"));
 });
 
-test("short inspections cannot waive administration elsewhere in execution",()=>{
-  const short=rows.map(r=>({...r,timing:{...r.timing,inspection:1}}));
+test("short inspections cannot waive administration elsewhere in execution", () => {
+  const short = rows.map((r) => ({
+    ...r,
+    timing: { ...r.timing, inspection: 1 },
+  }));
   assert.ok(targets(short).missing.includes("speed.administration"));
-  assert.equal(targets(short,{...audit,"speed.administration":15}).eligible,true);
-  assert.ok(targets(short,{...audit,"speed.administration":15.1}).failed.includes("speed.administration"));
+  assert.equal(
+    targets(short, { ...audit, "speed.administration": 15 }).eligible,
+    true,
+  );
+  assert.ok(
+    targets(short, { ...audit, "speed.administration": 15.1 }).failed.includes(
+      "speed.administration",
+    ),
+  );
+});
+
+test("the campaign cannot substitute repeated tasks or change fixtures between paired trials", () => {
+  const copied = structuredClone(rows);
+  for (const row of copied.slice(6, 12)) row.promptHash = rows[0].promptHash;
+  assert.ok(
+    targets(copied, audit).failed.includes("campaign.distinct.simple1"),
+  );
+  const changed = structuredClone(rows);
+  for (const row of changed.slice(2, 4)) row.fixtureHash = "c".repeat(64);
+  assert.ok(targets(changed, audit).failed.includes("campaign.trials.simple0"));
+});
+
+test("a perfect external audit cannot hide a category with low autonomous success", () => {
+  const paused = rows.map((r, i) =>
+    i === 0 ? { ...r, status: "paused" as const } : r,
+  );
+  const assessment = targets(paused, audit);
+  assert.deepEqual(assessment.byCategory.simple, {
+    trials: 15,
+    correct: 15,
+    completed: 14,
+  });
+  assert.deepEqual(assessment.failed, ["general.measured.simple"]);
+  assert.equal(assessment.eligible, false);
 });

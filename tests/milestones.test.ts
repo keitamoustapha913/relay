@@ -61,3 +61,19 @@ test("false acceptance vetoes every milestone even at 99 percent correct", () =>
   assert.equal(milestones(runs).planningFailures, 1);
   assert.equal(milestones(runs).reached, 4);
 });
+
+test("count timeouts and errors before approval as planning failures", () => {
+  for (const status of ["timeout", "error"] as const) {
+    assert.equal(
+      milestones([{ ...relay, status, approved: false }, codex])
+        .planningFailures,
+      100,
+    );
+    assert.equal(
+      milestones([{ ...relay, status, approved: true }, codex])
+        .planningFailures,
+      0,
+    );
+  }
+  assert.throws(() => milestones([{ ...relay, approved: false }, codex]));
+});

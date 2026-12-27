@@ -865,3 +865,16 @@ at the standard 16000-character limit yielded 23 batches versus 26. The
 replay used the original ordering and earlier workspace format. This is
 a sizing estimate only. No end-to-end debugging speed or completion rate
 can be inferred from it.
+
+## Campaign scoring safeguards
+
+The report lists correct deliverables and correct autonomous completions
+separately for each measured category. A category must meet its success
+threshold even when the overall average and external assessment pass.
+The independent audit still covers the full set of capabilities, including
+shell operations and the separate research and writing criteria. Approval
+markers distinguish a timeout or crash before approval from a later
+execution failure. For older records without a marker only explicit
+preapproval failures count toward that diagnostic. The same task must
+retain its prompt and starting files across all trials. Identical pairs
+of prompt and fixture hashes cannot count as different tasks.
