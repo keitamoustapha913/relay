@@ -3,7 +3,7 @@ import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
 import { guidanceDelivery } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
-import {nameResult,receiptNotice} from "./receipts.ts";
+import {nameResult,receiptNotice,receiptIndex} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
 import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
@@ -71,6 +71,7 @@ export async function goalTurn(
   let notified=false;
   const feedback=process.env.RELAY_RECEIPT_CONTEXT==="1" && options.sandboxMode!=="read-only" &&
     !!(outputSchema as {properties?:{verification?:unknown}})?.properties?.verification;
+  const lookup = (outputSchema as {properties?:{verification?:unknown}})?.properties?.verification ? receiptIndex() : undefined;
   const receipts: Evidence[] = [];
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
@@ -188,9 +189,11 @@ export async function goalTurn(
           }
           if (complete && item.type === "agentMessage") response = item.text;
           if (complete) {
-            const guide = guidance(item);
+            const index = lookup?.(item, receipts, position);
+            const guide = index ?? guidance(item);
             if (guide && activeTurn && !signal.aborted) {
-              metric("worker.recall",{chars:guide.length});
+              if (index) metric("worker.receiptIndex", {position});
+              else metric("worker.recall",{chars:guide.length});
               recalls.add(request);
               send("turn/steer",request++,{threadId,expectedTurnId:activeTurn,input:[text(guide)]});
             }

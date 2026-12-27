@@ -702,3 +702,30 @@ test("preserved structural context requires a complete exact match with the vali
   writeFileSync(sourcePath(spec,spec.files[0]),"altered");
   assert.throws(()=>get()(project,"unchanged.py"),/saved copy/);
 });
+
+test("receipt index exposes only available numbers and sizes once per tool position", async (t) => {
+  const { receiptIndex } = await import("../src/goals/receipts.ts");
+  const old = process.env.RELAY_RECEIPT_INDEX;
+  t.after(() => {
+    if (old === undefined) delete process.env.RELAY_RECEIPT_INDEX;
+    else process.env.RELAY_RECEIPT_INDEX = old;
+  });
+  const ask = { type: "agentMessage", text: "Relay guidance: receipts" };
+  const lookup = receiptIndex();
+  process.env.RELAY_RECEIPT_INDEX = "0";
+  assert.equal(lookup(ask, [], 0), undefined);
+  if (!evidenceMode("ax")) return;
+  process.env.RELAY_RECEIPT_INDEX = "1";
+  assert.equal(lookup({ ...ask, phase: "final_answer" }, [], 0), undefined);
+  assert.equal(lookup({ ...ask, type: "commandExecution" }, [], 0), undefined);
+  assert.match(lookup(ask, [], 0)!, /none/);
+  const a = command("first", 0, 1);
+  const b = command("second", 0, 2);
+  const list = lookup(ask, [a,b], 2)!;
+  assert.match(list, /@E2/);
+  assert.doesNotMatch(list, /@E1|first|second|verify.cjs/);
+  assert.equal(lookup(ask, [a,b], 2), undefined);
+  assert.match(lookup(ask, [a,b,command("",1,3)], 3)!, /none/);
+  assert.match(receiptIndex()(ask, [], 2)!, /none/);
+  assert.match(receiptIndex()(ask, [command()], 2)!, /@E2 \(0 chars, 0 lines\)/);
+});

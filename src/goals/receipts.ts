@@ -2,7 +2,7 @@ import { currentMatch } from "../runtime/current-match.ts";
 import { readFileSync, lstatSync, realpathSync } from "node:fs";
 import { relative } from "node:path";
 import { safeFile } from "../adaptive/schedule.ts";
-import { digest, privateFile, safeText, snapshot, type Snapshot, type Evidence } from "./evidence.ts";
+import { commandResult, digest, privateFile, safeText, snapshot, type Snapshot, type Evidence } from "./evidence.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { commandText } from "./routine.ts";
 import { checkOriginal, sourcePath, type Specification } from "./specification.ts";
@@ -69,6 +69,28 @@ function eligible(path: string) {
   const file = relative(process.cwd(), path);
   return safeFile(file) && !privateFile(file) && safeText(file) ? file : undefined;
 }
+const lookupRequest = "Relay guidance: receipts";
+function indexEnabled() {
+  return process.env.RELAY_RECEIPT_INDEX === "1" && evidenceMode("ax");
+}
+
+// Turn-local and informational only. The report still has to resolve each event.
+export function receiptIndex() {
+  let last = -1;
+  return (item: { type: string; phase?: string; text?: string }, tools: Evidence[], position: number) => {
+    if (!indexEnabled() || item.type !== "agentMessage" || item.phase === "final_answer" ||
+        item.text?.trim() !== lookupRequest || position === last) return;
+    last = position;
+    const entries: string[] = [];
+    for (let n = Math.max(1, position - 31); n <= position; n++) {
+      const hit = resolve("@E" + n, tools);
+      if (!hit) continue;
+      const output = (commandResult(hit)?.output ?? hit.text).trim();
+      entries.push(`@E${n} (${output.length} chars, ${output ? output.split("\n").length : 0} lines)`);
+    }
+    return `Current turn only. ${position} tool calls in completion order including failures. Available references with trimmed output sizes: ${entries.join(", ") || "none"}. Missing numbers unavailable. Cite only results that prove the claim. If unsure use @method with the exact unique command. Never repeat side effects.`;
+  };
+}
 export function receiptGuide(goal: Goal, backend: Backend) {
   const files =
     goal.specification?.files.flatMap((f, i) =>
@@ -80,6 +102,9 @@ export function receiptGuide(goal: Goal, backend: Backend) {
       : backend === "agents"
       ? "For each current verification check, use the exact displayed Relay receipt ID (ref-...) from a successful command in this turn. If none is displayed, quote the exact output. Report each check with its ID and version separately from plan evidence."
       : "For receipt use @method with the exact unique command, or @E1, @E2 etc. in completion order counting ALL commands and tool calls this turn, even listings. Cite successful complete results only. Silent success shows exit 0 only. Keep failures visible.") +
+    (backend === "codex" && indexEnabled()
+      ? ` If unsure of receipt numbers before reporting, send standalone commentary "${lookupRequest}" for the current list. Never guess or reuse earlier turns.`
+      : "") +
     (files.length
       ? " To compare saved and current small text directly, use receipt " +
         files.join(", ") +
