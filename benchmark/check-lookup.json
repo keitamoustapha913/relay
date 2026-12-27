@@ -1,0 +1,118 @@
+[
+  {
+    "verified": 46,
+    "full": 78486,
+    "mean": 3021,
+    "max": 6622
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0001"
+    ],
+    "targeted": false,
+    "ms": 7422,
+    "correct": true,
+    "input": 28548,
+    "cached": 4480,
+    "output": 45
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0001"
+    ],
+    "targeted": true,
+    "ms": 6469,
+    "correct": true,
+    "input": 12895,
+    "cached": 0,
+    "output": 45
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0053",
+      "VER-0019",
+      "VER-0052"
+    ],
+    "targeted": true,
+    "ms": 7068,
+    "correct": true,
+    "input": 13499,
+    "cached": 4480,
+    "output": 102
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0053",
+      "VER-0019",
+      "VER-0052"
+    ],
+    "targeted": false,
+    "ms": 11169,
+    "correct": true,
+    "input": 28554,
+    "cached": 4480,
+    "output": 102
+  },
+  {
+    "verified": 34,
+    "full": 41759,
+    "mean": 1902,
+    "max": 4075
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0001"
+    ],
+    "targeted": false,
+    "ms": 6778,
+    "correct": true,
+    "input": 21253,
+    "cached": 0,
+    "output": 61
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0001"
+    ],
+    "targeted": true,
+    "ms": 9305,
+    "correct": true,
+    "input": 13051,
+    "cached": 4480,
+    "output": 61
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0012",
+      "VER-0033",
+      "VER-0013"
+    ],
+    "targeted": true,
+    "ms": 7747,
+    "correct": true,
+    "input": 13206,
+    "cached": 0,
+    "output": 122
+  },
+  {
+    "model": "gpt-6.3-astra",
+    "ids": [
+      "VER-0012",
+      "VER-0033",
+      "VER-0013"
+    ],
+    "targeted": false,
+    "ms": 9052,
+    "correct": true,
+    "input": 21267,
+    "cached": 0,
+    "output": 122
+  }
+]

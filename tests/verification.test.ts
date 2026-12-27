@@ -147,6 +147,13 @@ test("a shared mandatory rule is counted once, including in scoped builder guida
   const assignment = verificationGuide(g, false, [1]);
   assert.match(assignment, /VER-0003/);
   assert.doesNotMatch(assignment, /VER-0002/);
+  const lookup = (...ids: string[]) => verificationGuide(g, false, [1], true, [], new Set(ids));
+  assert.match(lookup("VER-0001"), /VER-0001/);
+  assert.doesNotMatch(lookup("VER-0001"), /VER-0002|VER-0003/);
+  assert.match(lookup("VER-0001"), /R003/);
+  assert.match(lookup("VER-0001", "VER-0002"), /unavailable/);
+  assert.doesNotMatch(lookup("VER-0002"), /VER-0002|Print/);
+  assert.equal(verificationGuide(g, false, [1]), assignment);
   recordVerification(
     g,
     [

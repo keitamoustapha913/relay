@@ -369,3 +369,31 @@ test("optional recall language keeps the full paged archive accessible", async t
   const ask = (text:string) => deliver({type:"agentMessage",text});
   assert.equal(ask(requestLine)!.split("\n")[0]+ask(requestLine+" 2"),archive);
 });
+
+test("numbered check lookups keep full recall and independent pages available", () => {
+  const calls: string[] = [];
+  const deliver = guidanceDelivery(() => "help", () => "history", ids => {
+    const key = ids ? [...ids].join(",") : "all";
+    calls.push(key);
+    return ids ? "x".repeat(32000) + key : key;
+  }, true);
+  const base = "Relay guidance: checks";
+  const first = base + " VER-0001 VER-0002";
+  const second = base + " VER-0003";
+  const ask = (text: string) => deliver({ type: "agentMessage", text });
+  assert.equal(deliver({type:"agentMessage",phase:"final_answer",text:first}), undefined);
+  assert.equal(deliver({type:"commandExecution",text:first}), undefined);
+  assert.equal(ask(first + " please"), undefined);
+  assert.equal(ask(base + " VER-0001".repeat(13)), undefined);
+  assert.equal(ask(first + " 2"), undefined);
+  assert.ok(ask(first)?.endsWith(first + " 2"));
+  assert.equal(ask(base + " VER-0002 VER-0001"), undefined);
+  assert.ok(ask(second)?.endsWith(second + " 2"));
+  assert.equal(ask(base), "all");
+  assert.equal(ask(first + " 2"), "VER-0001,VER-0002");
+  assert.equal(ask(first + " 2"), undefined);
+  assert.equal(ask(second + " 2"), "VER-0003");
+  assert.equal(ask(requestLine), "help");
+  assert.equal(ask("Relay guidance: history"), "history");
+  assert.deepEqual(calls, ["VER-0001,VER-0002", "VER-0003", "all"]);
+});

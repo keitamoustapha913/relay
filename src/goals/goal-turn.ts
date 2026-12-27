@@ -1,7 +1,7 @@
 import {ContextStall,pressureWatch} from "../codex/pressure.ts";
 import {metric,requestGain} from "./performance.ts";
 import {codexGuardTools,type Protection} from "../runtime/guard.ts";
-import { guidanceDelivery } from "./guidance.ts";
+import { guidanceDelivery, type CheckLookup } from "./guidance.ts";
 import {repeatGuard} from "./routine.ts";
 import {nameResult,receiptNotice,receiptIndex} from "./receipts.ts";
 import {toolEvidence,type Evidence} from "./evidence.ts";
@@ -50,12 +50,12 @@ export async function goalTurn(
   cli: string, threadId: string | null, options: ThreadOptions, folder: string | undefined,
   input: UserInput[], signal: AbortSignal, messages: Messages,
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
-  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(), detail?: () => string, history?: () => string, checks?: () => string,
+  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(), detail?: () => string, history?: () => string, checks?: CheckLookup, specific = false,
 ) {
   const boundEditor=messages.guard?.tools;
   if(boundEditor && (!messages.protected || options.sandboxMode!=="read-only" || options.approvalPolicy!=="never" || folder))
     throw Error("A scoped editor requires read-only commands without extra roots.");
-  const guidance = guidanceDelivery(detail, history, checks);
+  const guidance = guidanceDelivery(detail, history, checks, specific);
   let response = "";
   let compacted=false, since=0;
   let activeTurn:string|undefined;

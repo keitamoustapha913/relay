@@ -75,11 +75,33 @@ export const gapGuide = "Start with the current assignment and checks. The full 
 export const historyLine = "Relay guidance: history";
 export const separateGuide = "Only when needed, send one exact standalone commentary for detailed verification help (" + requestLine + ") or the full handoff and earlier planning context (" + historyLine + ").";
 
-export function guidanceDelivery(detail?: () => string, history?: () => string, checks?: () => string) {
+export const specificGuide = "For missing proof details send standalone commentary Relay guidance: checks followed by the needed VER IDs separated by spaces (up to 12). Omit IDs for the full table. Use Relay guidance: verification only for reporting help and Relay guidance: history for the complete handoff. Current assignments and all mandatory checks still apply.";
+export type CheckLookup = (ids?: ReadonlySet<string>) => string;
+
+export function guidanceDelivery(detail?: () => string, history?: () => string, checks?: CheckLookup, specific = false) {
   const verify = pages(requestLine, detail);
   const recall = pages(historyLine, history);
   const table = pages(checksLine, checks);
-  return (item: Parameters<typeof verify>[0]) => verify(item) ?? recall(item) ?? table(item);
+  const seen = new Set<string>();
+  const pending = new Map<string, ReturnType<typeof pages>>();
+  return (item: Parameters<typeof verify>[0]) => {
+    const normal = verify(item) ?? recall(item) ?? table(item);
+    if (normal !== undefined || !specific || !checks || guidanceMode() !== "progressive" ||
+        item.type !== "agentMessage" || item.phase === "final_answer") return normal;
+    const command = item.text?.trim() ?? "";
+    const previous = pending.get(command.replace(/ \d+$/, ""));
+    if (previous) return previous(item);
+    if (!command.startsWith(checksLine + " ")) return;
+    const suffix = command.slice(checksLine.length);
+    if (!/^(?: VER-\d{4,10}){1,12}$/.test(suffix)) return;
+    const ids = new Set(suffix.trim().split(" "));
+    const key = [...ids].sort().join(" ");
+    if (seen.has(key)) return;
+    seen.add(key);
+    const next = pages(command, () => checks(ids));
+    pending.set(command, next);
+    return next(item);
+  };
 }
 
 function pages(command: string, detail?: () => string) {

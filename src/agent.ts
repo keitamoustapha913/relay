@@ -9,7 +9,7 @@ import {contextMode, corrections, fullHistory, recallGuide, workingContext} from
 import { planningMemory, focusGuide, workSummary } from "./goals/focus.ts";
 import { sharedWorkflows, workflowGuide } from "./goals/shared-workflow.ts";
 import { groupedObservation, observationReportGuide, confirmedGuide, workReport, sharedReportGuide, compactReportGuide, sourceGuide } from "./goals/work-report.ts";
-import { guidanceMode, separateGuide, checksLine, gapGuide } from "./goals/guidance.ts";
+import { guidanceMode, separateGuide, checksLine, gapGuide, specificGuide } from "./goals/guidance.ts";
 import { continuousGuide, continuousSchema, refresh as refreshProgress, supervise, timeline } from "./goals/continuous.ts";
 import { coversPlan, reviewOffer, reviewed, withReview, reviewPrompt, finishReviewedTurn } from "./goals/review-turn.ts";
 import { briefReview } from "./goals/brief-review.ts";
@@ -1169,9 +1169,12 @@ relay --version        Show the installed version`);
           input.push({type:"text",text:gapBrief(before)});
         if (!planning && evidenceMode("ax") && goal.specification?.verification) input.push({type:"text",text:receiptGuide(goal,backend)});
         const delta=selective && contextMode("delta");
-        const separate = process.env.RELAY_SEPARATE_RECALL==="1" && !!(focused || delta || recall);
-        const helpOnly = separate && process.env.RELAY_GUIDE_FIRST==="1" && !planning && !!goal.specification?.verification;
-        if (separate) input.push({type:"text", text:separateGuide + (helpOnly ? " For the full verification table use: " + checksLine : "")});
+        const specific = process.env.RELAY_CHECK_LOOKUP==="1" && backend==="codex" && guidanceMode()==="progressive" &&
+          !planning && !pair && !goal.adaptive && !!goal.autonomous?.approved && !!goal.specification?.verification && !!(focused || delta || recall);
+        const separate = specific || process.env.RELAY_SEPARATE_RECALL==="1" && !!(focused || delta || recall);
+        const helpOnly = specific || separate && process.env.RELAY_GUIDE_FIRST==="1" && !planning && !!goal.specification?.verification;
+        if (specific) input.push({type:"text", text:specificGuide});
+        else if (separate) input.push({type:"text", text:separateGuide + (helpOnly ? " For the full verification table use: " + checksLine : "")});
         else if (focused || delta) input.push({type:"text", text:process.env.RELAY_RECALL_GAPS==="1" ? gapGuide : recallGuide});
         else if (recall) input.push({type:"text", text:focusGuide});
         if (performanceMode("av") && goal.autonomous && !pair && !planning) {
@@ -1239,7 +1242,7 @@ relay --version        Show the installed version`);
           ].filter(Boolean).join("\n");
           const detail=()=>[
             verificationGuide(goal, planning, undefined, helpOnly ? "help" : true),
-            helpOnly ? "Use the assigned checks. For the complete table and governing rules send this standalone commentary: " + checksLine : "",
+            specific ? specificGuide : helpOnly ? "Use the assigned checks. For the complete table and governing rules send this standalone commentary: " + checksLine : "",
             separate ? "" : history(),
           ].filter(Boolean).join("\n");
           const endWork=timer("worker");
@@ -1265,7 +1268,7 @@ relay --version        Show the installed version`);
               conversation.flush();
               saveRun(thread.id!);
             }, progress.update, planning ? (goal.autonomous?withConflict(schema):schema) : withVerification(goal,goal.autonomous?withConflict(schema):schema, !!expand,compactReports), privateTurn ? "isolated" : pair ? "shared" : undefined,
-            undefined, detail, separate ? history : undefined, helpOnly ? () => verificationGuide(goal, false, undefined, true) : undefined).finally(()=>{if(editor){delete messages.guard;delete messages.protected;}delete messages.observeWork;endWork();progress.stop();});
+            undefined, detail, separate ? history : undefined, helpOnly ? ids => verificationGuide(goal, false, undefined, true, [], ids) : undefined, specific).finally(()=>{if(editor){delete messages.guard;delete messages.protected;}delete messages.observeWork;endWork();progress.stop();});
           if (!thread.id || controller.signal.aborted) break;
           if(monitor)turn.response=monitor.finish(turn.response,turn.receipts);
           const report = JSON.parse(turn.response);
