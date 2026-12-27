@@ -1176,3 +1176,15 @@ At 4c70d77, run `RELAY_LITERAL_CASES=1 RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSE
 | [Concurrent Codex](guide-literal.json) | 3/3 | 6 | 86047 | 10481 | 26.308 |
 
 All 29 checks across three generated plans qualified for local comparison. Examples included missing and empty files, wrong punctuation, extra spaces, missing or different terminators and additional lines. No inspector request was recorded. Planning took 55.4% of Relay time. Against concurrent Codex, tokens were 2.73×, time 5.34× and requests 2×. The earlier Relay comparison is sequential on one development task, so the 31.6% elapsed reduction is not an estimate for general tasks.
+
+### Planner confirmation of generated examples
+
+At cd3e415, run `RELAY_FILE_EXAMPLES=1 RELAY_LITERAL_CASES=1 RELAY_SHARED_WORKFLOW=1 RELAY_SHARED_OBSERVATION=1 node benchmark/run.ts guide`. This experiment proposes mutations of the complete source value and requires planner confirmation of the contents and the unchanged original reading. The model may decline or add cases. The normal audit and independent file checks still run.
+
+| Three runs | Planner output tokens | Planning seconds | Total seconds | Tokens | Requests | Correct and finished |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Prior trial](guide-literal.json) | 3129 | 77.768 | 140.389 | 234627 | 12 | 3/3 |
+| [Generated examples](guide-examples.json) | 1613 | 47.227 | 123.902 | 237040 | 13 | 3/3 |
+| [Concurrent Codex](guide-examples.json) | — | — | 27.223 | 86048 | 6 | 3/3 |
+
+All three saved plans contained the nine proposed scenarios plus the main requirement check. All 30 checks were verified locally. Trial three used one additional discovery request (4,162 tokens, 5.004 seconds) after a Python file creation command outside the independently recognized operations. The discovery safeguard remains in place. Planning took 38.1% of elapsed time. Fewer planner output tokens did not translate into fewer total tokens on this sample. Keep the experiment opt-in.
