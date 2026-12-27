@@ -1144,6 +1144,10 @@ relay --version        Show the installed version`);
         // Always resend the current assignment, plan, corrections and attachments.
         const firstGuide=input.length;
         if(goal.autonomous)input.push({type:"text",text:executionGuide});
+        if (process.env.RELAY_TOOL_SEQUENCE === "1" && backend === "codex" &&
+            eligible(goal) && goal.autonomous?.approved && !planning && !reviewing && !editor && !failures)
+          input.push({type:"text",text:
+            "When the next safe actions are already known, prefer one tool turn with separate sequential calls, e.g. an approved edit then a read or test. In functions.exec await each call separately and emit each complete result. Stop on failure, unfinished process, unexpected state or any need for judgment. Never chain shell commands to combine evidence. Keep independent checks and all required reports."});
         const shared = offer || (evidenceMode("ay") && !planning && !pair && !goal.adaptive &&
           goal.autonomous?.approved && goal.specification?.verification?.checks.length);
         const direct = shared ? directIds(goal) : [];
