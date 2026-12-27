@@ -34,7 +34,7 @@ export const observationReportGuide =
   "When one actual action and observation proves one or more successes, prefer {artifact,source,attempt,observed,verified:[{id,reason},...]}. Give the precise complete observation once. List each ID once, even for a single check. Give every ID its own distinct concise finding in reason. For each qualitative edge explain how this attempt ruled out that specific violation. Each listed ID asserts implemented and passed, each edge asserts rule held. Never combine different attempts or observations. Use ordinary reports for workflows and measured checks unless explicitly eligible for combined reports. Keep F3, gaps, limitations, second methods and contrary results separate.";
 
 function briefEligible(c: Check) {
-  return !c.retired && !c.workflow && c.level !== "F3" && !c.challenge?.limits.length;
+  return !c.retired && !c.outdated && c.method !== "human" && !c.workflow && c.level !== "F3" && !c.challenge?.limits.length;
 }
 
 export function sharedSchema(
@@ -241,6 +241,7 @@ export function workReport(
           if (
             !check ||
             seen.has(row.id) ||
+            dual.includes(check.id) ||
             !briefEligible(check) ||
             typeof row.observed !== "string" ||
             !row.observed.trim() ||

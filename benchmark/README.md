@@ -2026,3 +2026,25 @@ per trial. The 34% decrease in uncached input mostly shifted input to cache.
 Total tokens barely changed. Planning still consumed 23.50 seconds across
 three trials. Cache availability and worker timing varied, so these runs
 cannot establish a general speed improvement. This option remains off by default.
+
+### Numerical report replay
+
+Two completed worker replies from quota-warnings contained 14,485 and
+15,760 characters of verification data plus 5,510 and 5,031 characters of
+formal observations (Python JSON with default spacing). Neither goal
+finished. In an offline transport experiment, flattening numeric probes
+into confirmed rows preserved all 15 standalone numeric findings in a
+decoder comparison with synthetic check metadata and no receipts. This
+tests representation only. Workflows and unmeasured probes were excluded.
+
+| Standalone numeric rows | Original compact JSON | Flattened compact JSON |
+| ---: | ---: | ---: |
+| 7 | 2,228 | 1,898 |
+| 8 | 2,322 | 1,941 |
+
+The new variant alone added at least 479 characters to each serialized
+schema before any instructions. The savings of 330 and 381 characters
+did not justify shipping it. These are character counts, not billed tokens
+or a latency comparison. Keep the existing passes format. Future work
+should address the collection of repeated evidence across the report
+and formal observations rather than adding another model output shape.

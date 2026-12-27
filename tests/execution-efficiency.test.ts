@@ -396,3 +396,12 @@ test("only unaffected joint tests can be confirmed in a targeted repair", async 
   const all=correction(format,previous,false,[1])!;
   assert.doesNotMatch(JSON.stringify(all.schema.properties.review.properties.workflows),/"confirm"/);
 });
+
+test("short confirmations cannot bypass human, stale or two-method review", () => {
+  const check={id:"A",version:2,level:"F2"} as Check;
+  const group={artifact:"output",source:"@E1",confirmed:[{id:"A",observed:"One result"}]};
+  for(const override of [{outdated:true},{method:"human"}]){
+    assert.throws(()=>workReport([{...check,...override} as Check],[],true)([group],[]),/full report/);
+  }
+  assert.throws(()=>workReport([check],[],true,["A"])([group],[]),/full report/);
+});
