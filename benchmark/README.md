@@ -1846,3 +1846,17 @@ alternating filenames and contents from both readers. Any disagreement
 forced full review. Despite correct file bytes in all three trials, two
 timed out at 550 seconds. The 799,630 recorded tokens are a lower bound.
 This format was removed and cannot be selected.
+
+### Explicit review numbers
+
+RELAY_REVIEW_NUMBERS=1 requests one integer per reviewed ID for offers
+with at least 16 canonical four-digit checks. An ID such as VER-0017 is
+reported as 17. Full IDs remain valid for local execution. No counts,
+ranges, mixed formats, duplicates or missing checks qualify. Independent
+inspection, per-check evidence and comparison with the approved obligation
+snapshot still run separately.
+
+Offline replay of the two completed worker messages in quota-warnings
+reconstructed 60/60 and 65/65 IDs in order. Compact JSON array lengths
+changed from 661 to 172 and 716 to 187 characters. Both underlying goals
+timed out. This measures only one field, without live speed or token claims.

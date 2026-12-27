@@ -107,14 +107,21 @@ export function coversPlan(goal: Goal, offer: Offer) {
   );
 }
 
-export function reviewPrompt(continuous=false){return `Plan each tool call around new information. Batch compatible reads. When safe, combine a guarded change and independent readback in one call. Use the actual tool output as receipt across all checks it proves, never a calculated summary outside the tool. No separate calls for progress updates. Keep distinct methods when required. After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give ${continuous?"":"actions and concrete evidence per step in order, "}status done and reviewedChecks listing every VER ID reviewed. Otherwise return reviewedChecks=[] and describe remaining work.`;}
+// Keep an explicit acknowledgment for every offered check. Only canonical
+// four-digit IDs can be shortened. Never infer a range or accept a count.
+function numbered(offer?: Offer) {
+  return process.env.RELAY_REVIEW_NUMBERS==="1" && offer && offer.length>=16 &&
+    offer.every(c=>/^VER-[0-9]{4}$/.test(c.id));
+}
+
+export function reviewPrompt(continuous=false,offer?:Offer){return `Plan each tool call around new information. Batch compatible reads. When safe, combine a guarded change and independent readback in one call. Use the actual tool output as receipt across all checks it proves, never a calculated summary outside the tool. No separate calls for progress updates. Keep distinct methods when required. After the last action, perform the final review now. Compare the actual deliverable against the approved request, every step and all checks. Reuse direct current evidence. Investigate gaps, changed behavior and contradictions. Never repeat external actions. Only if complete, give ${continuous?"":"actions and concrete evidence per step in order, "}status done and reviewedChecks listing every VER ID reviewed${numbered(offer) ? " as its integer suffix (VER-0007 becomes 7), one number per ID, no ranges" : ""}. Otherwise return reviewedChecks=[] and describe remaining work.`;}
 export const reviewInstruction=reviewPrompt();
 
-export function withReview<T extends { required: string[]; properties: object }>(schema: T) {
+export function withReview<T extends { required: string[]; properties: object }>(schema: T, offer?:Offer) {
   return {
     ...schema,
     required: [...schema.required, "reviewedChecks"],
-    properties: { ...schema.properties, reviewedChecks: { type: "array", items: { type: "string" } } },
+    properties: { ...schema.properties, reviewedChecks: { type: "array", items: numbered(offer) ? {type:"integer", minimum:0,maximum:9999} : { type: "string" } } },
   };
 }
 
@@ -122,13 +129,17 @@ export function reviewed(
   offer: Offer,
   report: { status?: string; reviewedChecks?: unknown; missing?: string },
 ) {
-  const ids = report.reviewedChecks;
+  const raw = report.reviewedChecks;
+  if (!Array.isArray(raw) || raw.length!==offer.length || !offer.length) return false;
+  const ids = numbered(offer) && raw.every(n=>Number.isSafeInteger(n) && n>=0 && n<=9999)
+    ? raw.map(n=>"VER-"+String(n).padStart(4,"0")) : raw;
+  const seen=new Set(ids);
   return (
     report.status === "done" &&
     !report.missing?.trim() &&
-    Array.isArray(ids) &&
-    ids.length === offer.length &&
-    offer.every((c) => ids.includes(c.id))
+    seen.size===offer.length &&
+    new Set(offer.map(c=>c.id)).size===offer.length &&
+    offer.every(c=>seen.has(c.id))
   );
 }
 

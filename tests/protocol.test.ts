@@ -1724,3 +1724,25 @@ test("verbatim readings expand explicit null only and retain qualifications and 
   assert.equal(requirements[0].text,null);
   assert.deepEqual(result.guidance,["authority"]);
 });
+
+test("numbered acknowledgments still require each individual offered check",async t=>{
+  const {reviewPrompt,withReview,reviewed}=await import("../src/goals/review-turn.ts");
+  const old=process.env.RELAY_REVIEW_NUMBERS;
+  t.after(()=>{if(old===undefined)delete process.env.RELAY_REVIEW_NUMBERS;else process.env.RELAY_REVIEW_NUMBERS=old});
+  const numbers=Array.from({length:20},(_,i)=>i*2+1);
+  const offer=numbers.map(n=>({id:"VER-"+String(n).padStart(4,"0"),obligation:"check"}));
+  const ok=(reviewedChecks:unknown)=>reviewed(offer,{status:"done",reviewedChecks});
+  delete process.env.RELAY_REVIEW_NUMBERS;
+  assert.equal(ok(numbers),false);
+  process.env.RELAY_REVIEW_NUMBERS="1";
+  assert.match(reviewPrompt(false,offer),/integer suffix/);
+  assert.equal(withReview({required:[],properties:{}},offer).properties.reviewedChecks.items.type,"integer");
+  assert.ok(ok([...numbers].reverse()));
+  assert.ok(ok(offer.map(c=>c.id)));
+  for(const first of [3,0,-1,1.1,"1","VER-0001","1-39",10001,null])
+    assert.equal(ok([first,...numbers.slice(1)]),false);
+  assert.equal(ok([20]),false);
+  offer[0].id="VER-10001";
+  assert.equal(ok(numbers),false);
+  assert.doesNotMatch(reviewPrompt(false,offer),/integer suffix/);
+});

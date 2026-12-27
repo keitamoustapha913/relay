@@ -1169,7 +1169,7 @@ relay --version        Show the installed version`);
         const monitor=continuous ? supervise(goal,automatic,settings.sandboxMode??mode,()=>saveRun(thread.id!)) : undefined;
         const guide=[observationGuide(goal,planning),verificationGuide(goal,planning,undefined,false,automatic),planning?"":regressionGuide(goal)].filter(Boolean).join("\n");
         if(guide)input.push({type:"text",text:guide});
-        if (offer) input.push({type:"text", text:reviewPrompt(continuous)});
+        if (offer) input.push({type:"text", text:reviewPrompt(continuous,offer)});
         const dual = shared ? dualIds(goal) : [];
         const expand = shared && guidanceMode() !== "original"
           ? workReport(goal.specification!.verification!.checks,direct,compactReports,dual) : undefined;
@@ -1237,7 +1237,7 @@ relay --version        Show the installed version`);
           const steps=goal.autonomous?.plan?.steps.length;
           const work=monitor?continuousSchema:planSchemaForWork(steps);
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? withObservations(goal,builderSchema(!!goal.autonomous,steps))
-            : withObservations(goal,goal.autonomous ? (offer ? withReview(work) : work) : goal.specification ? defaultGoalSchema : checkpointSchema);
+            : withObservations(goal,goal.autonomous ? (offer ? withReview(work,offer) : work) : goal.specification ? defaultGoalSchema : checkpointSchema);
           if (delta && !privateTurn && worker) context=readContext(worker);
           if (fresh || messages.pending.length || (!privateTurn && (!context || lowContext()))) working.reset();
           const criteria = delta && selective && planInput && process.env.RELAY_SHARED_PROOFS==="1"
