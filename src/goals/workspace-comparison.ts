@@ -1,3 +1,5 @@
+import { workspaceBinding } from "./workspace-context.ts";
+import type { Specification } from "./specification.ts";
 import { exclusiveFile } from "./edit-scope.ts";
 import {workspaceEvents,type EventSummary} from "./workspace-events.ts";
 import { watch, type FSWatcher } from "node:fs";
@@ -30,6 +32,46 @@ function entries(snapshot: Snapshot) {
   }
   return result;
 }
+// The authenticated goal contains only names already admitted by the
+// inventory, modes and content digests. A resumed comparison never inherits
+// the original process's file watcher, editor authority or command receipts.
+export type StartInventory = { entries: [string,string][]; binding: string };
+
+export function startingFiles(spec:Specification, start:Snapshot, approval:string) {
+  if (!start.root || !approval || spec.inspection || !start.files.size) return;
+  const identity=workspaceBinding(spec,start.root);
+  if (!identity) return;
+  const before=entries(start);
+  if (!before || workspaceBinding(spec,start.root)!==identity) return;
+  const files=[...before];
+  return { entries:files, binding:digest(JSON.stringify([identity,approval,files])) };
+}
+
+function differences(before:Map<string,string>,after:Map<string,string>) {
+  const changed=[...new Set([...before.keys(),...after.keys()])]
+    .filter(path=>before.get(path)!==after.get(path)).sort();
+  if (JSON.stringify(changed).length<=1024) return changed;
+}
+
+export function recoveredComparison(spec:Specification,now:Snapshot,approval:string) {
+  summaries.delete(now);
+  const saved=spec.inspection?.startingFiles;
+  if (!approval || !saved || !now.root || spec.integrityIssue) return;
+  const identity=workspaceBinding(spec,now.root);
+  if (!identity || digest(JSON.stringify([identity,approval,saved.entries]))!==saved.binding) return;
+  const after=entries(now);
+  if (!after || workspaceBinding(spec,now.root)!==identity) return;
+  const before=new Map(saved.entries);
+  const changed=differences(before,after);
+  if (!changed) return;
+  const summary={
+    basis:"Relay compared paths, contents and modes at execution start with the current workspace after recovery, excluding Git metadata. Net changes only. Cannot establish authorship, intermediate actions or absence of temporary edits.",
+    changed,before:before.size,after:after.size,
+  };
+  summaries.set(now,summary);
+  return summary;
+}
+
 export function compareWorkspace(start: Snapshot, observe = false, detailed = false) {
   const before = entries(start);
   const root = start.root;
@@ -68,10 +110,8 @@ export function compareWorkspace(start: Snapshot, observe = false, detailed = fa
     if (now.root !== root) return;
     const after = entries(now);
     if (!after) return;
-    const changed = [...new Set([...before.keys(), ...after.keys()])]
-      .filter((path) => before.get(path) !== after.get(path))
-      .sort();
-    if (JSON.stringify(changed).length > 1024) return;
+    const changed = differences(before,after);
+    if (!changed) return;
     const observed = [...events].filter(path => before!.has(path) || after.has(path)).sort();
     const pairs = markers.get(".git")!;
     const matches = process.platform === "linux" && pairs > 0 && pairs % 2 === 0 &&

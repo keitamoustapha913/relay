@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
+  writeFileSync,
   existsSync,
   mkdtempSync,
   readFileSync,
@@ -10,6 +11,8 @@ import {
   statSync,
 } from "node:fs";
 import { join } from "node:path";
+import { recoveredComparison } from "../src/goals/workspace-comparison.ts";
+import { snapshot } from "../src/goals/evidence.ts";
 import { assessment } from "../src/goals/verification.ts";
 import { checkpoints } from "../src/runtime/checkpoint.ts";
 import { homedir, tmpdir } from "node:os";
@@ -20,7 +23,8 @@ import assert from "node:assert/strict";
 const cwd = mkdtempSync(join(tmpdir(), "relay-memory-"));
 const reportedCrash = process.argv.includes("--reported-crash");
 const stepCrash = reportedCrash || process.argv.includes("--step-crash");
-const crash = stepCrash || process.argv.includes("--crash");
+const existing = process.argv.includes("--existing-crash");
+const crash = existing || stepCrash || process.argv.includes("--crash");
 // Validate the execution environment in the same project as the child.
 // Reading from the repository should deliberately invalidate those receipts.
 process.chdir(cwd);
@@ -29,8 +33,15 @@ const store = checkpoints(
   cwd,
 );
 const file = join(cwd, "marker.txt");
-const request =
-  "Create marker.txt containing exactly one line that says violet lantern";
+const other=join(cwd,"keep.txt");
+if (existing) {
+  writeFileSync(file,"amber lantern\n");
+  writeFileSync(other,"Keep this unchanged.\n");
+}
+const otherStamp=existing ? statSync(other,{bigint:true}).ctimeNs : undefined;
+const request = existing
+  ? "Replace amber with violet in marker.txt. Keep everything else unchanged."
+  :   "Create marker.txt containing exactly one line that says violet lantern";
 console.log(cwd);
 function start() {
   const child = spawn(
@@ -101,7 +112,8 @@ try {
   app.send("/goal autonomous " + request);
   await app.until(() => app.log().includes("Type approve to start"));
   app.send("approve");
-  await app.until(() => existsSync(file) && app.log().includes("worker.start"));
+  await app.until(() => existsSync(file) && app.log().includes("worker.start") &&
+    (!existing || readFileSync(file,"utf8")==="violet lantern\n"));
   if (stepCrash) {
     const ready=()=>{
       const progress=store.read()?.goal?.continuous?.pendingSteps;
@@ -140,6 +152,13 @@ try {
         assert.ok(progress);
         if (reportedCrash && n===1) assert.ok(progress.reported.length);
         console.log("Interrupted step",progress.active,"reported",progress.reported.length);
+      }
+      if (existing) {
+        const observed=recoveredComparison(saved.goal.specification,snapshot(cwd),saved.goal.autonomous.approved);
+        assert.deepEqual(observed?.changed,["marker.txt"]);
+        assert.equal(observed.before,2);
+        assert.equal(observed.after,2);
+        assert.equal(statSync(other,{bigint:true}).ctimeNs,otherStamp);
       }
       const current = {
         thread: saved.thread,
@@ -187,7 +206,12 @@ try {
     console.log("Verified saved checks", checks.passed);
     assert.equal(readFileSync(plan, "utf8"), approved);
     assert.equal(statSync(file, { bigint: true }).ctimeNs, stamp);
-    assert.deepEqual(readdirSync(cwd), ["marker.txt"]);
+    if (existing) {
+      assert.deepEqual(readdirSync(cwd).sort(),["keep.txt","marker.txt"]);
+      assert.equal(readFileSync(file,"utf8"),"violet lantern\n");
+      assert.equal(readFileSync(other,"utf8"),"Keep this unchanged.\n");
+      assert.equal(statSync(other,{bigint:true}).ctimeNs,otherStamp);
+    } else assert.deepEqual(readdirSync(cwd), ["marker.txt"]);
     assert.match(readFileSync(file, "utf8"), /^violet lantern\n?$/);
     console.log(
       "Verified two crash recoveries without reapproval or rewriting.",

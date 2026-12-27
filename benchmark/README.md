@@ -1879,3 +1879,22 @@ evidence. The reported-step rerun retained one reported step through
 both restarts and passed 16 checks without rewriting or reapproval.
 The generated verification plans differed. These are isolated application
 crashes, not proof of machine reboot recovery or a population success rate.
+
+### Recovery in an existing project
+
+Run `node benchmark/recovery.ts --existing-crash` in Linux. The probe
+creates two files, requests a word replacement and interrupts the process
+after the edit and again at the next worker startup. It checks both saved
+comparisons against the original project, both files' final bytes and
+change times, one approval and mandatory verification after recovery.
+
+The live trial recovered twice with the same plan, found only marker.txt
+changed, preserved keep.txt and passed 8/8 checks. Both resumed workers
+received the original comparison. This tests application restarts only.
+
+Relay stores the initial comparison in the authenticated goal on fresh
+approval for eligible, fully inventoried workspaces with up to 64 entries.
+It compares paths, modes and content digests, excluding Git metadata.
+Incomplete inventories, a different directory or approval, or an oversized
+change list suppress this hint. The comparison cannot prove authorship,
+temporary changes, command execution or successful verification.

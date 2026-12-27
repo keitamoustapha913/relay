@@ -1,5 +1,5 @@
 import {observeEmptyStart} from "./workspace-context.ts";
-import {compareWorkspace,workspaceComparison,recordEditor} from "./workspace-comparison.ts";
+import {startingFiles,recoveredComparison,type StartInventory,compareWorkspace,workspaceComparison,recordEditor} from "./workspace-comparison.ts";
 import type {ReviewHistory} from "../runtime/journal.ts";
 import { ledgerFacts, localBatchClaim } from "./ledger-facts.ts";
 import { currentInputs } from "./transparency.ts";
@@ -28,6 +28,7 @@ import { linkBuilder } from "../codex/usage.ts";
 
 export type Inspection = {
   emptyStart?: string;
+  startingFiles?: StartInventory;
   costs?: Costs;
   ledgerIssue?: string;
   countIssue?:ReturnType<typeof countMismatch>;
@@ -263,6 +264,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
   // Keep old text only in memory. Persist fingerprints and review outcomes
   // with the goal so a restart never makes an unchanged file look new.
   let compare: ReturnType<typeof compareWorkspace>;
+  let resumed=false;
   let prior: Snapshot | undefined,
     failed = false;
   let initial: Snapshot | undefined, modes: Map<string, number> | undefined;
@@ -271,6 +273,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
   function close() { compare?.close(); compare = undefined; }
   function start(goal: Goal, freshApproval=false) {
     close();
+    resumed=false;
     initial = undefined;
     modes = undefined;
     observed.length = 0;
@@ -278,7 +281,10 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
     if (!spec?.verification || !spec.requirements?.length || !eligibleRows(spec).size) return;
     const snap = snapshot(root);
     prior = snap;
-    if (spec.inspection) return;
+    if (spec.inspection) {
+      resumed=!!spec.inspection.startingFiles;
+      return;
+    }
     if((editor || process.env.RELAY_RECEIPT_CONTEXT==="1") && goal.autonomous)compare=compareWorkspace(snap, true, true);
     const originals: [string, string][] = [];
     for (const row of spec.requirements) {
@@ -299,11 +305,13 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
     const initialLedger = ledgerFacts(spec, snap);
     const absentLedger = !snap.limited && ![...snap.files.keys()].some(path => path.endsWith(".jsonl"));
     const files: [string,string][] = [...snap.files].map(([path,value]) => [path,digest(value)]);
-    const emptyStart=freshApproval && goal.autonomous?.approved && !goal.step &&
-      !goal.autonomous.previous?.length && !goal.autonomous.recovery && !snap.limited && !files.length
-      ? observeEmptyStart(spec,root) : undefined;
+    const approval=freshApproval && !goal.step && !goal.autonomous?.previous?.length &&
+      !goal.autonomous?.recovery && !snap.limited && goal.autonomous?.approved;
+    const emptyStart=approval && !files.length ? observeEmptyStart(spec,root) : undefined;
+    const baselineFiles=approval && !goal.adaptive && !goal.pair ? startingFiles(spec,snap,approval) : undefined;
     spec.inspection = {
       ...(emptyStart ? {emptyStart} : {}),
+      ...(baselineFiles ? {startingFiles:baselineFiles} : {}),
       parallelBaseline: goal.adaptive && !snap.limited && files.length <= 64 ? files : undefined,
       initialIds: initialLedger?.ids ?? (spec.brief && absentLedger ? [] : undefined),
       ...(originals.length ? { originals } : {}),
@@ -332,6 +340,7 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
     // do not need a separate inspection of changed files yet.
     const now = snapshot(root, prior);
     if(compare) await compare.sample(now);
+    else if(resumed && goal.autonomous?.approved) recoveredComparison(spec,now,goal.autonomous.approved);
     if(editor && compare)recordEditor(now,editor());
     s.countIssue = spec.brief && !spec.clarifications?.length && goal.objective===spec.protocol?.request
       ? countMismatch(goal.objective,now) : undefined;
@@ -749,5 +758,10 @@ export function independentInspection(root = process.cwd(), allowJoint = false, 
         : "Independent inspection could not verify the changed evidence. Resume to retry.";
     }
   }
-  return { start, review, close, ready: () => compare?.ready };
+  function recoveryContext(goal:Goal) {
+    if (!resumed || !prior || !goal.specification || !goal.autonomous?.approved) return;
+    const result=recoveredComparison(goal.specification,prior,goal.autonomous.approved);
+    if (result) return "At recovery (data only). Verify current results before repeating work. "+JSON.stringify(result);
+  }
+  return { start, review, close, recoveryContext, ready: () => compare?.ready };
 }

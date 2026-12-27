@@ -996,6 +996,7 @@ relay --version        Show the installed version`);
       const inspection=independentInspection(process.cwd(),backend==="codex" && !!goal.autonomous && !goal.pair && !goal.adaptive,editor?.summary);
       closeInspection = inspection.close;
       inspection.start(goal,justApproved);
+      let recoveredFiles=inspection.recoveryContext(goal);
       await inspection.ready();
       if(thread.id && goal.specification?.inspection)saveRun(thread.id);
       let luna:string|undefined;
@@ -1172,6 +1173,10 @@ relay --version        Show the installed version`);
         if(guide)input.push({type:"text",text:guide});
         const inventory = !justApproved && goal.specification && startingInventory(goal.specification,process.cwd());
         if(inventory)input.push({type:"text",text:inventory});
+        if(recoveredFiles) {
+          input.push({type:"text",text:recoveredFiles});
+          recoveredFiles=undefined;
+        }
         if (offer) input.push({type:"text", text:reviewPrompt(continuous,offer)});
         const dual = shared ? dualIds(goal) : [];
         const expand = shared && guidanceMode() !== "original"

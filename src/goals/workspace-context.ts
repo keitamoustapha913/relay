@@ -18,7 +18,7 @@ export function emptyWorkspace(root = process.cwd()) {
 
 // Stored inside the authenticated goal. Bind to the actual directory, not
 // merely its path. No directory names or tool output enter the checkpoint.
-function binding(spec:Specification,root:string) {
+export function workspaceBinding(spec:Specification,root:string) {
   if (!spec.id || !spec.protocol?.source) return;
   try {
     const stat=statSync(root,{bigint:true});
@@ -29,12 +29,12 @@ function binding(spec:Specification,root:string) {
 }
 
 export function observeEmptyStart(spec:Specification,root:string) {
-  const identity=binding(spec,root);
-  if(identity && emptyWorkspace(root) && binding(spec,root)===identity) return identity;
+  const identity=workspaceBinding(spec,root);
+  if(identity && emptyWorkspace(root) && workspaceBinding(spec,root)===identity) return identity;
 }
 
 export function startingInventory(spec:Specification,root?:string) {
   const recorded=spec.inspection?.emptyStart;
-  if(root && recorded && recorded===binding(spec,root))
+  if(root && recorded && recorded===workspaceBinding(spec,root))
     return "Relay independently listed the workspace before execution. It contained zero entries, including hidden entries. This establishes initial absence only. Check the current files separately. It does not prove which command ran or rule out intermediate changes.";
 }
