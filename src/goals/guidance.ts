@@ -9,7 +9,7 @@ export function guidanceMode() {
   return mode === "original" || mode === "concise" ? mode : "progressive";
 }
 
-const topics = ["authority", "relationships", "logic", "verification", "all"] as const;
+export const topics = ["authority", "relationships", "logic", "verification", "all"] as const;
 type Topic = (typeof topics)[number];
 
 export function understandingSchema<T extends { required: string[]; properties: object }>(base: T) {

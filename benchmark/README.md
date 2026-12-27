@@ -1972,3 +1972,35 @@ After excluding 15 ms of approval time Relay took 0.927 times CLI time.
 Fresh input was 4.98 times CLI input, and planning consumed 75.7% of Relay
 time. These remain failures. This repeated supplemental fixture is outside
 the core campaign. Indexed citations remain off by default.
+
+### Planning transport and cached input
+
+Use the paragraph flags, RELAY_PASSAGE_READING=1 and
+RELAY_PLANNER_TRANSPORT=sdk for many-sdk.json. Add RELAY_LOCAL_FORMAT=1
+for many-format.json, or select guide instead of many for guide-format.json.
+The local format switch applies only to initial exact proposals and
+indexed primary readings. The independent reader keeps its structured
+response. Invalid JSON, duplicate keys and invalid shapes fall back to
+structured review. No worker or verification permissions change.
+
+| Three runs | Fresh input | Total tokens | Elapsed seconds including approval | Correct |
+|---|---:|---:|---:|---:|
+| Many, SDK | 59,777 | 60,227 | 32.097 | 3/3 |
+| Many, SDK and local validation | 26,940 | 60,012 | 41.451 | 3/3 |
+| Paired CLI for local validation | 11,829 | 88,673 | 40.675 | 3/3 |
+| Guide, SDK and local validation | 11,343 | 44,196 | 27.490 | 3/3 |
+| Paired CLI for guide | 10,567 | 86,146 | 34.301 | 3/3 |
+
+Each local validation run recorded 10,880 cached input tokens for the
+primary planner. Reopening confirmed all 810 checks for many and 30 for
+guide. Planning consumed 68% and 85% of elapsed time respectively.
+Many still exceeded the fresh-input limit. The earlier guide-local run
+used fewer total tokens and less elapsed time despite higher fresh input.
+There is no general speed claim. Both switches remain optional.
+
+Run node benchmark/planner-cache.ts for the separate read-only SDK probe
+in planner-cache.json. It alternates six independent calls with identical
+text and differing schema settings. Only the three calls without enforced
+formatting recorded cached input. All three of those responses declined
+the proposal because the isolated prompt omitted the worker's access.
+No response was approved or executed. Cache behavior can vary.

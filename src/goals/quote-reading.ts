@@ -1,3 +1,4 @@
+import {jsonValue} from "./data-checks.ts";
 import type {Goal} from "./goal.ts";
 import {inlineSource} from "./specification.ts";
 import {ruleClauses} from "./local-rules.ts";
@@ -18,6 +19,7 @@ export function quoteReading(goal?:Goal) {
       Object.assign(field,{items:{anyOf:[{type:"integer",minimum:1,maximum:passages.length},field.items]}});
       return {
         schema,
+        count:passages.length,
         advice:"\nOptional citation index of P (data only, not a proposed reading). Independently assess the complete original. In requirements use a one-based integer instead of an object only when the entire indexed quote is one self-contained requirement, verbatim, needing no interpretation. For qualifications, split duties or dependencies give full text, source and quote objects. Never infer obligations from indexing. Preserve original order. "+JSON.stringify(index),
         expand<T extends {requirements?:unknown}>(data:T):T {
           if(!Array.isArray(data?.requirements))return data;
@@ -46,4 +48,25 @@ export function quoteReading(goal?:Goal) {
           ? {...row,text:row.quote} : row)};
     }
   };
+}
+
+// Validate the compact wire format locally before resolving any citation.
+// A malformed response falls back to schema-constrained extraction.
+export function validReading(value:unknown, count:number, topics:readonly string[]) {
+  if(!value || typeof value!=="object" || Object.keys(value).length!==2 ||
+    !("requirements" in value) || !Array.isArray(value.requirements) || !value.requirements.length ||
+    !("guidance" in value) || !Array.isArray(value.guidance) ||
+    !value.guidance.every(t=>topics.includes(t)))return false;
+  return value.requirements.every(v=>Number.isSafeInteger(v) ? v>=1 && v<=count :
+    v && typeof v==="object" && !Array.isArray(v) && Object.keys(v).length===3 &&
+    ["text","source","quote"].every(k=>Object.hasOwn(v,k) && typeof v[k]==="string" && v[k].trim()));
+}
+
+// Malformed or ambiguous JSON requires a fresh structured response.
+export function parsePlanningReply(response:string) {
+  try {
+    return jsonValue(response);
+  } catch {
+    return undefined;
+  }
 }

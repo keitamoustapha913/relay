@@ -354,3 +354,23 @@ test("an exact proposal needs full agreement on bytes and an unchanged empty wor
   assert.equal(candidate.expand(answer),undefined);
   assert.equal(exactProposal(request,dir),undefined);
 });
+
+test("locally decoded proposal cannot hide disagreement through duplicate fields",async()=>{
+  const {parsePlanningReply}=await import("../src/goals/quote-reading.ts");
+  const answer={complete:true,path:"guide.txt",contents:"A\n",reason:"The requested contents are exact."};
+  assert.deepEqual(parsePlanningReply(JSON.stringify(answer)),answer);
+  for(const response of ["", "not json", JSON.stringify(answer)+" extra",
+    '{"complete":false,"complete":true}', '{"path":"wrong","p\\u0061th":"guide.txt"}'])
+    assert.equal(parsePlanningReply(response),undefined);
+});
+
+test("numbered planning replies require valid guidance and whole in-range citations or explicit wording",async()=>{
+  const {validReading}=await import("../src/goals/quote-reading.ts");
+  const {topics}=await import("../src/goals/guidance.ts");
+  const row={text:"Do not change the report.",source:"P",quote:"Keep the report."};
+  const answer={requirements:[6,row,1],guidance:["authority"]};
+  assert.ok(validReading(answer,6,topics));
+  for (const patch of [{extra:1},{guidance:null},{guidance:["unknown"]},{requirements:[]},
+    ...[0,7,2.4,"1",null,{...row,extra:1},{...row,source:""},{...row,text:null}].map(r=>({requirements:[1,r]}))])
+    assert.equal(validReading({...answer,...patch},6,topics),false);
+});

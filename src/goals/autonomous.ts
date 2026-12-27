@@ -1,5 +1,5 @@
-import {quoteReading} from "./quote-reading.ts";
-import { exactProposal } from "./exact-proposal.ts";
+import {quoteReading,validReading,parsePlanningReply} from "./quote-reading.ts";
+import { exactProposal, exactFormat } from "./exact-proposal.ts";
 import { emptyWorkspace } from "./workspace-context.ts";
 import {listProposal} from "./list-plan.ts";
 import {planPacket, packetAdvice, expandPacket} from "./plan-packet.ts";
@@ -11,7 +11,7 @@ import {initialReview,reliability,rolesGuide} from "./reliability.ts";
 import {combinePlan,combinedGuide,combinedSchema,unpackPlan} from "./combined-plan.ts";
 import {timer} from "./performance.ts";
 import { directAdvice, directSchema as structuralSchema, linkedPlanning, linkedAdvice, expandDirect, planDepth, planningAdvice } from "./plan-depth.ts";
-import { guidanceMode, understandingSchema } from "./guidance.ts";
+import { guidanceMode, understandingSchema, topics } from "./guidance.ts";
 import {planIssue} from "./adjudication.ts";
 import {planLines} from "./contracts.ts";
 import {historyIssue} from "./registry.ts";
@@ -214,7 +214,7 @@ If essential user input is missing, leave firstAssignment empty.` : ""}
 References: ${JSON.stringify(goal.references)}
 Previous proposal: ${JSON.stringify(draft.plan ?? null)}
 User revisions in order: ${JSON.stringify(draft.revisions)}`;
-  async function read(text:string,schema:object,combined=false,first=false,started?:(id:string)=>void) {
+  async function read(text:string,schema:object,combined=false,first=false,started?:(id:string)=>void,localFormat=false) {
     confirmedTokens=0;
     if(economical && "properties" in schema && (schema.properties as Record<string,unknown>).review)text+="\n"+concisePlan;
     if (!economical && process.env.RELAY_BRIEF_PLAN==="1" && eligible(goal) && guidanceMode()==="progressive" &&
@@ -230,7 +230,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
       approvalPolicy:"never",webSearchMode:"disabled",networkAccessEnabled:false
     }) : thread;
     if(bundle && session.id) throw Error("First reading needs a fresh session.");
-    const {events} = await session.runStreamed(bundle || planningInput(goal,text,"properties" in schema && !!(schema.properties as Record<string,unknown>).review), { outputSchema: schema, signal });
+    const {events} = await session.runStreamed(bundle || planningInput(goal,text,"properties" in schema && !!(schema.properties as Record<string,unknown>).review), { outputSchema: localFormat ? undefined : schema, signal });
     let response = "";
     let usedTools = false;
     for await (const event of events) {
@@ -259,7 +259,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     } else if(pendingReaders.size) throw Error("Planning session was not saved.");
     finish({prompt:text.length,response:response.length});
     memory?.record(response,usedTools,combined);
-    return JSON.parse(response);
+    return localFormat ? parsePlanningReply(response) : JSON.parse(response);
   }
   const compactFormat = () => fields.requirements && {
     ...schema, properties:{...fields, requirements:{type:"array",items:{anyOf:[
@@ -284,14 +284,23 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
   }
   const exact = combine && fresh && canSplit && eligible(goal) && !goal.references.length &&
     process.env.RELAY_EXACT_PROPOSAL === "1" ? exactProposal(goal.objective) : undefined;
+  const localFormat = process.env.RELAY_LOCAL_FORMAT==="1";
   const prepared = exact && exact.expand(await read(
-    [text, planningContext(goal), exact.prompt].join("\n"), exact.schema, true));
+    [text, planningContext(goal), exact.prompt, ...(localFormat?[exactFormat]:[])].join("\n"),
+    exact.schema, true, false, undefined, localFormat));
   const joined = prepared ?? (combine
     ? unpackPlan(goal.objective,await read([text,planningContext(goal),combinedGuide(goal)].join("\n"),
         combinedSchema(compactFormat()!,goal.objective),true)) : undefined);
   const quote=quoteReading(goal);
   async function understand(started?:(id:string)=>void) {
-    const data=await read(understandingPrompt(goal)+(quote?.advice??""),understandingSchema(quote?.schema??draftSchema),false,true,started);
+    const prompt=understandingPrompt(goal)+(quote?.advice??"");
+    const format=understandingSchema(quote?.schema??draftSchema);
+    if(localFormat && quote?.count && "guidance" in format.properties) {
+      const instruction="\nReturn only JSON with exactly two arrays: requirements (citation integers or objects with text, source, quote strings) and guidance (select from "+JSON.stringify(topics)+").";
+      const result=await read(prompt+instruction,format,false,true,started,true);
+      if(validReading(result,quote.count,topics))return quote.expand(result);
+    }
+    const data=await read(prompt,format,false,true,started);
     return quote ? quote.expand(data) : data;
   }
   const concurrent = !joined && goal.specification && !concise && reader && eligible(goal) &&

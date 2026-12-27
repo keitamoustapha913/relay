@@ -20,6 +20,10 @@ function sourceHash() {
 }
 const revision = sourceHash();
 const options = {
+  RELAY_PLANNER_TRANSPORT: process.env.RELAY_PLANNER_TRANSPORT === "sdk" ? "sdk" : "connected",
+  RELAY_PASSAGE_READING: process.env.RELAY_PASSAGE_READING === "1" ? "1" : "0",
+  RELAY_QUOTE_READING: process.env.RELAY_QUOTE_READING === "1" ? "1" : "0",
+  RELAY_REVIEW_NUMBERS: process.env.RELAY_REVIEW_NUMBERS === "1" ? "1" : "0",
   RELAY_CONTINUOUS: process.env.RELAY_CONTINUOUS === "1" ? "1" : "0",
   RELAY_LINE_HINTS: process.env.RELAY_LINE_HINTS ?? "auto",
   RELAY_OVERLAP_REVIEWS: process.env.RELAY_OVERLAP_REVIEWS === "1" ? "1" : "0",
@@ -46,6 +50,7 @@ const options = {
   RELAY_LITERAL_CASES: process.env.RELAY_LITERAL_CASES === "1" ? "1" : "0",
   RELAY_FILE_EXAMPLES: process.env.RELAY_FILE_EXAMPLES === "1" ? "1" : "0",
   RELAY_EXACT_PROPOSAL: process.env.RELAY_EXACT_PROPOSAL === "1" ? "1" : "0",
+  RELAY_LOCAL_FORMAT: process.env.RELAY_LOCAL_FORMAT === "1" ? "1" : "0",
   RELAY_EXACT_EXECUTION: process.env.RELAY_EXACT_EXECUTION === "1" ? "1" : "0",
   RELAY_OBSERVATION_GROUPS: process.env.RELAY_OBSERVATION_GROUPS === "1" ? "1" : "0",
   RELAY_WORKER_SOURCES: process.env.RELAY_WORKER_SOURCES === "1" ? "1" : "0",

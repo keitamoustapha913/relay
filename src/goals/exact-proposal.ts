@@ -50,3 +50,5 @@ export function exactProposal(request: string, root = process.cwd()) {
     },
   };
 }
+
+export const exactFormat = "Return only one JSON object with exactly these fields: complete (boolean), path, contents and reason (strings). No markdown. Evaluate execution access after approval, separately from this read-only planning session.";

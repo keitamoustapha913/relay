@@ -545,7 +545,7 @@ relay --version        Show the installed version`);
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
         const controller = new AbortController();
         const planningOptions:ThreadOptions = { ...options, ...(switchedRoles(goal)?{}:pair?.planner), sandboxMode:"read-only" };
-        const live = performanceMode("av") && memory && !thread.id && !folder && !goal.references.length && !goal.guardKey
+        const live = process.env.RELAY_PLANNER_TRANSPORT!=="sdk" && performanceMode("av") && memory && !thread.id && !folder && !goal.references.length && !goal.guardKey
           ? connectedPlanner(cli,planningOptions,controller.signal) : undefined;
         const planner = live?.thread ?? openThread(planningOptions, thread.id);
         const planTime=timer("planning");

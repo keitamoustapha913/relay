@@ -1,0 +1,66 @@
+{
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "results": [
+    {
+      "structured": true,
+      "matched": true,
+      "tools": 0,
+      "elapsedMs": 7212,
+      "input": 14109,
+      "fresh": 14109,
+      "cached": 0,
+      "output": 77
+    },
+    {
+      "structured": false,
+      "matched": false,
+      "tools": 0,
+      "elapsedMs": 8248,
+      "input": 14066,
+      "fresh": 3186,
+      "cached": 10880,
+      "output": 69
+    },
+    {
+      "structured": false,
+      "matched": false,
+      "tools": 0,
+      "elapsedMs": 7909,
+      "input": 14066,
+      "fresh": 1138,
+      "cached": 12928,
+      "output": 79
+    },
+    {
+      "structured": true,
+      "matched": true,
+      "tools": 0,
+      "elapsedMs": 7859,
+      "input": 14111,
+      "fresh": 14111,
+      "cached": 0,
+      "output": 81
+    },
+    {
+      "structured": true,
+      "matched": true,
+      "tools": 0,
+      "elapsedMs": 6526,
+      "input": 14113,
+      "fresh": 14113,
+      "cached": 0,
+      "output": 76
+    },
+    {
+      "structured": false,
+      "matched": false,
+      "tools": 0,
+      "elapsedMs": 8790,
+      "input": 14064,
+      "fresh": 3184,
+      "cached": 10880,
+      "output": 75
+    }
+  ]
+}
