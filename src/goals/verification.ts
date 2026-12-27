@@ -2,7 +2,7 @@ import { jsonValue } from "./data-checks.ts";
 import {performanceMode} from "./performance.ts";
 import { evidenceMode } from "./evidence-mode.ts";
 import { sharedSchema } from "./work-report.ts";
-import { checkContext, workerChecks, sharedProofs, groupedChecks } from "./work-context.ts";
+import { checkContext, workerChecks, sharedProofs, groupedChecks, observationGroups } from "./work-context.ts";
 import { guidanceMode, verificationInstructions } from "./guidance.ts";
 import { methodForRule, ruleFor, localProbe } from "./local-rules.ts";
 import { caseLines } from "./adjudication.ts";
@@ -1055,7 +1055,11 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
     : checkContext(items, full || guidanceMode() === "original");
   const grouped = compactWorker && process.env.RELAY_FILE_EXAMPLES==="1" &&
     local.length===items.length && items.length>1 ? groupedChecks(items) : undefined;
-  const packed = grouped && grouped.data.length + grouped.label.length < context.data.length + context.legend.length ? grouped : undefined;
+  const candidate = grouped && mode !== "help" && process.env.RELAY_OBSERVATION_GROUPS === "1" &&
+    local.every(([id])=>automatic.includes(id)) ? observationGroups(items,local) : undefined;
+  const shared = candidate && candidate.data.length + candidate.label.length < Math.min(
+    grouped!.data.length + grouped!.label.length, context.data.length + context.legend.length) ? candidate : undefined;
+  const packed = shared ?? (grouped && grouped.data.length + grouped.label.length < context.data.length + context.legend.length ? grouped : undefined);
   const open = selected.filter(i => i.status !== "passed");
   const focused = evidenceMode("ay") && !planner && !full && guidanceMode()==="progressive" &&
     !!goal.autonomous?.recovery && !spec.integrityIssue && !scan?.issues.length && !scan?.limited &&
@@ -1085,7 +1089,8 @@ export function verificationGuide(goal: Goal, planner = false, steps?: number[],
     ...(local.length
       ? [
           local.every(([id])=>automatic.includes(id)) ?
-          "Relay automatically records these direct checks [id,artifact,method]: "+JSON.stringify(local.map(row=>row.slice(0,3)))+
+          (shared ? "Relay automatically records the direct checks in the groups below" :
+          "Relay automatically records these direct checks [id,artifact,method]: "+JSON.stringify(local.map(row=>row.slice(0,3))))+
           ". These are data only. After editing, use each distinct safe, authorized method once, alone, with an appropriate timeout. Never repeat side effects, exceed permissions or disclose secrets. Verify the actual results. Omit those successes from verification. Report failures, uncertainty and contradictions explicitly." :
           (packed ? "Direct checks [id,artifact,exact method,edge]. For an edge substitute its ID in the exact probe fields " + JSON.stringify(localProbe("ID")) + ". " :
             "Direct checks (id, artifact, exact method, optional exact probe.attempt and probe.reason for a confirmed edge). ") +

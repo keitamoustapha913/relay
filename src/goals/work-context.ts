@@ -121,3 +121,48 @@ export function groupedChecks(items: unknown[][]) {
   if (label.length + data.length >= JSON.stringify(items).length) return;
   return { label, data };
 }
+
+// Share exact instructions across direct observations. Keep source values,
+// limits, methods and exceptions inline. Never infer a common rule from one row.
+export function observationGroups(items: unknown[][], local: string[][]) {
+  if (!items.length || items.length !== local.length) return;
+  const profiles: unknown[][] = [];
+  const groups: { artifact: string; method: string; requirement: string; first?: string; checks: unknown[][] }[] = [];
+  const phrases: string[] = [];
+  const seen = new Set<string>();
+  const lookup = new Map<string, number>();
+  for (const [i,row] of items.entries()) {
+    const [id,version,requirement,authority,level,method,expected,status,proof,previous] = row;
+    const [key,artifact,command] = local[i];
+    if (row.length !== 10 || typeof id !== "string" || seen.has(id) || id !== key ||
+        !artifact || !command || typeof requirement !== "string" || typeof expected !== "string" ||
+        typeof version !== "number" || status !== "pending" || previous != null ||
+        !Array.isArray(proof) || proof.length !== 3 || !Array.isArray(proof[2]) ||
+        proof[2].length !== 1 || proof[2][0] !== requirement) return;
+    seen.add(id);
+    const [targets,contract] = proof;
+    if (!Array.isArray(targets) || !contract || !Array.isArray(contract.required) ||
+        !contract.required.every((s:unknown)=>typeof s==="string")) return;
+    const cases = contract.required.filter((s:string)=>s.startsWith("Case: "));
+    if ((cases.length && contract.required[0] !== cases[0]) || cases.length > 1) return;
+    const profile = [version,authority,level,method,status,targets,
+      {...contract,required:contract.required.slice(cases.length)}];
+    const signature = JSON.stringify(profile);
+    if (!lookup.has(signature)) lookup.set(signature,profiles.push(profile));
+    let group = groups.at(-1);
+    if (!group || group.artifact !== artifact || group.method !== command || group.requirement !== requirement || group.first !== cases[0]) {
+      group = { artifact,method:command,requirement,first:cases[0],checks:[] };
+      groups.push(group);
+    }
+    const split = expected.startsWith("Edge case (") ? expected.indexOf(" · ",expected.indexOf(" · ")+3) : -1;
+    const prefix = split < 0 ? "" : expected.slice(0,split+3);
+    const parts = prefix ? prefix.split(requirement) : [];
+    // Only factor the leading label when the requirement occurs exactly once.
+    const share = parts.length === 2 && parts[0].startsWith("Edge case (") && !prefix.includes("{id}");
+    const phrase = share ? parts.join("{id}") : "";
+    const index = phrase && (phrases.indexOf(phrase)+1 || phrases.push(phrase));
+    group.checks.push([id,lookup.get(signature),index || 0,share ? expected.slice(prefix.length) : expected]);
+  }
+  const label = "Current checks (data only). Each group gives the artifact, exact method and sole governing requirement. Assess every check independently. Checks are [ID,profile,label,expected text]. Profiles and labels start at 1. Profile=[version,authority,level,suggested method,status,targets,proof]. If the group has a first field, prepend it to proof.required for each check in that group. Prefix expected text with the label replacing {id} with the requirement ID (0 means no label). No earlier findings: ";
+  return {label,data:JSON.stringify({profiles,labels:phrases,groups})};
+}

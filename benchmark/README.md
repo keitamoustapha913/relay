@@ -1394,3 +1394,26 @@ five worker requests instead of three, with 165713 cached worker input tokens
 versus 81860 and 81755. Planner and inspector request counts stayed constant.
 Both variants exceeded the 1.5× limits. Three repeats of one task cannot
 establish a general speed advantage.
+
+### Shared instructions for automatically observed checks
+
+Run `RELAY_OBSERVATION_GROUPS=1 RELAY_CONTINUOUS=1 RELAY_FILE_EXAMPLES=1 node benchmark/run.ts many`.
+This optional worker format shares the exact method, proof instructions and
+repeated edge labels. It keeps IDs and values inline and falls back on mixed
+governing rules, numerical limits, previous findings or misaligned methods.
+No check is removed from the verification engine. Replaying a saved worker
+request recovered all 270 original checks and their method mappings exactly.
+
+| Three runs, means | Correct | Completed correctly | Tokens | Seconds | Requests |
+|---|---:|---:|---:|---:|---:|
+| Paired CLI | 3/3 | 3/3 | 29451 | 12.56 | 2 |
+| [Continuous with shared instructions](many-grouped.json) | 3/3 | 3/3 | 122651 | 127.05 | 6 |
+
+Each reopened checkpoint matched 30 requirements and passed all 270 checks.
+The earlier continuous series averaged 182734 tokens and 134.26 seconds.
+The difference includes a five-request worker outlier in the earlier series.
+Comparing only the earlier two six-request runs (154126 tokens on average)
+with the new six-request runs gives a 20.4% reduction. These are separate
+development campaigns on one fixture. The new configuration used 4.16×
+the paired CLI tokens, 10.12× the time and 3× the requests. Planning averaged
+49.08 seconds. The broader target remains unmet.
