@@ -71,11 +71,21 @@ function anchored(e: Expression, text: string): boolean {
   }
 }
 
+// Bind "no" to its direct object, never to an unrelated fact in the
+// sentence. A ban on members also rules out "some members comply".
+function bannedObject(text: string) {
+  const match = /^(?:(?:[a-z]+ ){0,4}(?:must|shall) )?(?:use|allow|include|permit|accept|send|store|save|log|write|export|display|show|return|disclose|publish|contain) no ([a-z]+(?: [a-z]+){0,4})[.!]?$/.exec(text);
+  if (!match || /\b(?:and|or|but|unless|except|if|when|later|earlier|more|less|longer|fewer|than|before|after|not|never|no)\b/.test(match[1])) return;
+  return match[1];
+}
+
 function oppositeFact(text: string, name: string, negative: boolean): boolean {
   // Normalize negative labels in the expression independently of the source.
   const label = words(name);
   if (label.startsWith("not ")) return oppositeFact(text, label.slice(4), !negative);
   if (!mentions(text, name)) return false;
+  const object = bannedObject(text);
+  if (object && mentions(object, name)) return !negative;
   const predicate = text.split(/\b(?:must|shall|requires?|needs?|cannot)\b/);
   if (predicate.length === 2 && mentions(predicate[0], name) && !mentions(predicate[1], name)) return false;
   const prohibited = /\b(?:not|never|without|forbidden|prohibited|omit|exclude|mustn't|cannot)\b/.test(text);
@@ -97,6 +107,10 @@ export function sourceMismatch(quote: string, expr: Expression): string | undefi
         return orderIssue(text, op, a, b);
       case "forall":
       case "exists": {
+        const object = bannedObject(text);
+        if (object && tokens(a).some(t => singular(t) === singular(object.split(" ").at(-1)!)) &&
+            (op === "exists") !== negative)
+          return "Check the prohibition against every member.";
         const quantifier = /\b(every|each|all|at least one|some)\s+([^,.;]+)/.exec(text);
         if (quantifier && mentions(quantifier[2], a)) {
           const universal = ["all", "each", "every"].includes(quantifier[1]);

@@ -547,3 +547,27 @@ test("older reversed rules cannot keep a saved goal complete", () => {
   assert.equal(old.status, "paused");
   assert.match(reviewRequest(old, "review")!, /event order is reversed/);
 });
+
+test("negative objects preserve both the ban and the scope of every member", () => {
+  for (const [source, collection, label] of [
+    ["Use no external packages.", "packages_used", "external"],
+    ["Include no private records.", "records", "private"],
+    ["Allow no unsigned requests.", "requests", "unsigned"],
+  ]) {
+    const fact: Expression = ["fact", label];
+    for (const correct of [
+      ["forall",collection,["not",fact]],
+      ["not",["exists",collection,fact]],
+    ]) assert.deepEqual(parseLogic(JSON.stringify(correct), source), correct);
+    for (const wrong of [
+      ["forall",collection,fact],
+      ["exists",collection,["not",fact]],
+      ["not",["forall",collection,fact]],
+      ["exists",collection,fact],
+    ]) assert.throws(()=>parseLogic(JSON.stringify(wrong),source));
+  }
+  const audit:Expression=["fact","audit"];
+  for(const source of ["Run audit no later than Friday.","When no files exist, audit must run.","Use no external packages and enable audit."]){
+    assert.deepEqual(parseLogic(JSON.stringify(audit),source),audit);
+  }
+});

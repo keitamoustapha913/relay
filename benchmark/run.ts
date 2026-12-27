@@ -40,6 +40,7 @@ const options = {
   RELAY_FILE_EXAMPLES: process.env.RELAY_FILE_EXAMPLES === "1" ? "1" : "0",
   RELAY_WORKER_SOURCES: process.env.RELAY_WORKER_SOURCES === "1" ? "1" : "0",
   RELAY_GUARDED_STEP: process.env.RELAY_GUARDED_STEP === "1" ? "1" : "0",
+  RELAY_TEXT_PASSAGES: process.env.RELAY_TEXT_PASSAGES === "1" ? "1" : "0",
   RELAY_BRIEF_DETAIL: process.env.RELAY_BRIEF_DETAIL === "1" ? "1" : "0",
   RELAY_BRIEF_PLAN: process.env.RELAY_BRIEF_PLAN === "1" ? "1" : "0",
   RELAY_HISTORY_REVIEW: process.env.RELAY_HISTORY_REVIEW === "1" ? "1" : "0",

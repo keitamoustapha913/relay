@@ -1692,3 +1692,30 @@ test("short autonomous work repairs a missing step mapping without rewriting or 
   assert.equal(g.autonomous!.approved,undefined);
   assert.equal(replies.length,0);
 });
+
+test("small source files retain exact line coverage across restarts without parsing Markdown",async t=>{
+  const {indexes,passageAudit}=await import("../src/goals/specification.ts");
+  const old=process.env.RELAY_TEXT_PASSAGES;
+  t.after(()=>{if(old===undefined)delete process.env.RELAY_TEXT_PASSAGES;else process.env.RELAY_TEXT_PASSAGES=old;});
+  process.env.RELAY_TEXT_PASSAGES="1";
+  const files=["one.cjs","two.csv","oversize.py","broken.js","empty.json"].map(f=>join(home,f));
+  writeFileSync(files[0],"# literal\r\n\r\nmodule.exports = 1;\r\n");
+  writeFileSync(files[1],"item,price\ntoy,1\n");
+  writeFileSync(files[2],"x".repeat(4097));
+  writeFileSync(files[3],Buffer.from([255,0,254]));
+  writeFileSync(files[4],"");
+  const g=goal(files);
+  g.objective="Review the supplied files.";
+  preserve(g);
+  saveGoal("line-rollout",g);
+  process.env.RELAY_TEXT_PASSAGES="0";
+  const next=loadGoal("line-rollout")!;
+  const idx=indexes(next);
+  assert.deepEqual(idx.F1.passages.map(p=>[p.id,p.first,p.kind]),[["B001",1,"Text"],["B002",3,"Text"]]);
+  assert.equal(idx.F2.passages.length,2);
+  for(const id of ["F3","F4","F5"])assert.equal(idx[id].limit,"Line locations only");
+  const notes=[{ids:["P:P001","F1:B001","F2:B001","F2:B002"],kind:"background" as const,reason:"Read the input."}];
+  assert.match(passageAudit(next,notes).gaps.join(" "),/F1:B002/);
+  notes[0].ids.push("F1:B002");
+  assert.deepEqual(passageAudit(next,notes).gaps,[]);
+});

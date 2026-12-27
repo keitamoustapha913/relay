@@ -1251,3 +1251,7 @@ At 72bf5a9 run `RELAY_STRATEGY_PACKET=1 RELAY_PLAN_RETAIN=1 RELAY_RECEIPT_CONTEX
 ### Literal argument tracing
 
 At 259bfc2 repeat the preceding command. [Three paired trials](join-trace.json) produced correct implementations and preserved old calls in both systems. No first report carried the long command chain warning among 117 checks, including checks without a first report. The initial rerun had 85 affected checks among 107. Relay used 2036935 tokens in 83 requests versus 132156 tokens in 9 requests for the CLI. All Relay runs reached the 550-second limit. Each recorded an unresolved concern about historical edits outside the authorized file. The token drop reflects different work completed within a fixed timeout and cannot establish a speedup.
+
+### Restricted editing
+
+At 972f70c add RELAY_SCOPED_EDIT=1 to the preceding configuration. [Three paired trials](join-scoped.json) used workspace permissions, with Relay limiting its worker to a single file writer and read-only tools. Relay produced two correct deliverables and zero autonomous completions in 1211.697 seconds, 75 requests and 2870992 tokens. The CLI produced three correct deliverables in 43.303 seconds, 9 requests and 131948 tokens. The first Relay trial stopped in planning over the meaning of “Use no external packages.” The second passed 33 checks but lacked recorded passage review for both source files. The third timed out with unresolved evidence links. Early termination makes the totals unsuitable for claiming efficiency gains.

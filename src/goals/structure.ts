@@ -241,3 +241,20 @@ export function outline(name: string, index: Structure, detail = false) {
   }
   return rows.join("\n");
 }
+
+// Short non-Markdown attachments can be examined line by line. Keep the
+// original coordinates and require explicit classification of each nonblank
+// line unless fully cited. Never infer a review from a file being present.
+export function textStructure(data: Buffer): Structure {
+  const raw=data.toString("utf8");
+  const base=structure(raw,false);
+  if (process.env.RELAY_TEXT_PASSAGES!=="1" || data.length>4096 ||
+      base.lines>64 || !raw.trim() || !data.equals(Buffer.from(raw)) ||
+      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(raw)) return base;
+  const passages:Passage[]=[];
+  for(const [index,line] of normalize(raw).split("\n").entries()){
+    if(!line.trim())continue;
+    passages.push({kind:"Text",id:"B"+String(passages.length+1).padStart(3,"0"),first:index+1,last:index+1});
+  }
+  return {lines:base.lines,passages};
+}

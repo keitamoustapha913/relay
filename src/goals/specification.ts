@@ -23,7 +23,7 @@ import { comparisonReport } from "./reconciliation.ts";
 import type { Reading } from "./independent.ts";
 import { referenceAudit, referenceGuide, resolveReferences, type Reference } from "./references.ts";
 import { boundary, combinedText, describeGroup, ruleReport } from "./rules.ts";
-import { structure, locator, describeCitation, outline, type Citation, type Structure } from "./structure.ts";
+import { textStructure, structure, locator, describeCitation, outline, type Citation, type Structure } from "./structure.ts";
 import { describeMeaning, describeReview, revisions, type Review, type Meaning } from "./meaning.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -103,7 +103,7 @@ export function preserve(goal: Goal) {
       if (data.length !== stat.size) throw new Error("File changed while saving: " + original);
       remaining -= data.length;
       if (textFile(ext))
-        index["F" + (i + 1)] = structure(data.toString("utf8"), /^(?:\.mdx?|\.txt|\.rst)$/i.test(ext));
+        index["F" + (i + 1)] = /^(?:\.mdx?|\.txt|\.rst)$/i.test(ext) ? structure(data.toString("utf8")) : textStructure(data);
       const copy = "F" + (i + 1) + ext;
       save(copy, data);
       return { original, copy, digest: hash(data) };
