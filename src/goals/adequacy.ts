@@ -1,4 +1,4 @@
-import { groundedLine, multilineFacts } from "./line-evidence.ts";
+import { groundedLine, multilineFacts, lineHints } from "./line-evidence.ts";
 import { jointEligible } from "./joint-inspection.ts";
 import {workspaceComparison} from "./workspace-comparison.ts";
 import {pathContext} from "./path-context.ts";
@@ -541,7 +541,7 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
       outcome: "conflict",
     };
   }
-  if (backed && independent && !groundedLine({output,alternative},facts,quote))
+  if (independent && (backed || (outcome === "violation" && !!quote)) && !groundedLine({output,alternative},facts,quote))
     return uncertain("The reviewer did not quote a complete line from the cited result. Recheck the observed evidence.");
   if (backed && target?.test) {
     // Supporting lines can be different from the decisive facts of the
@@ -1222,7 +1222,7 @@ export async function evaluateMethods(
         const schema = reviewSchema([...new Set(rules.flat())], edge, !!spec.protocol, [...new Set(factKeys.flat())],counts,!!hint && !!spec.brief,primaryOnly,quote);
         const result = await read(
           (repair ? "Repair only the missing or invalid reviews below. IDs restart at zero. Use full reviews. Give unverified for insufficient evidence. " : "") +
-          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + hint + body,
+          prompt + (spec.protocol ? matrixGuide : "") + (edge ? edgePrompt : "") + keyGuide + quoteGuide + (quote && process.env.RELAY_LINE_HINTS==="1" ? lineHints(selection) : "") + hint + body,
           AbortSignal.any([signal, AbortSignal.timeout(90000)]),
           compact ? jointEligible(schema) : schema,
         );

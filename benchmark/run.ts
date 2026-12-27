@@ -20,6 +20,7 @@ function sourceHash() {
 }
 const revision = sourceHash();
 const options = {
+  RELAY_LINE_HINTS: process.env.RELAY_LINE_HINTS === "1" ? "1" : "0",
   RELAY_OVERLAP_REVIEWS: process.env.RELAY_OVERLAP_REVIEWS === "1" ? "1" : "0",
   RELAY_SECTION_REUSE: process.env.RELAY_SECTION_REUSE === "1" ? "1" : "0",
   RELAY_OUTPUT_QUOTE: process.env.RELAY_OUTPUT_QUOTE === "1" ? "1" : "0",

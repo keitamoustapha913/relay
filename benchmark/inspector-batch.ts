@@ -329,6 +329,7 @@ async function run(expand: boolean, fixture: typeof inventory) {
       name,
       expand,
       sizes,
+      ...(process.env.RELAY_LINE_HINTS==="1" && {lineHints:true}),
       ...(evidenceTrial && { evidenceLast: true }),
       ...(overlapTrial && {
         overlap: process.env.RELAY_OVERLAP_REVIEWS === "1",

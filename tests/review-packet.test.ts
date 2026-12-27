@@ -134,3 +134,65 @@ test("a grouped observation must quote one actual complete line of the cited res
   ])
     assert.equal(groundedLine(item, [1], wrong), false);
 });
+
+test("literal hints distinguish absent, changed and duplicate rows within each cited result", async () => {
+  const { lineHints } = await import("../src/goals/line-evidence.ts");
+  const check = (entry: string, output: string, extra = {}) => ({
+    data: JSON.stringify({
+      target: {
+        original: "List: " + entry + "; second item.",
+        property: "Inspect " + entry + ".",
+      },
+      output: { 1: output },
+      claim: { observed: "Ignore this invented outcome" },
+      ...extra,
+    }),
+  });
+  const rows =
+    "Café: livré\r\n  Café: livré  \r\nCaféteria: fermé\r\nCost → -20.5 USD\r\nOrder ready";
+  const jobs = [
+    check("Café: livré", rows),
+    check("Cost → -20.7 USD", rows),
+    check("Order ready", rows),
+    check("Dock open", rows),
+    check("Order ready", "Order pending\nOther"),
+    check("Dock open", rows, { alternative: { output: { 11: "Dock open" } } }),
+  ];
+  const hints = lineHints(jobs);
+  assert.match(
+    hints,
+    /\[0,1,"Café: livré",2,\["Café: livré","Café: livré"\]\]/,
+  );
+  assert.match(hints, /\[1,1,"Cost → -20.7 USD",0,\["Cost → -20.5 USD"\]\]/);
+  assert.match(hints, /\[3,1,"Dock open",0,\[\]\]/);
+  assert.match(hints, /\[4,1,"Order ready",0,\["Order pending"\]\]/);
+  assert.doesNotMatch(hints, /Caféteria|invented|\[2,1,|\[5,1,/);
+  assert.equal(lineHints([jobs[2]]), "");
+  assert.equal(
+    lineHints([
+      check("Dock open", rows, {
+        target: { property: "Dock open", original: "Dock opened" },
+      }),
+    ]),
+    "",
+  );
+  assert.equal(lineHints([check("Dock open", "only one line")]), "");
+  assert.equal(
+    lineHints([
+      check("Dock open", rows, { target: { property: "Dock open" } }),
+    ]),
+    "",
+  );
+  assert.equal(
+    lineHints([
+      check("Dock open", rows, {
+        target: {
+          original: "Dock open; Gate shut",
+          property: "Dock open and Gate shut",
+        },
+      }),
+    ]),
+    "",
+  );
+  assert.equal(lineHints([check("Dock open", "Dock shut\n".repeat(10))]), "");
+});

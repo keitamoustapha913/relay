@@ -603,3 +603,35 @@ and 5746 characters for both conditions. Overlap used 13824 tokens in
 nine correct entries and rejected the duplicate. Both left the changed
 and missing entries unresolved, with zero incorrect passes. The ordering
 change did not improve explicit defect detection.
+
+### Literal comparison hints for grouped observations
+
+`RELAY_LINE_HINTS=1 node benchmark/inspector-batch.ts --overlap --extended --live`
+uses the same three controlled reports as [the earlier trial](overlap.json).
+For a grouped result Relay looks for an unambiguous phrase shared by the
+individual check and the original request. It counts exact trimmed lines
+and highlights nearby lines beginning with the same word. No worker claim
+is used for these counts. This is supplementary information only. The
+reviewer still sees the entire output and must interpret the actual rule.
+Ambiguous, large and multi-method cases skip this hint. The option remains
+off by default. Newly reviewed nonempty quotes for reported violations
+must also match the cited output. Missing rows can have an empty quote.
+
+[One live pair per report](line-hints.json), same read-only Luna setup.
+The inputs were simulated tool reports. Each run reviewed 27 correct and
+nine defective entries in six requests.
+
+| Configuration | Time (s) | Tokens | Correct accepted | Defects identified | Incorrect passes |
+|---|---:|---:|---:|---:|---:|
+| Sequential, previous | 104.755 | 41524 | 27 | 8 | 0 |
+| Overlap, previous | 80.759 | 41447 | 27 | 7 | 0 |
+| Sequential, hints | 104.922 | 41805 | 27 | 9 | 0 |
+| Overlap, hints | 82.126 | 41793 | 27 | 9 | 0 |
+
+All six new deployment verdicts on defective entries matched the seeded
+faults. The previously missing and changed entries were explicitly
+identified. This comparison uses earlier runs as the baseline, without
+controlling for model variability. It does not measure full-task speed
+or establish a general detection rate. The stricter nonempty rejection
+quote check was added during the experiment. A follow-up audit of the
+affected live responses found no mismatched quotes.

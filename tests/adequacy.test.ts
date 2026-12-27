@@ -1016,3 +1016,25 @@ test("independent batches finish out of order but retain their own results, limi
   );
   assert.equal((await trial(true, false, true)).results.length, 0);
 });
+
+test("an invented quotation cannot trigger a corrective edit on grouped output", async t => {
+  const root = mkdtempSync(join(tmpdir(),"relay-quote-"));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  writeFileSync(join(root,"restore-test.mjs"),"restoreAndCompare()");
+  writeFileSync(join(root,"backup.bin"),"original data");
+  const output = Array.from({length: 10}, (_, i) => "Stored row " + i).join("\n");
+  for (const quote of ["Stored row 55", "Stored row 9", ""]) {
+    const g = backup();
+    submit(g, [tool(output)], {...report(), receipt: output});
+    const spec = g.specification!;
+    await reviewMethods(spec, async () => answer({
+      ...no, quote, outcome: "violation", relevance: "yes",
+      observed: "The complete listing omits expected rows.",
+      reason: "The restored rows do not include every original row.",
+    }), signal, snapshot(root));
+    const item = assessment(spec).items[0];
+    assert.equal(item.status, quote === "Stored row 55" ? "unknown" : "failed");
+    if (item.status === "unknown") assert.doesNotMatch(item.needed!, /Correct the affected work/);
+    assert.ok(!JSON.stringify(spec.reviews).includes("Stored row 55"));
+  }
+});
