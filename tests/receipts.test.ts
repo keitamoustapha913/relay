@@ -512,3 +512,34 @@ test("direct checks request the literal method reference and require a unique wi
     assert.equal(missing[0].method,group.method);
   }
 });
+
+test("live planning match is per file, transient and never exposes replacement bytes", async t => {
+  const {planningInput}=await import("../src/goals/planning-input.ts");
+  for (const name of ["RELAY_PLAN_SOURCES","RELAY_LIVE_MATCH"]) {
+    const prior=process.env[name];
+    t.after(()=>{if(prior===undefined)delete process.env[name];else process.env[name]=prior;});
+    process.env[name]="1";
+  }
+  const {planningSources}=await import("../src/goals/receipts.ts");
+  const a=join(root,"match.txt"), b=join(root,"other.txt");
+  writeFileSync(a,"résumé\n");
+  writeFileSync(b,"original");
+  const g:Goal={objective:"Review the files.",references:[a,b],autonomous:{revisions:[]},status:"continue",step:0};
+  preserve(g);
+  assert.doesNotMatch(JSON.stringify(planningInput(g,"independent")),/byte for byte/);
+  assert.match(JSON.stringify(planningInput(g,"plan",true)),/byte for byte/);
+  assert.doesNotMatch(planningSources(g),/byte for byte/);
+  assert.match(planningSources(g,true),/F1, F2 with these originals byte for byte/);
+  writeFileSync(b,"REPLACED");
+  const partial=planningSources(g,true);
+  assert.match(partial,/F1 with these originals byte for byte/);
+  assert.doesNotMatch(partial,/REPLACED/);
+  writeFileSync(a,"résumé\r\n");
+  assert.doesNotMatch(planningSources(g,true),/byte for byte/);
+  rmSync(a);
+  writeFileSync(b,"résumé\n");
+  symlinkSync(b,a);
+  assert.doesNotMatch(planningSources(g,true),/byte for byte/);
+  rmSync(b);
+  assert.doesNotMatch(planningSources(g,true),/byte for byte/);
+});

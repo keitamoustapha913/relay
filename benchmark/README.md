@@ -967,3 +967,24 @@ including context, 5,722 tokens, 6.646 s). The recorded probe remains
 a failure. The default transport now tries lossless packing for an
 otherwise oversized individual owner. Sensitive or still oversized rows
 remain blocked. The separate method-review format is unchanged.
+
+### Comparing live bytes before plan review
+
+With RELAY_PLAN_SOURCES=1, RELAY_LIVE_MATCH=1 adds a transient byte-match
+hint on primary review turns for eligible files. It does not expose changed
+contents, alter the independent reading, authorize edits or satisfy any
+verification claim. Absence of the hint says nothing about a file.
+
+[Two simultaneous median probes](median-match.json) used the planning-only
+command above with RELAY_PLAN_RETAIN=1, RELAY_PLAN_SOURCES=1 and
+RELAY_STRATEGY_PACKET=1. The baseline reached approval with 27 checks,
+95,899 tokens and 5 requests in 164.126 s. With live matching it reached
+approval with 24 checks, 61,047 tokens and 4 requests in 111.720 s.
+Both retained the starting fixture. Neither made a tool call. Only the
+baseline needed a plan correction, so the difference does **not** establish
+savings from local file matching. The option remains off by default.
+
+After these probes the planner guidance clarified the distinction between
+a prohibited property observable entirely in an artifact and behavior
+requiring an interaction. Existing validation and evidence rules remain
+unchanged. This guidance was not part of the measured runs.

@@ -221,7 +221,7 @@ User revisions in order: ${JSON.stringify(draft.revisions)}`;
     const finish=timer(combined?"plan.combined":"plan.read");
     if (reliability("az") && "properties" in schema && (schema.properties as Record<string,unknown>).review)
       text += "\n"+rolesGuide+(fresh?" Initial review. Always return review.changes=[] even for A and B draft IDs.":"");
-    const {events} = await thread.runStreamed(planningInput(goal,text), { outputSchema: schema, signal });
+    const {events} = await thread.runStreamed(planningInput(goal,text,"properties" in schema && !!(schema.properties as Record<string,unknown>).review), { outputSchema: schema, signal });
     let response = "";
     let usedTools = false;
     for await (const event of events) {

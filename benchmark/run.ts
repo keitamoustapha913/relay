@@ -26,6 +26,7 @@ const options = {
   RELAY_OUTPUT_QUOTE: process.env.RELAY_OUTPUT_QUOTE === "1" ? "1" : "0",
   RELAY_RECEIPT_CONTEXT: process.env.RELAY_RECEIPT_CONTEXT === "1" ? "1" : "0",
   RELAY_SCOPED_EDIT: process.env.RELAY_SCOPED_EDIT === "1" ? "1" : "0",
+  RELAY_LIVE_MATCH: process.env.RELAY_LIVE_MATCH === "1" ? "1" : "0",
   RELAY_PLAN_SOURCES: process.env.RELAY_PLAN_SOURCES === "1" ? "1" : "0",
   RELAY_PLAN_RETAIN: process.env.RELAY_PLAN_RETAIN === "1" ? "1" : "0",
   RELAY_PLAN_DELTA: process.env.RELAY_PLAN_DELTA === "1" ? "1" : "0",

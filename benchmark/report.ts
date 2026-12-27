@@ -155,6 +155,7 @@ function report(dir: string) {
         (String(a.status)==="plan-ready")!==log.includes("Type approve to start, describe a change, or press Enter to save for later"))
         throw Error("Invalid planning probe");
       return {task:a.task,status:a.status,elapsedMs:a.elapsedMs,fixtureUnchanged:planningFixture(cwd,task.initial),
+        tools:toolActivity(sessions.get(cwd)!), planningReads:planningReads(sessions.get(cwd)!),
         total:measured.fresh+measured.cached+measured.output,...measured};
     });
     console.log(JSON.stringify({planningOnly:true,revision:manifest.revision,options:manifest.options,probes},null,2));

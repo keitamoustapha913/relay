@@ -1359,3 +1359,13 @@ test("one oversized owner may use lossless packing, never bypass sensitivity or 
     assert.equal(s.review!.readiness!.state === "retry", mode !== "shared");
   }
 });
+
+test("a prohibition on a fixed artifact can use inspection, forbidden behavior still requires interaction", () => {
+  const x = start("The guide must not contain a link.", ["No link"]);
+  const scenario = {...x.c,method:"scenario" as const};
+  const policy = x.s.requirements![0].meaning!.formalization!.parts[0];
+  policy.method = "scenario";
+  assert.equal(contract(x.s,scenario).capabilities.includes("interact"),false);
+  policy.strategy = {...policy.strategy!,kind:"negative"};
+  assert.equal(contract(x.s,scenario).capabilities.includes("interact"),true);
+});
