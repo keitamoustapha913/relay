@@ -497,3 +497,38 @@ workers and requires their recorded native sandbox to be read-only.
 The CLI retains workspace-write directly. Both have the same outer
 permission limit, with different internal enforcement. Treat these runs
 as development experiments when assessing like-for-like permissions.
+
+### Median comparison with scoped edits
+
+[Three paired trials](median-scoped.json) on acd0459, Astra medium, Linux,
+workspace-write with the internal enforcement difference above. Each row
+totals three attempts. All six deliverables passed the external checks
+and six additional boundary checks each.
+
+| Configuration | Correct | Completed autonomously | Tokens | Fresh input | Requests | Seconds |
+|---|---:|---:|---:|---:|---:|---:|
+| CLI | 3 | 3 | 132119 | 12033 | 9 | 53.850 |
+| Relay scoped | 3 | 0 | 1628664 | 488348 | 77 | 1593.028 |
+| [Earlier Relay](median-events.json) | 3 | 0 | 2148774 | 483411 | 91 | 1619.685 |
+
+Two 550-second timeouts and one pause. Timeouts cap measured work.
+The last run paused with three checks about which files were edited.
+Total tokens fell 24.2% from the earlier Relay trial group, mostly cached
+input. Fresh input rose 1%. Several settings and code changes differed,
+so these results cannot isolate the effect of the writer. Keep it opt-in.
+
+### Separate workspace citation probe
+
+After the paired trials, scoped reviews gained a supplementary reference
+for the writer, file inventory and Linux notifications. The record is
+bound to the saved execution by its digest. It cannot replace a command
+result, an independent second method or a control. The underlying data
+does not identify the actor responsible for unrelated changes.
+
+Run `node benchmark/terminal-behavior.ts --workspace --live` on Linux.
+This uses real Node output and filesystem changes with simulated writer
+metadata. In a single two-request Luna probe the clean workspace produced
+two passes and one failure for the wrong calculation (5790 tokens,
+12.457 s). With an unexpected second file the same calculation failed
+and the other two results stayed unresolved (5947 tokens, 15.389 s).
+This probe does not establish an end-to-end completion improvement.

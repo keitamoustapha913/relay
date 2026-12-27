@@ -17,6 +17,7 @@ import { packet } from "./review-packet.ts";
 import { charge } from "./inspection-cost.ts";
 import { qualifyMonitor } from "./probes.ts";
 import {
+  attachWorkspace, workspaceBound,
   execution,
   witnessed,
   matrixField,
@@ -88,11 +89,11 @@ type Target = { audit?: Audit };
 type Cache = { key: string; family: string; verdict: Verdict };
 export type Reviews = { local?: number; calls: number; tokens: number; reused: number; cache: Cache[] };
 export const hash = (v: unknown) => digest(JSON.stringify(v));
-function hasFacts(v: Verdict) {
+function hasFacts(v: Verdict, run?: Audit["run"]) {
   return (
     Array.isArray(v.facts) &&
-    v.facts.length > 0 &&
-    v.facts.every((n) => Number.isInteger(n) && ((n >= 1 && n <= 8) || (n >= 11 && n <= 18))) &&
+    v.facts.some(n => n !== 9) &&
+    v.facts.every((n) => Number.isInteger(n) && ((n === 9 && workspaceBound(run)) || (n >= 1 && n <= 8) || (n >= 11 && n <= 18))) &&
     typeof v.observed === "string" &&
     !!v.observed.trim()
   );
@@ -114,7 +115,7 @@ export function accepted(a?: Audit) {
     (a.confidence === "high" || a.confidence === "supported") &&
     !!v && !needsExplicitReview(a) &&
     v.outcome === "met" &&
-    hasFacts(v) &&
+    hasFacts(v, a.run) &&
     (!v.edge || v.edge === "ordinary" || v.edge === "confirmed") &&
     ["primary", "alternative", "both"].includes(v.basis) &&
     (!v.concern || v.concern === "none" || v.concern === "speculation") &&
@@ -134,7 +135,7 @@ export function violated(a?: Audit) {
     a?.execution === "succeeded" &&
     a.authenticity === "observed" &&
     a.verdict.outcome === "violation" &&
-    hasFacts(a.verdict) &&
+    hasFacts(a.verdict, a.run) &&
     a.verdict.conclusion === "unsupported" &&
     !!a.verdict.rule &&
     !a.verdict.assumptions
@@ -323,7 +324,7 @@ function sameEvidence(a: Target, b: Target) {
   if (needsExplicitReview(a.audit)) return false;
   if (
     a.audit &&
-    (!a.audit.verdict.outcome || !hasFacts(a.audit.verdict)) &&
+    (!a.audit.verdict.outcome || !hasFacts(a.audit.verdict, a.audit.run)) &&
     a.audit.verdict.conclusion === "supported"
   )
     return false;
@@ -501,7 +502,7 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
     !outcome ||
     !outcomes.includes(outcome) ||
     !Array.isArray(facts) ||
-    !facts.length ||
+    !facts.some(n => n !== 9) ||
     facts.length > 16 ||
     !facts.every(
       (n) => Number.isInteger(n) && (Object.hasOwn(output, n) || Object.hasOwn(alternative?.output ?? {}, n)),
@@ -530,7 +531,7 @@ function checkedVerdict(v: Verdict, job: { edge: boolean; data: string }, rules:
         v.assumptions)) ||
     (v.edge && v.edge !== (backed ? "confirmed" : outcome === "violation" ? "violation" : "unclear")) ||
     (backed &&
-      (((v.basis === "primary" || v.basis === "both") && !facts.some((n) => n < 11)) ||
+      (((v.basis === "primary" || v.basis === "both") && !facts.some((n) => n <= 8)) ||
         (alternative && (v.basis === "alternative" || v.basis === "both") && !facts.some((n) => n >= 11))))
   ) {
     return {
@@ -1015,10 +1016,14 @@ export async function evaluateMethods(
             return text !== undefined && text.length <= 1600 && text !== text.trim() ? [{ file, text }] : [];
           })
         : [];
-    const output = numbered(source.output, 1);
+    const output: Record<number, unknown> = numbered(source.output, 1);
+    const workspaceRecord = sealed && !workers?.length ? workspaceComparison(project) : undefined;
+    const supplement = workspaceRecord && audit.run && r.contract && !alt
+      ? attachWorkspace(audit.run, project, r.contract) : undefined;
+    if (supplement) output[9] = supplement;
     const measured = directRead && factsFor?.(directRead.output);
     const data = JSON.stringify({
-      workspaceComparison: sealed && !workers?.length ? workspaceComparison(project) : undefined,
+      workspaceComparison: supplement ? undefined : workspaceRecord,
       ...(measured ? {measured:{bytes:measured.bytes, lines:measured.lines}} : {}),
       ...(history?.length && !batch && {recentTools:history,
         toolScope:"Historical observations, possibly incomplete. Strategy records the actual execution mode. Worker intervals prove worker overlap only. Published paths are the complete edits of that isolated assignment. Only exact=true confirms an exact invocation. Other labels can abbreviate a shell command. An exit describes the entire tool call, not each subcommand. Use as context alongside the current check. Compare complete named files directly, counting repeated rows individually. Verify the mapping from each field to its value. For unlabeled values use request order unless another order is specified. Swapped values are a mismatch. Do not infer success from an interruption or require a repeat merely because a successful launch preceded the current turn."}),
@@ -1113,7 +1118,7 @@ export async function evaluateMethods(
         continue;
       }
     }
-    const version = spec.protocol ? hash(["5.3", r.contract?.identity, audit.run?.qualification]) : "4AU-lines";
+    const version = spec.protocol ? hash(["5.3", r.contract?.identity, audit.run?.qualification, ...(supplement ? [audit.run?.workspaceDigest] : [])]) : "4AU-lines";
     const key = hash([version, r.revision, changed, inputs, data]);
     const pattern = hash([
       version,
@@ -1205,7 +1210,9 @@ export async function evaluateMethods(
 
         const citationGuide=spec.protocol
           ? "Required citation counts by case ID: "+JSON.stringify(counts)+". For each supported finding, every position needs a positive key from that case. Reuse keys. Zero means missing evidence and requires an unsupported or uncertain conclusion.\n" : "";
-        const keyGuide = citationGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";
+        const workspaceGuide = factKeys.some(keys => keys.includes(9))
+          ? "Where present, key 9 is Relay’s independent workspace observation. Cite it for edit scope alongside actual command output for behavior. Compare the restricted writer, events and changes together. Distinguish worker file edits from sandbox directory setup. Reject contrary evidence or gaps material to the requested scope. Never use 9 alone or as runtime evidence.\n" : "";
+        const keyGuide = citationGuide + workspaceGuide + "Allowed fact keys by case ID (zero-based array). A multiline value under one key is ONE fact. Cite that key even when explaining a gap. " + JSON.stringify(factKeys) + "\n";
         signal.throwIfAborted();
         state.calls++;
         if (s) s.calls++;

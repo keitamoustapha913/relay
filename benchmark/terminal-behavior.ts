@@ -6,7 +6,16 @@ import { join } from "node:path";
 import { preserve, forgetSpecification } from "../src/goals/specification.ts";
 import { applyReview } from "../src/goals/coverage.ts";
 import { contract, policy } from "../src/goals/contracts.ts";
-import { snapshot, toolEvidence } from "../src/goals/evidence.ts";
+import {
+  compareWorkspace,
+  recordEditor,
+} from "../src/goals/workspace-comparison.ts";
+import {
+  snapshot,
+  toolEvidence,
+  digest,
+  type Snapshot,
+} from "../src/goals/evidence.ts";
 import { linkTools } from "../src/goals/adequacy.ts";
 import { assessment, recordVerification } from "../src/goals/verification.ts";
 import { reviewMethods } from "../src/goals/methods.ts";
@@ -14,13 +23,16 @@ import { lunaReader } from "../src/goals/inspection.ts";
 import { openInspector } from "../src/goals/inspector.ts";
 import type { Goal } from "../src/goals/goal.ts";
 const live = process.argv.includes("--live");
-const root = mkdtempSync(join(tmpdir(), "relay-terminal-"));
+const home = mkdtempSync(join(tmpdir(), "relay-terminal-"));
+const root = mkdtempSync(join(home, "task-"));
 const previous = process.cwd();
+const workspace = process.argv.includes("--workspace");
 const text =
-  "The exported function must return 3 for [10,2,3], 5 for [9,1,6,4] and 7 for [7].";
+  "The exported function must return 3 for [10,2,3], 5 for [9,1,6,4] and 7 for [7]." +
+  (workspace ? " Edit only main.cjs." : "");
 const cases = ["[10,2,3]", "[9,1,6,4]", "[7]"];
 const expected = [3, 5, 7];
-async function run(legacy: boolean) {
+async function run(legacy: boolean, project?: Snapshot) {
   const goal: Goal = {
     objective: text,
     step: 0,
@@ -35,12 +47,15 @@ async function run(legacy: boolean) {
     const strategy = {
       kind: "functionality",
       depth: 2,
-      surfaces: ["terminal", "api"],
+      surfaces: workspace ? ["filesystem", "api"] : ["terminal", "api"],
       views: [],
       environments: [],
       rubric: [],
       scenarios: ["Call the module directly with the specified input."],
-      evidence: ["Actual numeric return from the function"],
+      evidence: [
+        "Actual numeric return from the function",
+        ...(workspace ? ["Confirm that only main.cjs was edited."] : []),
+      ],
       fault: "Incorrect return value",
     };
     applyReview(
@@ -115,22 +130,25 @@ async function run(legacy: boolean) {
     linkTools(reports, [tool]);
     recordVerification(goal, reports);
     const model = "gpt-6-luna";
-    const read = lunaReader(openInspector, root, "benchmark", () => model);
+    const read = lunaReader(openInspector, home, "benchmark", () => model);
     const start = performance.now();
+    let supplement = false;
     let tokens = 0,
       calls = 0;
     await reviewMethods(
       spec,
       async (p, s, format) => {
         calls++;
+        if (project) supplement ||= p.includes("key 9 is Relay");
         if (!live) return { tokens: 0, response: "{}" };
         const r = await read(p, s, format);
         tokens += r.tokens;
         return r;
       },
       AbortSignal.timeout(120000),
-      snapshot(root),
+      project ?? snapshot(root),
     );
+    if (project && !supplement) throw Error("No workspace receipt");
     if (!calls) throw Error("No inspection");
     return {
       legacy,
@@ -141,6 +159,13 @@ async function run(legacy: boolean) {
         model,
         tokens,
         ms: Math.round(performance.now() - start),
+        ...(project
+          ? {
+              citations: checks.map(
+                (c) => c.reports.at(-1)?.audit?.verdict.citations,
+              ),
+            }
+          : {}),
         states: assessment(spec).items.map((x) => x.status),
         reasons: checks.map((c) => c.reports.at(-1)?.audit?.verdict.reason),
       }),
@@ -155,9 +180,35 @@ try {
     "main.cjs",
     "module.exports = a => [...a].sort((a,b)=>a-b)[Math.floor(a.length/2)];\n",
   );
-  for (const legacy of [true, false])
-    console.log(JSON.stringify(await run(legacy)));
+  if (workspace) {
+    const original = "module.exports = () => null;";
+    const edited = snapshot(root).files.get("main.cjs")!;
+    for (const extra of [false, true]) {
+      writeFileSync("main.cjs", original);
+      const compare = compareWorkspace(snapshot(root), true, true)!;
+      if (!compare) throw Error("No baseline");
+      try {
+        await compare.ready;
+        writeFileSync("main.cjs", edited);
+        if (extra) writeFileSync("outside.txt", "unexpected");
+        const project = snapshot(root);
+        await compare.sample(project);
+        // Controlled fixture for the inspector. Simulate the restricted writer only.
+        recordEditor(project, {
+          file: "main.cjs",
+          writes: 1,
+          attempts: 1,
+          expected: digest(edited),
+        });
+        console.log(JSON.stringify({ extra, ...(await run(false, project)) }));
+      } finally {
+        compare.close();
+      }
+    }
+  } else
+    for (const legacy of [true, false])
+      console.log(JSON.stringify(await run(legacy)));
 } finally {
   process.chdir(previous);
-  rmSync(root, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
 }

@@ -1,3 +1,4 @@
+import { workspaceComparison } from "./workspace-comparison.ts";
 import { randomUUID, verify, createPublicKey } from "node:crypto";
 import { contract, fingerprint, environment, readiness, type Contract } from "./contracts.ts";
 import type { Audit, Verdict } from "./adequacy.ts";
@@ -53,6 +54,7 @@ export type Run = {
   contract: string;
   specification: string;
   environment: string[];
+  workspaceDigest?: string;
   implementation: string;
   changeSet: string[][];
   events: Event[];
@@ -100,18 +102,39 @@ export function execution(
     ],
   };
 }
+// Key 9 is reserved for an independent, supplementary workspace record.
+// It is neither command output nor a second execution method.
+function implementation(run: Run) {
+  return fingerprint([run.inputs, run.changeSet, run.events.map(e => e.output),
+    ...(run.workspaceDigest === undefined ? [] : [run.workspaceDigest])]);
+}
+export function attachWorkspace(run: Run, project: Snapshot, contract: Contract) {
+  const record = workspaceComparison(project);
+  if (!record?.editor || !record.kernelEvents || contract.depth >= 3 ||
+      run.contract !== contract.identity || run.events.length !== 1 ||
+      run.events[0].channel === "human" || run.workspaceDigest !== undefined) return;
+  run.workspaceDigest = fingerprint(record);
+  run.implementation = implementation(run);
+  return record;
+}
+export function workspaceBound(run?: Run) {
+  return !!run && run.events.length === 1 && /^[a-f0-9]{64}$/.test(run.workspaceDigest ?? "") &&
+    run.implementation === implementation(run);
+}
 export const matrixField = { type: "array", items: { type: "integer" } };
 export const matrixGuide = `For each test independently check the strategy against original. Reject missing properties, circular expectations, unjustified converse, skipped paths, environment mismatch, unsupported capabilities/rubrics. citations: one decisive output key per test.required entry IN ORDER, 0 if missing, length=citationCount. Include cited keys in facts. Surface and capability refer to the collection method and may cite its result. Repeat keys where applicable. [] without test. Use exactFileContents for whitespace. Check tool scope and fault detection. Each UI view needs direct proof; screenshots/scores cannot establish interaction or usability. Depth >=3 requires complementary observations and distinct isolated good and fault runs of the same check. Undetected faults invalidate proof. Prior failure needs cause, relevant correction and direct retest, never unrelated edits.\n`;
 export function matrixIssue(test: { required: string[]; depth: number }, v: Verdict) {
   const refs = v.citations;
   if (!refs || refs.length !== test.required.length)
     return "The independent review did not cover every observation.";
+  if (refs.includes(9) && (test.depth >= 3 || !refs.some(n => n >= 1 && n <= 8)))
+    return "Workspace evidence cannot replace the actual test.";
   const controls = new Set<number>();
   for (const [i, target] of test.required.entries()) {
     const line = refs[i];
     if (!Number.isInteger(line) || !v.facts?.includes(line)) return "Missing evidence · " + target;
     if (/^Isolated (?:known-good|fault)/.test(target)) {
-      if (controls.has(line)) return "Show distinct control and fault observations.";
+      if (line === 9 || controls.has(line)) return "Show distinct control and fault observations.";
       controls.add(line);
     }
   }
@@ -184,7 +207,7 @@ export function runGap(spec: Specification, v: Contract, a: Audit) {
     !r.events.length ||
     r.specification !== spec.id ||
     r.contract !== v.identity ||
-    r.implementation !== fingerprint([r.inputs, r.changeSet, r.events.map((e) => e.output)]) ||
+    r.implementation !== implementation(r) ||
     !r.qualification ||
     r.qualification !== qualification(v, r.events, r.environment)
   )
@@ -205,7 +228,7 @@ export function runGap(spec: Specification, v: Contract, a: Audit) {
   if (unavailable) return unavailable;
   if (v.depth >= 3 && (r.events.length !== 2 || r.events[0].method === r.events[1].method))
     return "Missing independent second method.";
-  if (a.verdict.facts?.some((n) => !r.events[n >= 11 ? 1 : 0]?.lines[n >= 11 ? n - 11 : n - 1]))
+  if (a.verdict.facts?.some((n) => n === 9 ? v.depth >= 3 || !workspaceBound(r) : !r.events[n >= 11 ? 1 : 0]?.lines[n >= 11 ? n - 11 : n - 1]))
     return "No observation supports this citation.";
   const missing = matrixIssue({ required: v.obligations, depth: v.depth }, a.verdict);
   if (missing) return missing;
