@@ -1,4 +1,4 @@
-import { parseVisual, renderVisual, type Visual } from "./visual.ts";
+import { layoutLine, messageLines, type Speaker, type TranscriptLine } from "./messages.ts";
 import { enterScreen } from "./screen.ts";
 import { readKeys } from "./mouse.ts";
 import type { Key } from "node:readline";
@@ -7,7 +7,7 @@ import { stdin, stdout, detach } from "./io.ts";
 import { localFile, pasteGoalInput } from "../goals/goal-input.ts";
 import { setDisplay } from "./output.ts";
 import { PassThrough, Writable } from "node:stream";
-import { accent, bold, cells, clean, clip, header, highlight, pad, rule, splitLine, withScrollbar, wrap, type Status } from "./ui.ts";
+import { accent, bold, cells, clip, header, highlight, pad, rule, withScrollbar, wrap, type Status } from "./ui.ts";
 
 const commands = [
   ["/goal", "Start a goal", "Work"],
@@ -76,9 +76,9 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
   let offset = 0;
   let page = 1;
   let messageWidth = 0;
-  const history: (string | Visual)[] = [];
-  function layout(line: string | Visual) {
-    return typeof line === "string" ? splitLine(line, messageWidth) : ["", ...renderVisual(line, messageWidth), ""];
+  const history: TranscriptLine[] = [];
+  function layout(line: TranscriptLine) {
+    return layoutLine(line, messageWidth);
   }
   let transcript: string[] = [];
   function prompt(info: Status, usage: string, initial: boolean) {
@@ -88,14 +88,9 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     return interactive ? "› " : "";
   }
 
-  function append(message: string, redraw = true) {
+  function append(message: string, who?: Speaker, redraw = true) {
     welcome = false;
-    let fenced = false;
-    const lines = message.split("\n").map(raw => {
-      const line = clean(raw.replaceAll("\t", "    "));
-      if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
-      return fenced ? line : parseVisual(line) ?? line;
-    });
+    const lines = messageLines(message, who);
     history.push(...lines);
     if (messageWidth) {
       const added = lines.flatMap(layout);
@@ -114,7 +109,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     // Rebuild the scrollback in one pass. Each reply has its own code fences.
     messageWidth = 0;
     for (const {who,text} of messages) {
-      append(who === "You" ? "› " + text : "\n" + who + "\n" + text, false);
+      append(text, who, false);
     }
     draw();
   }
@@ -363,7 +358,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     blocks.clear();
     const selected = options.find(([name, , id], i) => (!id && name === answer) || String(i + 1) === answer);
     options = [];
-    if (interactive && line.value) append("› " + (selected?.[0] ?? line.value));
+    if (interactive && line.value) append(selected?.[0] ?? line.value, "You");
     else if (interactive) draw();
     return selected?.[2] ?? selected?.[0] ?? answer;
   }
