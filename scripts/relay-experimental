@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Resolve a link installed in ~/.local/bin without changing the caller's project.
+root="$(node -p 'require("node:path").resolve(require("node:fs").realpathSync(process.argv[1]), "../..")' "$0")"
+exec node "$root/src/agent.ts" "$@"

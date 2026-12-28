@@ -630,3 +630,9 @@ See [selective working context](docs/working-context.md) for memory recall, foll
 See [planning and execution efficiency](docs/execution-efficiency.md) for the opt-in 5BC and 5BD settings and the benchmark comparison.
 
 **Experimental continuous execution (5BE)** — Start with `RELAY_CONTINUOUS=1 npm start`, choose an autonomous goal and approve the plan as usual. Relay records work as it happens and reuses live step reports. A successful command alone never confirms a requirement. [How it works and benchmark results](docs/continuous-execution.md). Normal startup keeps 5BB.
+
+## Working beside stable Relay
+
+This worktree keeps the experimental requirement engine and benchmark suite. Run `npm ci` here, then link `scripts/relay-experimental` from your personal bin directory. The launcher uses this checkout while keeping your current project directory. Run `relay` for the stable workflow. Use separate chats and avoid concurrent edits to the same files.
+
+The stable branch intentionally removed code already in our common Git history. Before reintegrating research, test on a new branch from current main. Review the restoration commit, reapply the desired components explicitly, and reconcile later changes from this branch. A normal merge alone may leave deleted components absent.
