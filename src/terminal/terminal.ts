@@ -29,7 +29,8 @@ const commands = [
   ["/model", "Choose model and reasoning effort"],
   ["/permissions", "Change what Relay can access"],
   ["/reports", "Read saved progress reports"],
-  ["/tokens", "See token use by model"],
+  ["/tokens", "See context space and session usage"],
+  ["/tokens details", "See model usage and saved history"],
   ["/exit", "End this session"],
 ];
 const permissions = [
@@ -219,6 +220,8 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     if (activity && !menu.length && detach) hint = "Ctrl+D Detach · relay attach"+(agent === "default" ? "" : " "+agent)+" to return";
     if (!menu.length && share?.notice) hint = share.notice;
     else if (kind === "commands" && !menu.length && share && width >= cells(hint) + cells(tokens) + 22 && !fix) hint += "   Ctrl+Y Copy last";
+    if (!menu.length && !activity && !offset && !share?.notice && !fix &&
+        cells(hint) + cells(tokens) + 2 > width && cells(tokens) + 12 <= width) hint = "/ Commands";
     const footer = cells(hint) + cells(tokens) + 2 <= width ? pad(hint, width - cells(tokens)) + tokens : clip(hint, width);
     const prefix = longLabel ? "› " : label;
     const space = width - cells(prefix);

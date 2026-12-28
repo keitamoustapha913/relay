@@ -172,7 +172,7 @@ Parallel work uses separate temporary copies with workspace permissions. It skip
 
 Adaptive asks each model to group related file reads and checks, reuse results while they still apply, and skip repeated attempts with unavailable tools. Required checks still need evidence. Parallel builders start from one shared scan of the project, each in a separate folder. When only one step can run at a time, consecutive steps with the same allowed files can share an assignment.
 
-Use Tab and the arrow keys to inspect step results. You can send corrections while work runs. Press Ctrl+C to pause and use `/goal resume` to continue. `/goal status` shows time spent planning and executing, time when two builders ran together, work assignments, and tokens by role. One assignment can involve several model requests. Use `/tokens` to see the recorded request count for each model and role across the session. Reused input counts toward token totals. The times exclude waiting for plan approval.
+Use Tab and the arrow keys to inspect step results. You can send corrections while work runs. Press Ctrl+C to pause and use `/goal resume` to continue. `/goal status` shows time spent planning and executing, time when two builders ran together, work assignments, and tokens by role. One assignment can involve several model requests. Use `/tokens` to compare current context space with the cumulative session total shown in the footer. Use `/tokens details` to see recorded request counts by model and role when available. Reused input counts toward token totals. The times exclude waiting for plan approval.
 
 ## Repository layout
 

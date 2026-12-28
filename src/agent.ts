@@ -4,6 +4,7 @@ import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
 import { parseVisual, visualGuide } from "./terminal/visual.ts";
+import { sessionLabel, tokenReport } from "./terminal/tokens.ts";
 import { reportChoice } from "./terminal/report-menu.ts";
 import { outcome, restoredMessages, reportDetails, reportsForDisplay } from "./terminal/outcome.ts";
 import { Activity, readReports } from "./terminal/activity.ts";
@@ -991,7 +992,8 @@ relay --version        Show the installed version`);
       if (backend==="agents") info.remaining="?";
       const remaining = info.remaining;
       const count = (value?: number) => value?.toLocaleString("en-US") ?? (thread.id ? "?" : "0");
-      const tokens = count(backend==="agents" ? apiTokens : sessionTotal()) + " tokens";
+      const total = sessionTotal() ?? (thread.id ? undefined : 0);
+      const tokens = sessionLabel(total);
       if (conversation.warning) { terminalOutput.error(conversation.warning); conversation.warning = ""; }
       const label = prompt(info, tokens, welcome && !initial);
       let task = initial || await ask(label, "commands");
@@ -1089,7 +1091,27 @@ relay --version        Show the installed version`);
         } catch { terminalOutput.error("Could not read the reports for this conversation."); }
         continue;
       }
-      if (task === "/tokens") {
+      if (/^\/tokens(?:\s|$)/.test(task)) {
+        const option = task.slice("/tokens".length).trim();
+        if (option && option !== "details") {
+          terminalOutput.log("Use /tokens or /tokens details.");
+          continue;
+        }
+        if (interactive || option) {
+          const report = tokenReport({total, remaining, context, usage,
+            agents: backend === "agents" ? data().read().models ?? {} : undefined}, !!option);
+          let history = "";
+          if (option) {
+            const replay = data().history(conversation.messages);
+            const size = replay.length ? Math.ceil(Buffer.byteLength(JSON.stringify(replay)) / 1024) : 0;
+            history = "\n## Saved history\n" + conversation.messages.length + " saved messages · " +
+              replay.length + " replay entries · " + size + " KiB before SDK formatting";
+          }
+          terminalOutput.message("Report", report + history);
+          continue;
+        }
+        // Keep the existing plain output for scripts.
+
         const replay=data().history(conversation.messages);
         const bytes=Buffer.byteLength(JSON.stringify(replay));
         terminalOutput.log("Relay history:",conversation.messages.length,"saved messages ·",

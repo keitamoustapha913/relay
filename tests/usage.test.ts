@@ -1,3 +1,4 @@
+import { sessionLabel, tokenReport } from "../src/terminal/tokens.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -64,4 +65,29 @@ test("isolated builders count once, including after a fresh start", async t => {
     assert.equal(stats?.rows.get("Builder · luna")?.total,220);
     assert.equal(stats?.rows.get("Builder · luna")?.requests,2);
   }
+});
+
+
+test("session totals count cached input once and stay separate from the current context", () => {
+  const usage = emptyUsage();
+  for (const line of [...turn("a","One"), ...turn("b","Two")]) recordUsage(usage, line);
+  const info = { total:220, remaining:"89%", usage, context:{used:110,limit:1000} };
+  const summary = tokenReport(info);
+  assert.match(summary, /89% context left.*110 of 1,000/);
+  assert.match(summary, /220 tokens processed.*2 model requests/);
+  assert.match(summary, /Uncached input · 40\n- Reused input · 160\n- Generated output · 20/);
+  assert.doesNotMatch(summary, /same-model|replay entries/);
+  assert.match(tokenReport(info,true), /Other · same-model/);
+  assert.equal(sessionLabel(info.total), "220 tokens this session");
+});
+
+test("unknown context and missing cache counts are not reported as zero", () => {
+  assert.match(tokenReport({remaining:"?"}), /No usage data available/);
+  assert.match(tokenReport({remaining:"100%",total:0}), /No tokens recorded/);
+  const fallback = tokenReport({remaining:"90%", total:110, context:{used:100,limit:1000,input:100,output:10}});
+  assert.match(fallback,/Input · 100/);
+  assert.doesNotMatch(fallback,/Reused input/);
+  const agents = {remaining:"?",total:42,agents:{"test-model":42}};
+  assert.match(tokenReport(agents),/unavailable[\s\S]*Agents · Session total[\s\S]*42 tokens/);
+  assert.match(tokenReport(agents,true),/test-model · 42 tokens/);
 });
