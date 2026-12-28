@@ -4,7 +4,8 @@ import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
 import { parseVisual, visualGuide } from "./terminal/visual.ts";
-import { outcome, restoredMessages, reportDetails, reportTitle, reportsForDisplay } from "./terminal/outcome.ts";
+import { reportChoice } from "./terminal/report-menu.ts";
+import { outcome, restoredMessages, reportDetails, reportsForDisplay } from "./terminal/outcome.ts";
 import { Activity, readReports } from "./terminal/activity.ts";
 import { randomUUID } from "node:crypto";
 import { output as terminalOutput } from "./terminal/output.ts";
@@ -1080,7 +1081,7 @@ relay --version        Show the installed version`);
           if (!reports.length) terminalOutput.log("No reports yet in this conversation.");
           else if (!interactive) for (const r of reports) terminalOutput.log(r.title, r.text);
           else {
-            const rows = reports.map((r,i) => [new Date(r.time).toLocaleTimeString("en-GB"), reportTitle(r), String(i+1)]);
+            const rows = reports.map(reportChoice);
             const choice = await ask("Reports › ", rows, "", true);
             const report = reports[Number(choice)-1];
             if (report) terminalOutput.message("Report", reportDetails(report));

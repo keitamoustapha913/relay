@@ -1,3 +1,4 @@
+import { ReportMenu } from "./report-menu.ts";
 import { layoutLine, messageLines, type Speaker, type TranscriptLine } from "./messages.ts";
 import { enterScreen } from "./screen.ts";
 import { readKeys } from "./mouse.ts";
@@ -52,7 +53,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
   rl.once("close", () => { closed = true; });
   let kind: string | string[][] = "";
   let options: string[][] = [];
-  let reportMenu = false;
+  let reportMenu: ReportMenu | undefined;
   let focusLines = 0;
   let choices: string[][] = [];
   let index = 0;
@@ -131,13 +132,18 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     if (kind === "commands" && query.startsWith("/")) {
       choices = commands.filter(([name]) => name.startsWith(query));
     } else if (options.length) {
-      choices = options.filter(([name, text, id], i) =>
+      if (reportMenu) {
+        const exact = options.find(row => row[2] === query);
+        choices = exact ? [exact] : options.filter(row => row.some(field => field.toLowerCase().includes(query)));
+        if (!choices.length && limit > 0) return [" " + clip("No matching reports. Edit the filter or press Esc.", width)];
+      } else choices = options.filter(([name, text, id], i) =>
         query === String(i + 1) || (id ? text.toLowerCase().includes(query) : name.toLowerCase().startsWith(query)));
     }
     if (!choices.length || limit < 1) return [];
     index = Math.min(index, choices.length - 1);
+    if (reportMenu) return reportMenu.rows(choices, index, width, limit);
     const groups = kind === "commands" && choices.length === commands.length && limit >= commands.length + 3;
-    const descriptions = !reportMenu && options.length && choices.length * 2 <= limit
+    const descriptions = options.length && choices.length * 2 <= limit
       ? choices.map(([, text]) => wrap(text, width - 6, 2)) : [];
     const stacked = descriptions.length > 0 && width >= 25 &&
       descriptions.reduce((n, lines) => n + lines.length + 1, 0) <= limit;
@@ -201,7 +207,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     const fix = kind === "commands" && correction(rl.line);
     if (menu.length) {
       hint = kind === "commands" ? "↑↓ Move   Tab Complete   Enter Choose   Esc Back" : "↑↓ Move    Enter Choose    Esc Back";
-      if (reportMenu) hint = "↑↓ Select   Enter Read full report   Esc Back";
+      if (reportMenu) hint = "↑↓ Select   Wheel / PgUp PgDn Scroll   Type to filter   Enter Details   Esc Back";
       if (width < cells(hint)) hint = kind === "commands" ? "↑↓ Move  Tab Fill  Enter OK  Esc Back" : "↑↓ Move  Enter OK  Esc Back";
     } else if (fix) {
       hint = "Tab to correct to " + fix;
@@ -288,6 +294,12 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
       draw();
       return;
     }
+    if (reportMenu && choices.length && key.name &&
+        (wheel || ["pageup", "pagedown", "home", "end"].includes(key.name) ||
+         (key.shift && (direction === "up" || direction === "down")))) {
+      index = reportMenu.scroll(key.name);
+      return draw();
+    }
     if (wheel || (key.shift && (direction === "up" || direction === "down"))) {
       const lines = wheel ? 3 : 1;
       offset = Math.max(0,offset + (direction === "up" ? lines : -lines));
@@ -346,7 +358,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
 
   async function ask(prompt: string, picker: string | string[][] = "", current = "", reports = false): Promise<string | undefined> {
     kind = picker;
-    reportMenu = reports;
+    reportMenu = reports ? new ReportMenu() : undefined;
 
     options = Array.isArray(picker) ? picker : picker === "permissions" ? permissions : [];
     index = Math.max(0, options.findIndex(([name]) => name === current));
@@ -367,6 +379,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     }
     if (allowPaste) stdout.write("\x1b[?2004l");
     kind = "";
+    reportMenu = undefined;
     const answer = line.value?.replace(/\[Pasted text \d+\]/g, (label: string) => blocks.get(label) ?? label).trim();
     blocks.clear();
     const selected = options.find(([name, , id], i) => (!id && name === answer) || String(i + 1) === answer);

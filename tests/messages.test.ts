@@ -96,7 +96,7 @@ test("reports open at the beginning and scroll to the full ending without echoin
   const terminal = createTerminal();
   try {
     client.resize(44, 12);
-    const selection = terminal.ask("Reports › ", [["07:14:52","Task complete","1"]], "", true);
+    const selection = terminal.ask("Reports › ", [["07:14:52","Task complete","1","Complete","Finished","Task complete"]], "", true);
     client.input.write("\r");
     assert.equal(await selection, "1");
     assert.doesNotMatch(screen, /You › 07:14:52/);
@@ -104,5 +104,63 @@ test("reports open at the beginning and scroll to the full ending without echoin
     assert.match(screen, /First line/);
     client.input.write("\x1b[F");
     assert.match(screen, /Last line/);
+  } finally { terminal.close(); }
+});
+
+test("report selection previews distinct actions, filters on checks and keeps original numbering", async () => {
+  const { reportChoice, ReportMenu } = await import("../src/terminal/report-menu.ts");
+  const base = { time: 1, title: "Step 2 · Save tasks.", run: "r", step: 2 };
+  const choices = [
+    { ...base, text: "Added saving. Check · Saved a draft." },
+    { ...base, text: "Verified reload. Check · Confirmed in Firefox." },
+    { ...base, step: undefined, title: "Progress", text: "Fixed the warning.\nRetesting." },
+  ].map(reportChoice);
+  for (const width of [12, 32, 52, 80, 118]) {
+    const rows = new ReportMenu().rows(choices, 1, width, 12);
+    assert.ok(rows.length <= 12 && rows.every(row => cells(row) <= width + 2));
+  }
+  let screen = "";
+  const client = remoteTerminal(data => { screen = strip(data); }, () => {});
+  const terminal = createTerminal();
+  try {
+    client.resize(84, 22);
+    const selection = terminal.ask("Reports › ", choices, "", true);
+    assert.match(screen, /Step 2[^\n]*\n +Added saving/);
+    assert.match(screen, /Step 2[^\n]*\n +Verified reload/);
+    assert.match(screen, /Update[^\n]*\n +Fixed the warning/);
+    assert.match(screen, /Saved a draft/);
+    client.input.write("\x1b[B");
+    assert.match(screen, /Confirmed in Firefox/);
+    client.input.write("firefox");
+    assert.doesNotMatch(screen, /Added saving/);
+    client.input.write("\r");
+    assert.equal(await selection, "2");
+  } finally { terminal.close(); }
+});
+
+test("the reports list scrolls through every line of an oversized report without clipping", async () => {
+  const { reportChoice } = await import("../src/terminal/report-menu.ts");
+  const first = "First sentence. " + "Long description. ".repeat(50) + "Final detail.";
+  const options = [first, "Last entry."].map((text, i) =>
+    reportChoice({time:1, run:"saved", title:"Progress", text}, i));
+  let screen = "";
+  const client = remoteTerminal(data => { screen = strip(data); }, () => {});
+  const terminal = createTerminal();
+  try {
+    client.resize(46, 13);
+    const selection = terminal.ask("Reports › ", options, "", true);
+    assert.match(screen, /First sentence/);
+    assert.doesNotMatch(screen, /…|Last entry/);
+    client.input.write("\x1b[<65;4;4M");
+    assert.doesNotMatch(screen, /First sentence/);
+    for (let i = 0; i < 6; i++) client.input.write("\x1b[6~");
+    assert.match(screen, /Final detail\./);
+    assert.match(screen, /Last entry\./);
+    assert.doesNotMatch(screen, /…/);
+    client.input.write("\x1b[H");
+    assert.match(screen, /First sentence/);
+    client.input.write("\x1b[F");
+    client.input.write("\r");
+    assert.equal(await selection, "2");
   } finally { terminal.close(); }
 });
