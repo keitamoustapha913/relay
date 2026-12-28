@@ -17,7 +17,7 @@ export type Mode = {
 function workflow(goal: Goal) {
   if (goal.adaptive) return "Adaptive";
   if (goal.pair) return goal.pair.optimized ? "Optimized Planner + Builder" : "Planner + Builder";
-  return goal.autonomous ? "Autonomous" : "Default";
+  return goal.autonomous ? "Single model" : "Default";
 }
 
 export function chatMode(saved?: Goal, work?: Work): Mode {

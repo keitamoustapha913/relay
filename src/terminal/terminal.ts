@@ -11,6 +11,15 @@ import { setDisplay } from "./output.ts";
 import { PassThrough, Writable } from "node:stream";
 import { accent, bold, cells, clip, header, highlight, pad, rule, withScrollbar, wrap, type Status } from "./ui.ts";
 
+const goalHint = "All modes run autonomously. For modes 2–5, approve the plan once.";
+const goalModes = [
+  ["Default", "One model starts without plan approval."],
+  ["Single model", "One model plans, builds and checks its work."],
+  ["Planner + Builder", "The planner reviews each builder report and assigns the next step."],
+  ["Optimized Pair", "The builder follows the plan with fewer planner check-ins."],
+  ["Adaptive", "Relay chooses one model, a pair or two independent builders."],
+];
+
 const commands = [
   ["/goal", "Start a goal", "Work"],
   ["/pair", "Plan and build one task"],
@@ -186,7 +195,9 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
       else if (inputMode && (kind === "commands" || kind === "review")) indicator.push(" " + modeLine(inputMode, width));
     }
     const room = Math.max(0, height - top.length - question.length - indicator.length - 3);
-    const menu = menuRows(width, room);
+    const heading = kind === "goalModes" && room > 1
+      ? wrap(goalHint, width, room - 1).map(line => " " + accent(line)) : [];
+    const menu = [...heading, ...menuRows(width, room - heading.length)];
     const live = activity?.rows(width, Math.min(activity.expanded ? room : 10, room - menu.length - 2)).map(row => " " + row) ?? [];
     const available = room - menu.length - live.length;
     page = Math.max(1, available - 1);
@@ -375,7 +386,8 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     } else kind = picker;
     reportMenu = reports ? new ReportMenu() : undefined;
 
-    options = Array.isArray(picker) ? picker : picker === "permissions" ? permissions : [];
+    options = Array.isArray(picker) ? picker : picker === "permissions" ? permissions : picker === "goalModes" ? goalModes : [];
+    if (!interactive && picker === "goalModes") console.log(goalHint);
     index = Math.max(0, options.findIndex(([name]) => name === current));
     if (!interactive) options.forEach(([name, text], i) => console.log(i + 1, name, text));
     if (!closed) {

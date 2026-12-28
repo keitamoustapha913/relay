@@ -871,18 +871,12 @@ relay --version        Show the installed version`);
     let paired = optimized || /^pair(?:\s|$)/i.test(command);
     let autonomous = /^autonomous(?:\s|$)/i.test(command);
     if (!command) {
-      const modeChoice = await ask("Goal mode › ", [
-        ["Default", "Start right away with one model."],
-        ["Autonomous", "Approve once, then let one model finish."],
-        ["Planner + Builder", "One plans and reviews. One builds and tests."],
-        ["Optimized pair", "Two models with shorter reports between them."],
-        ["Adaptive","Approve one plan. Use one model, a pair, or two independent builders."],
-      ]);
-      if (!modeChoice || !/^(default|adaptive|autonomous|optimized pair|planner \+ builder)$/i.test(modeChoice)) return;
-      adaptive = modeChoice === "Adaptive";
-      optimized = modeChoice === "Optimized pair";
-      paired = optimized || modeChoice === "Planner + Builder";
-      autonomous = modeChoice.toLowerCase() === "autonomous";
+      const modeChoice = (await ask("Goal mode › ", "goalModes"))?.toLowerCase();
+      if (!modeChoice || !["default","adaptive","single model","autonomous","optimized pair","planner + builder"].includes(modeChoice)) return;
+      adaptive = modeChoice === "adaptive";
+      optimized = modeChoice === "optimized pair";
+      paired = optimized || modeChoice === "planner + builder";
+      autonomous = modeChoice === "single model" || modeChoice === "autonomous";
     } else if (autonomous || paired || adaptive) command = command.slice(adaptive ? 8 : paired ? 4 : 10).trim();
     if (adaptive) paired = true;
     const pair = paired ? await choosePair(optimized) : undefined;

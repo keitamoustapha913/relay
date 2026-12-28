@@ -61,3 +61,21 @@ test("the mode stays above the draft and the status command is selectable",async
     assert.equal(await reply,"/status");
   } finally {terminal.close();}
 });
+
+test("the goal picker explains autonomy and keeps the workflow choices distinct", async () => {
+  let screen = "";
+  const client = remoteTerminal(frame => { screen = strip(frame); }, () => {});
+  const terminal = createTerminal();
+  try {
+    client.resize(80,24);
+    for (const [key, name] of [["2","Single model"],["3","Planner + Builder"],["4","Optimized Pair"]]) {
+      const reply = terminal.ask("Goal mode › ", "goalModes");
+      assert.match(screen, /All modes run autonomously/);
+      assert.match(screen.replace(/\s+/g," "), /For modes 2–5, approve the plan once/);
+      assert.ok(screen.includes(name));
+      client.input.write(key + "\r");
+      assert.equal(await reply, name);
+    }
+    assert.equal(goalMode({...goal,pair:undefined}).detail, "Single model");
+  } finally { terminal.close(); }
+});

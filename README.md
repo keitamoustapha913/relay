@@ -32,7 +32,7 @@ Relay starts with Codex using your ChatGPT sign-in. Type `/backend` to choose be
 
 ## Stable and experimental workflows
 
-The stable release uses the original goal loop. Choose Default to start immediately, or Autonomous to review the plan and type `approve` once. Relay works through the checklist and reports how it checked the result.
+All `/goal` modes run autonomously. **Default** starts immediately. With **Single model**, **Planner + Builder**, **Optimized Pair** or **Adaptive**, review the plan and type `approve` once. Relay works through the steps without waiting for approval between them. It can still pause if it needs your help. The shortcut `/goal autonomous` still selects Single model.
 
 The separate [experimental branch](https://github.com/keitamoustapha913/relay/tree/experimental/verification) contains specification analysis, independent inspection, verification protocols and research benchmarks. To run it beside a source checkout of stable Relay:
 
