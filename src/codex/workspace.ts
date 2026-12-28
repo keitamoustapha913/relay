@@ -16,7 +16,7 @@ type Last = {
 export function workspace(home: string, cwd = process.cwd(), name = "default") {
   const folder = realpathSync(cwd);
   const records = join(home, "terminal-goals");
-  const dir = join(records, "workspaces");
+  const dir = join(records, "stable-workspaces");
   const named = name !== "default";
   const hash = (key:string)=>createHash("sha256").update(key).digest("hex");
   const path = join(dir,hash(named ? JSON.stringify([folder,name]) : folder)+".json");
@@ -46,7 +46,7 @@ export function workspace(home: string, cwd = process.cwd(), name = "default") {
       return {session, last};
     }
     // Before workspace tracking, Relay saved messages, goals and reports by thread ID.
-    const session = sessions.filter(s => [".messages.jsonl",".json",".reports.jsonl"]
+    const session = sessions.filter(s => !existsSync(join(records,s.id+".json")) && [".messages.jsonl",".reports.jsonl"]
       .some(ext => existsSync(join(records,s.id+ext)))).sort((a,b) => b.updatedAt-a.updatedAt)[0];
     if (session) return {session};
   }

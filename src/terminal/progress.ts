@@ -1,6 +1,3 @@
-import {line as requirementLine} from "../goals/continuous.ts";
-import {assessment,counts as verificationCounts} from "../goals/verification.ts";
-import {stepContext,explain} from "../goals/governing.ts";
 import { parseVisual, renderVisual } from "./visual.ts";
 import { enterScreen } from "./screen.ts";
 import { planningStep, reviewStep, readBuiltSteps, recordResult } from "../pair/pair-board.ts";
@@ -9,7 +6,7 @@ import { stdin, stdout } from "./io.ts";
 import { stripVTControlCharacters } from "node:util";
 import type { ThreadItem } from "@openai/codex-sdk";
 import type { Messages } from "../goals/goal-turn.ts";
-import { goalTitle, type Goal } from "../goals/goal.ts";
+import type { Goal } from "../goals/goal.ts";
 
 export function addChat(messages: Messages, who: "You" | "Agent", text: string) {
   const clean = stripVTControlCharacters(text).replace(/\s+/g, " ").trim();
@@ -24,15 +21,11 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   messages.hasVisual ??= messages.chat.some(m => m.who === "Agent" && !!parseVisual(m.text));
   const started = messages.started ??= Date.now();
   const live = stdout.isTTY && stdin.isTTY;
-  const checkpoint=goal.reconciled??goal.note;
-  let now = goal.reconciled?.next || goal.status === "continue" && checkpoint?.next || "Reviewing your goal and checking where to start.";
-  let done = checkpoint?.verified || "Nothing checked yet.";
-  if (!summarizing && checkpoint?.verified) messages.onProgress?.(goal.reconciled?"reconciled":"checkpoint");
-  let left = checkpoint?.remaining || "Check the result against your goal.";
+  let now = goal.status === "continue" && goal.note?.next || "Reviewing your goal and checking where to start.";
+  let done = goal.note?.verified || "Nothing checked yet.";
+  let left = goal.note?.remaining || "Check the result against your goal.";
   let activity = "";
 
-  // Checkpoints replace the panel. Compute once instead of on each keystroke.
-  const checks=goal.specification?.verification?assessment(goal.specification):undefined;
   const state = goal.autonomous;
   const pair = goal.pair;
   if (pair && !summarizing) {
@@ -61,17 +54,14 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   }
   const checked = new Set<number>();
   state?.evidence?.forEach((value, i) => { if (value) checked.add(i + 1); });
-  const held=(n:number)=>state?.execution?.hold&&!state.execution.hold.allowed.includes(n)&&!checked.has(n);
-  let active = summarizing ? 0 : pair?.step ?? (state?.review ? 0 : steps.findIndex((_, i) => !checked.has(i + 1)&&!held(i+1)) + 1);
+  let active = summarizing ? 0 : pair?.step ?? (state?.review ? 0 : steps.findIndex((_, i) => !checked.has(i + 1)) + 1);
   if (messages.running) active=messages.running[0];
-  const rechecking = new Set(goal.specification?.changes?.flatMap(c=>!c.verified&&c.plan===state?.approved?c.steps.filter(s=>s.evidence).map(s=>s.step):[]));
   const reports = new Map<number, { action: string; check: string }>();
   if (ordinary && !summarizing) active = reviewing ? steps.length : board?.active ?? 1;
   if (board) for (const [step, result] of Object.entries(board.results)) {
     checked.add(Number(step));
     reports.set(Number(step), result);
   }
-  const summaries = new Map<number,string[]>();
   let planBottom = 0;
   let planPage = 1;
 
@@ -121,19 +111,12 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const selected = messages.selectedStep ?? Math.max(0, active - 1);
     const details = messages.detailTop !== undefined;
     let hint = ordinary ? `Checklist · ${checked.size}/${steps.length} done` : `Approved plan · ${checked.size}/${steps.length} checked`;
-    if(state?.plan?.stepRoots?.[selected]?.length && !summaries.has(selected)){
-      const c=stepContext(goal,[selected+1]);
-      if(c)summaries.set(selected,explain(c,false));
-    }
-    const summary=summaries.get(selected);
-    const linked = state?.plan?.stepRules?.[selected]?.length;
-    if (summary && linked && !messages.readingPlan) hint += " · " + linked + (linked === 1 ? " rule" : " rules");
     if (details) {
       const n = selected + 1;
       const report = reports.get(n);
       const action = report?.action || board?.built[n] || state?.actions?.[selected];
       const check = checked.has(n) && (report?.check || state?.evidence?.[selected]);
-      const status = held(n)?"Waiting for your answer":(messages.running?.includes(n) ?? n === active) ? (state?.review ? "Checking" : "In progress") : checked.has(n) ? "Done" : board?.built[n] ? "Built, not checked" : "Still left";
+      const status = (messages.running?.includes(n) ?? n === active) ? (state?.review ? "Checking" : "In progress") : checked.has(n) ? "Done" : board?.built[n] ? "Built, not checked" : "Still left";
       hint = `Step ${n} · Esc back · ↑↓ scroll · ${status}`;
       const section = (label: string, value: string) => {
         lines.push(accent(label), ...wrap(value, width));
@@ -143,18 +126,12 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       const saved = feed?.byStep.get(n);
       if (saved && checked.has(n) && !action) section("Progress report", saved.text);
       section(ordinary ? "Task step" : "Approved step", steps[selected]);
-      if(checks){
-        const ids=state?.plan?.stepRules?.[selected];
-        const items=checks.items.filter(i=>ids?.includes(i.check.requirement));
-        if(items.length)section("Required checks",items.map(i=>i.check.id+" · "+i.status+" · "+i.check.expected).join("\n"));
-      }
-      if(summary)section("Rules for this step",summary.join("\n"));
     } else {
       if (messages.readingPlan) hint = "↑↓ Select a step · Enter Details";
       for (const [i, step] of steps.entries()) {
         const n = i + 1;
         const current = messages.running?.includes(n) ?? n === active;
-        const label = held(n)?"! Wait":current ? (state?.review ? "› Check" : "› Now") : checked.has(n) ? "✓ Done" : rechecking.has(n) ? "↻ Check" : board?.built[n] ? "· Built" : "○ Left";
+        const label = current ? (state?.review ? "› Check" : "› Now") : checked.has(n) ? "✓ Done" : board?.built[n] ? "· Built" : "○ Left";
         const focus = messages.readingPlan && selected === i;
         const prefix = (messages.readingPlan ? (focus ? "▶ " : "  ") : "") + label.padEnd(8) + n + ". ";
         const text = step.replace(/^\d+[.)]\s+/, "");
@@ -254,16 +231,9 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const put = (text: string) => rows.push(cells(text) > width ? clip(text, width) : text);
     if (messages.status && height >= 14) header(messages.status, width).forEach(put);
     if (height >= 20) put(rule(width));
-    const goalLines = board ? [] : wrap(goalTitle(goal), width, height >= 22 ? 2 : 1);
+    const goalLines = board ? [] : wrap(goal.objective, width, height >= 22 ? 2 : 1);
     goalLines.forEach(line => put(bold(line)));
     put(accent(stageLabel));
-    if(checks?.items.length&&height>=18&&!messages.fullChat)put(accent(goal.continuous?.rows.length?clip(requirementLine(goal.continuous),width):width>=68?verificationCounts(checks):
-      "Built "+checks.built+"/"+checks.required.length+" · Checks "+checks.passed+"/"+checks.items.length+" · Failed "+checks.failed));
-    if(checks&&height>=21&&!messages.fullChat){
-      const stale=checks.gaps.filter(i=>i.status==="outdated").length;
-      const joint=checks.items.filter(i=>i.check.workflow);
-      if(stale||joint.length)put(accent([stale?stale+" checks need updating":"",joint.length?"Combined checks "+joint.filter(i=>i.status==="passed").length+"/"+joint.length:""].filter(Boolean).join(" · ")));
-    }
     const detail = messages.detailTop !== undefined;
     const compact = height < 20;
     const quiet = Math.floor((Date.now() - changed) / 1000);
@@ -275,17 +245,15 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       messages.readingPlan ? (detail ? "Esc Back" : "Enter Details") : "↑↓ Scroll",
       !messages.readingPlan && width >= 51 ? "Enter Send" : ""].filter(Boolean).join(width < 45 ? " " : "   ");
     const tokens = (messages.tokens?.toLocaleString("en-US") ?? "?") + " tokens";
-    const pairedCounts = messages.roles && (pair || goal.adaptive)
+    const counts = messages.roles && (pair || goal.adaptive)
       ? `Planner ${messages.roles.Planner.toLocaleString("en-US")}   Builder ${messages.roles.Builder.toLocaleString("en-US")}` : "";
-    const reviewed = messages.roles?.Inspector ?? goal.specification?.inspection?.tokens;
-    const counts = [pairedCounts, reviewed ? "Inspector " + reviewed.toLocaleString("en-US") : ""].filter(Boolean).join("   ");
     const footer = [pad(counts, width - cells(tokens)) + bold(tokens), rule(width), keys];
     if (counts && cells(counts) + cells(tokens) + 1 > width) {
       footer[0] = counts;
       footer.unshift(bold(tokens));
     }
     if (compact) footer.splice(footer.length - 2, 1);
-    const notice = messages.share?.notice || messages.notice || (height>=16 && messages.recorded ? clip(messages.recorded(),width):"");
+    const notice = messages.share?.notice || messages.notice;
     if (notice) footer.unshift(notice);
     const available = () => height - rows.length - footer.length - 1;
     const add = (label: string, value: string) => {
@@ -325,7 +293,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
         const previous = board.recent.filter(line => line !== now);
         if (!previous.length || available() >= 7) {
           put(accent("Your request"));
-          wrap(goalTitle(goal), width, previous.length ? 2 : Math.min(4, available() - 1)).forEach(put);
+          wrap(goal.objective, width, previous.length ? 2 : Math.min(4, available() - 1)).forEach(put);
           if (previous.length) put("");
         }
         if (previous.length && available() >= 2) {
@@ -356,7 +324,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     stdout.on("resize", draw);
     draw();
   }
-  else console.log(`Step ${goal.step + 1} · Your goal: ${goalTitle(goal)}\nDoing now: ${now}\nFinished: ${done}\nStill left: ${left}`);
+  else console.log(`Step ${goal.step + 1} · Your goal: ${goal.objective}\nDoing now: ${now}\nFinished: ${done}\nStill left: ${left}`);
   const timer = live ? setInterval(draw, 500) : undefined;
 
   function update(item: ThreadItem, completed: boolean) {
@@ -396,15 +364,11 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
         addChat(messages, "Agent", reply?.[1] || item.text);
       }
       if (current || (plain && !reply)) now = current?.[1] || item.text.replace(/^Report:.*$/gim, "").trim() || now;
-      const finished = item.text.match(/^Finished:[ \t]*(.+)/im)?.[1]?.trim();
-      if (finished && completed) {
-        const placeholder=/^(?:(?:nothing|none)(?: (?:checked|verified|completed|done))?(?: (?:yet|so far))?|not yet|—|-)[.!…]*$/i.test(finished);
-        if (!placeholder) done=finished;
-        if (!summarizing) messages.onProgress?.(placeholder?"placeholder-ignored":"commentary");
-      }
+      done = item.text.match(/^Finished: *(.+)/im)?.[1] || done;
       left = item.text.match(/^Left: *(.+)/im)?.[1] || left;
       activity = "";
       if (current && completed) {
+        const finished = item.text.match(/^Finished: *(.+)/im)?.[1]?.trim();
         if (finished && !/^(?:nothing|none|—|-|not yet)/i.test(finished)) note(finished);
         else if (current[1] && !/^Result /im.test(item.text)) note(current[1]);
       }

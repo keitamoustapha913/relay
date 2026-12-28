@@ -1,8 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { decodeRecord, encodeRecord, damaged } from "../goals/record.ts";
-import { restoreGoal, type Goal } from "../goals/goal.ts";
+import { type Goal } from "../goals/goal.ts";
 
 export type Work = {
   kind: "goal" | "pair" | "prompt";
@@ -17,7 +16,7 @@ export type Work = {
 
 export function projectKey(home: string, cwd = process.cwd(), name = "default") {
   return createHash("sha256")
-    .update(JSON.stringify([resolve(home), realpathSync(cwd), ...(name === "default" ? [] : [name])]))
+    .update(JSON.stringify(["stable",resolve(home), realpathSync(cwd), ...(name === "default" ? [] : [name])]))
     .digest("hex")
     .slice(0, 32);
 }
@@ -27,8 +26,9 @@ function runId(work:Work){
 }
 
 export function checkpoints(home: string, cwd = process.cwd(), name = "default") {
-  const dir = join(home, "terminal-goals", "recovery");
-  const slot = projectKey(home, cwd, name);
+  const dir = join(home, "terminal-goals", "stable-recovery");
+  const root = realpathSync(cwd);
+  const slot = projectKey(home, root, name);
   const file = join(dir, slot + ".json");
   function list(): Work[] {
     let raw: string;
@@ -38,25 +38,17 @@ export function checkpoints(home: string, cwd = process.cwd(), name = "default")
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
       throw e;
     }
-    const { data:{suspended=[],...latest}, legacy } = decodeRecord<Work & {suspended?:Work[]}>("recovery:" + slot, raw);
-    return [latest,...suspended].map(data=>{
-      if (data.goal) {
-        restoreGoal(data.goal, legacy);
-        if (data.phase === "done" && data.goal.status !== "done")
-          data.phase = data.goal.status === "blocked" ? "blocked" : "paused";
-      }
-      return data;
-    });
+    const {suspended=[],...latest}=JSON.parse(raw) as Work & {suspended?:Work[]};
+    return [latest,...suspended];
   }
   function write([latest,...suspended]:Work[]) {
     if(!latest)return rmSync(file,{force:true});
     mkdirSync(dir,{recursive:true,mode:0o700});
     const tmp = file+"."+randomUUID();
-    writeFileSync(tmp,encodeRecord("recovery:"+slot,{...latest,suspended:suspended.length?suspended:undefined}),{mode:0o600,flush:true});
+    writeFileSync(tmp,JSON.stringify({...latest,suspended:suspended.length?suspended:undefined}),{mode:0o600,flush:true});
     renameSync(tmp,file);
   }
   function save(work:Work){
-    if(work.goal?.specification?.integrityIssue) throw Error(damaged);
     const id=runId(work);
     const others=list().filter(old=>{
       if(old.phase==="done")return false;
@@ -94,7 +86,7 @@ export function describeWork(work: Work | undefined, live = false) {
           blocked: "Needs attention",
         }[work.phase];
   const goal = work.goal;
-  const note = goal?.reconciled ?? goal?.note;
+  const note = goal?.note;
   return [
     state + " · " + work.kind,
     work.request.slice(0, 180),

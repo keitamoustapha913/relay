@@ -38,7 +38,7 @@ test("goal display adapts to resizing, supports history and details, and restore
     out.write = data => {events += data;screen = strip(data);return true};
     const messages = {activity:new Activity("test",()=>null),chat:Array.from({length:40},(_,i)=>({who:"You",text:"Chat line "+i})),
       draft:"Draft", tokens:42, status:{model:"Luna · medium",access:"workspace",name:"Daily",remaining:"80%"}};
-    const panel = liveProgress({objective:"Test goal", step:0, specification:{inspection:{tokens:12}}, autonomous:{approved:true,
+    const panel = liveProgress({objective:"Test goal", step:0, autonomous:{approved:true,
       plan:{steps:["First","Second","Third"]}, evidence:["Passed"]}},messages);
     try {
       assert.match(screen, /Right now/);
@@ -75,8 +75,6 @@ test("goal display adapts to resizing, supports history and details, and restore
       for(const width of [40,56,96]){
         out.columns = width; out.emit("resize");
         assert.equal(screen.includes("Right now"), width===96);
-        assert.match(screen, /Inspector 12/);
-        assert.match(screen, /42 tokens/);
         assert.match(screen, /Ctrl\\+C Pause/);
         assert.match(screen, /Message › Draft/);
         const lines=screen.split("\\r\\n");
@@ -242,20 +240,4 @@ test("the draft stays below menus and scrolling output, including after resizing
     assert.equal(await answer, "/permissions");
     term.close();
   `], { cwd: import.meta.dirname, stdio:["pipe","pipe","inherit"]});
-});
-
-test("resumed goals retain verified progress across placeholders and allow real corrections",()=>{
-  const output=execFileSync(process.execPath,["--input-type=module","-e",`
-    import {liveProgress} from "../src/terminal/progress.ts";
-    const panel=liveProgress({objective:"Collect pages",status:"paused",step:1,
-      reconciled:{verified:"Pages 1 through 2 are recorded in receipts.jsonl."}},
-      {chat:[],draft:"",onProgress:s=>console.log("source",s)});
-    for(const text of ["Nothing yet","None","Not yet.","Nothing checked yet.","Receipt 2 is invalid"]){
-      panel.update({type:"agent_message",id:text,phase:"commentary",text:"Now: Checking receipts\\nFinished: "+text+"\\nLeft: Verify results"},true);
-    }
-    panel.stop();
-  `],{cwd:import.meta.dirname,encoding:"utf8"});
-  assert.equal(output.match(/Finished: Pages 1 through 2/g)?.length,5);
-  assert.equal(output.match(/source placeholder-ignored/g)?.length,4);
-  assert.match(output,/Finished: Receipt 2 is invalid/);
 });

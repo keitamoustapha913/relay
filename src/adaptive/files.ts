@@ -22,9 +22,6 @@ function snapshot(root: string, targets: string[] = [], preflight = false) {
       const file = join(dir, entry.name);
       if (!safeFile(file)) {
         if (targets.length || preflight) continue;
-        // The sandbox creates empty mount points for protected metadata.
-        if (!dir && [".git", ".codex", ".agents", ".aws"].includes(file) &&
-            entry.isDirectory() && !readdirSync(join(root, file)).length) continue;
         throw new Error("Unexpected output in a builder copy: " + file);
       }
       if (entry.isDirectory()) {
@@ -61,11 +58,6 @@ export function canCopy(root = process.cwd()) {
   }
 }
 
-export function clearWorkerDrafts(approved?: string) {
-  if (!approved) return;
-  for (const index of [0, 1]) rmSync(approved + ".worker-" + index, { force: true });
-}
-
 export function projectCopy(root = process.cwd()) {
   return projectCopies(1, root)[0];
 }
@@ -91,39 +83,7 @@ export function projectCopies(count: number, root = process.cwd()) {
         }
         return { root, before, edits };
       }
-      // Keep interrupted edits private and unverified until the whole batch passes.
-      function draft(path: string, assignment: string, allowed: string[]) {
-        const key = createHash("sha256").update(JSON.stringify([root, assignment, [...before].sort()])).digest("hex");
-        return {
-          save() {
-            const files = Array.from(changes(allowed).edits, ([file, data]) => [file, data.toString("base64")]);
-            if (!files.length) return rmSync(path, { force: true });
-            const tmp = path + "." + randomUUID();
-            try {
-              writeFileSync(tmp, JSON.stringify({ key, files }), { flag: "wx", mode: 0o600 });
-              renameSync(tmp, path);
-            } finally {
-              rmSync(tmp, { force: true });
-            }
-          },
-          restore() {
-            if (!lstatSync(path, { throwIfNoEntry: false })) return false;
-            const saved = JSON.parse(readFileSync(path, "utf8"));
-            if (saved.key !== key) return false;
-            const edits = new Map<string, Buffer>();
-            for (const [file, data] of saved.files) {
-              if (!allowed.includes(file)) throw new Error("Unapproved draft output: " + file);
-              edits.set(file, Buffer.from(data, "base64"));
-            }
-            publish([{ root: cwd, before, edits }]);
-            return true;
-          },
-          clear: () => rmSync(path, { force: true }),
-        };
-      }
-      // Compare against the immutable input snapshot, before restoring drafts.
-      const matchesInput = (file:string, hash:string) => before.get(file)===hash;
-      return { cwd, close, changes, draft, matchesInput };
+      return { cwd, close, changes };
     });
   } catch (error) {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });

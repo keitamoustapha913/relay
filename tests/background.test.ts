@@ -20,7 +20,7 @@ test("recovery keeps the last private checkpoint per folder", t => {
   assert.match(describeWork(store.read()),/Interrupted/);
   assert.match(describeWork(store.read(),true),/Running/);
   assert.equal(checkpoints(home,home).read(),undefined);
-  const file = join(home,"terminal-goals","recovery",projectKey(home)+".json");
+  const file = join(home,"terminal-goals","stable-recovery",projectKey(home)+".json");
   assert.equal(statSync(file).mode & 0o777,0o600);
   store.save({...work,phase:"paused"});
   assert.match(describeWork(store.read()),/Paused/);

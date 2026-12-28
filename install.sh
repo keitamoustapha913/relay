@@ -43,7 +43,7 @@ install_relay() (
   npm ci --omit=dev --ignore-scripts --no-audit --no-fund
   node node_modules/@openai/codex/bin/codex.js --version
   node src/agent.ts --version
-  chmod +x scripts/relay scripts/inspect-codex.mjs
+  chmod +x scripts/relay
   node scripts/check-idle.mjs
   local old
   old=$(readlink "$base/current" || true)

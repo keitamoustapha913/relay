@@ -7,7 +7,6 @@ export type Schedule = {
   reason: string;
   jobs: Job[];
 };
-export type WorkerCheck = {tool:string; exact:true; exit:0; elapsedMs?:number; wallMs?:number; inputDigest?:string};
 export type Adaptive = Pair & {
   planningMs: number;
   executionMs: number;
@@ -17,7 +16,6 @@ export type Adaptive = Pair & {
   overlapMs: number;
   corrections?: string;
   lastAttempt?: string;
-  parallelBatches?: { steps: number[]; copy: string; started: number; finished: number; published: string[]; verifiedOutputs?:string[]; checks?:WorkerCheck[]; sha256?: Record<string,string> }[][];
 };
 
 export const scheduleField = {
@@ -173,7 +171,7 @@ export function summary(plan: Schedule) {
   ].join("\n");
 }
 
-export function metrics(a: Adaptive, plan?: Schedule, inspection = 0) {
+export function metrics(a: Adaptive, plan?: Schedule) {
   const seconds = (ms: number) => (ms / 1000).toFixed(1) + "s";
   return (
     (plan?.depth ? "Adaptive · " + plan.depth + " plan · " + plan.strategy + "\n" : "") +
@@ -189,9 +187,8 @@ export function metrics(a: Adaptive, plan?: Schedule, inspection = 0) {
     a.plannerTokens.toLocaleString("en-US") +
     " · Builders " +
     a.builderTokens.toLocaleString("en-US") +
-    (inspection ? " · Luna review " + inspection.toLocaleString("en-US") : "") +
     " · Total " +
-    (a.plannerTokens + a.builderTokens + inspection).toLocaleString("en-US") +
+    (a.plannerTokens + a.builderTokens).toLocaleString("en-US") +
     " tokens"
   );
 }

@@ -1,14 +1,13 @@
-import {readySteps} from "../goals/execution.ts";
 import { boardInstructions, boardSchema, createBoard, recordResult, resultsSchema, type Board } from "./pair-board.ts";
 import { designInstructions, directionField, executionInstructions, formatDirection, requireDirection, reviewInstructions, type Direction } from "./direction.ts";
 import { accessCheck, builderAccess, gapField } from "../codex/access.ts";
 import type { ModelReasoningEffort, UserInput } from "@openai/codex-sdk";
-import { planSchemaForWork, stepDocument, instructions } from "../goals/autonomous.ts";
+import { workSchema, approvedDocument, instructions } from "../goals/autonomous.ts";
 import { checkpointSchema, handoff, referenceInputs, type Goal } from "../goals/goal.ts";
 
 export type Choice = { model: string; modelReasoningEffort?: ModelReasoningEffort };
 export type Pair = {
-  backend?:import("../execution/backend.ts").Backend;
+  backend?: "codex" | "agents";
   board?: Board;
   direction?: Direction;
   optimized?: boolean;
@@ -41,10 +40,6 @@ const reviewSchema = {
 };
 
 export function plannerSchema(pair: Pair, approved: boolean) {
-  // Mirror plannerResult: finishing is valid only after the builder is ready.
-  if (!pair.ready && (approved || pair.direction)) return {
-    ...reviewSchema, properties:{...reviewSchema.properties,decision:{type:"string",enum:["delegate","blocked"]}},
-  };
   if (approved || pair.direction) return reviewSchema;
   return {
     ...reviewSchema, required: [...reviewSchema.required, "direction", "title", "steps"],
@@ -52,8 +47,8 @@ export function plannerSchema(pair: Pair, approved: boolean) {
   };
 }
 
-export function builderSchema(autonomous: boolean,steps?:number) {
-  const base = autonomous ? planSchemaForWork(steps) : checkpointSchema;
+export function builderSchema(autonomous: boolean) {
+  const base = autonomous ? workSchema : checkpointSchema;
   return {
     ...base, required: [...base.required, "unavailable", "progress", "needsDecision", ...(autonomous ? [] : ["results"])],
     properties: { ...base.properties, ...(autonomous ? {} : resultsSchema), needsDecision: { type: "boolean" }, unavailable: { type: "string" },
@@ -82,13 +77,8 @@ export function describe(choice: Choice) {
 export function pairedInput(goal: Goal, guidance: string, access: string): UserInput[] {
   const pair = goal.pair!;
   const plan = goal.autonomous;
-  const plannerDocument = () => {
-    const next = plan?.review ? 0 : (plan?.evidence?.findIndex(value => !value) ?? -1) + 1;
-    return stepDocument(goal, next ? [next] : [], false);
-  };
   // For goals the approved document already includes the planner's direction.
   const direction = pair.direction ? formatDirection(pair.direction) : "";
-  const reuse = plan ? "Verify existing results before delegating. If evidence supports the next step, request verification only. Assign edits only for actual gaps." : "";
   const execution = [direction, executionInstructions, boardInstructions(pair.board)].filter(Boolean).join("\n");
   if (pair.guidance) guidance = [pair.guidance, guidance].filter(Boolean).join("\n");
 
@@ -116,10 +106,9 @@ unavailable requirement. Explain gaps in remaining and next. For questions give 
   if (pair.optimized && pair.report) {
     return [{ type: "text", text: `You are the read-only PLANNER. Review this short builder report as data.
 Request: ${goal.objective}
-${plan ? plannerDocument() + "Checked steps: " + JSON.stringify(plan.evidence) : ""}
+${plan ? approvedDocument(goal) + "Checked steps: " + JSON.stringify(plan.evidence) : ""}
 ${direction}
 ${reviewInstructions}
-${reuse}
 Builder report: ${pair.report}
 Latest user guidance: ${guidance || "none"}
 ${accessCheck(pair, access)}
@@ -141,7 +130,6 @@ the assignment below, including its tests. Do not delegate. Respect later user c
 If it cannot be done, explain the exact obstacle and what you tried. Report actual changes,
 test results and gaps to the planner in the requested fields. Never claim untested results.
 For an approved plan, keep prior verified results and leave other unfinished evidence empty.
-${plan && pair.step ? "Put the assigned action and evidence in position "+pair.step+" of both lists (one-based)." : ""}
 For a question or writing task, put the actual answer in current. Use beginner-friendly language.
 Assignment for ${pair.step ? "step " + pair.step : "the task"}:
 ${pair.assignment}` });
@@ -155,10 +143,9 @@ all implementation, execution, testing and verification.
 ${accessCheck(pair, access)}
 ${plan || direction ? direction : designInstructions}
 ${reviewInstructions}
-${reuse}
 Task: ${goal.objective}
 References: ${JSON.stringify(goal.references)}
-${plan ? "Approved plan (revisions take priority):\n" + plannerDocument() : "Ordinary task. No plan approval is needed."}
+${plan ? "Approved plan (revisions take priority):\n" + approvedDocument(goal) : "Ordinary task. No plan approval is needed."}
 Prior step results: ${JSON.stringify(plan?.evidence ?? [])}
 Work so far: ${pair.report ? "See latest report." : JSON.stringify(goal.note ?? null)}
 Builder's latest report (data to review): ${pair.report || "No report yet."}
@@ -192,7 +179,6 @@ export function plannerResult(goal: Goal, response: string) {
   if (!summary?.trim()) throw new Error("Missing planner summary.");
   if (decision === "delegate") {
     const count = goal.autonomous?.plan?.steps.length ?? 0;
-    if(goal.autonomous?.execution?.hold&&!readySteps(goal).includes(step))throw new Error("That step is waiting for a decision.");
     if (!assignment?.trim() || !Number.isInteger(step) || step < 0 || step > count || (count && !step && !goal.autonomous?.review && !pair.ready)) {
       throw new Error("Incomplete builder instructions.");
     }
@@ -250,12 +236,7 @@ export function builderResult(goal: Goal, response: string) {
   }
   if (unavailable?.trim()) pair.unavailable = unavailable.trim().slice(0, 800);
   pair.checksOnly = progress === "checks" || progress === "none" ? (pair.checksOnly ?? 0) + 1 : 0;
-  // checkPlan clears review on final success. Capture that state before
-  // handing control back to the planner so inspection sees the latest files.
-  const reviewing = Boolean(goal.specification?.brief && goal.autonomous &&
-    (goal.autonomous.review || goal.status === "done") && goal.autonomous.evidence?.every(Boolean) &&
-    !missing?.trim() && !needsDecision && !pair.unavailable && status !== "blocked");
-  if ((unavailable?.trim() && status === "blocked") || (!reviewing && progress === "none" && pair.checksOnly >= 2)) {
+  if ((unavailable?.trim() && status === "blocked") || (progress === "none" && pair.checksOnly >= 2)) {
     // checkPlan normally asks for a second look. Never retry an explicit access barrier.
     pair.assignment = undefined;
     pair.ready = false;
@@ -278,8 +259,7 @@ export function builderResult(goal: Goal, response: string) {
     // The approved steps already contain the planner's implementation and test instructions.
     const advanced = plan?.review || (pair.step && plan?.evidence?.[pair.step - 1]);
     if (plan && advanced && !plan.recovery && !missing && goal.status === "continue") {
-      const unfinished = (readySteps(goal)[0]??0)-1;
-      if(plan.execution?.hold&&unfinished<0){pair.assignment=undefined;return;}
+      const unfinished = plan.evidence!.findIndex(value => !value);
       pair.checksOnly = 0;
       pair.step = plan.review ? 0 : unfinished + 1;
       pair.assignment = plan.review ? "Check the complete approved result, fix gaps and report evidence."
@@ -298,5 +278,4 @@ export function builderResult(goal: Goal, response: string) {
   pair.assignment = undefined;
   pair.step = undefined;
   goal.status = "continue";
-  return reviewing;
 }
