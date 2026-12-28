@@ -65,7 +65,27 @@ test("a running prompt survives disconnect and reconnect, then stops on request"
   const first = await attach();
   for (let i=0; i<100 && !checkpoints(home).read(); i++) await new Promise(resolve=>setTimeout(resolve,50));
   assert.match(control("status"),/Connected.*Running.*Demo/);
-  first.destroy();
+  const candidate = () => createConnection(join(home,".relay","run",projectKey(home)+".sock"));
+  async function request(socket: ReturnType<typeof candidate>, takeover=false) {
+    socket.write(JSON.stringify({op:"attach",confirm:true,takeover,cols:100,rows:30})+"\n");
+    const [frame] = await once(socket,"data");
+    return frame.toString().split("\n")[0];
+  }
+  const declined = candidate();
+  assert.equal(await request(declined),"CONFIRM");
+  declined.destroy();
+  assert.ok(!first.destroyed);
+  const pending = candidate(), next = candidate();
+  assert.equal(await request(pending),"CONFIRM");
+  assert.equal(await request(next),"CONFIRM");
+  const replaced = once(first,"close");
+  assert.equal(await request(next,true),"READY");
+  await replaced;
+  // An old confirmation cannot displace the newly connected terminal.
+  assert.equal(await request(pending,true),"CONFIRM");
+  pending.destroy();
+  assert.match(control("status"),/Connected.*Running.*Demo/);
+  next.destroy();
   assert.match(control("status"),/Detached.*Running/);
   assert.throws(()=>execFileSync(process.execPath,["scripts/check-idle.mjs"],{env,stdio:"pipe"}),/Close open Relay/);
   const second = await attach();

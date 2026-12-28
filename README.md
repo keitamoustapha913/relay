@@ -93,6 +93,7 @@ Start a prompt, goal, `/pair` or `/lean` in an interactive terminal. Once work s
 | Command | What happens |
 | --- | --- |
 | `relay status` | Check whether work is running, waiting, interrupted or finished |
+| `relay` | If another terminal is connected, type **y** and press Enter to take over. Press Enter alone to leave it connected. |
 | `relay attach` | Return to the live screen, taking over from another terminal if connected |
 | `relay stop` | Request a stop and save progress. Changes already made remain in place |
 | `relay recover` | Review interrupted work and choose whether to continue |

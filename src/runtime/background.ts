@@ -109,6 +109,7 @@ async function serve(path:string, home:string, main:Main, args:string[], name:st
       client = undefined;
       if (!active) finish();
     });
+    let offered: Socket | undefined;
     const lines = createInterface({input:socket});
     lines.on("error",()=>socket.destroy());
     lines.on("line",line=>{
@@ -124,6 +125,11 @@ async function serve(path:string, home:string, main:Main, args:string[], name:st
           if (stopTask) stopTask();
           else channel.input.write("\x03");
         } else if (msg.op === "attach") {
+          // Consent applies only to the terminal that was connected when we asked.
+          if (client && msg.confirm && !msg.hasArgs && (!msg.takeover || offered !== client)) {
+            offered = client;
+            return socket.write("CONFIRM\n");
+          }
           if (client && !msg.takeover) return socket.end("Already connected. Run relay attach"+suffix+" to switch terminals.\n");
           if (started && msg.hasArgs) return socket.end("A session is active. Run relay attach"+suffix+" first.\n");
           client?.end();
@@ -180,10 +186,12 @@ async function start(args:string[],name:string,mode="interactive",env=process.en
   child.unref();
 }
 
-function attach(socket:Socket, takeover:boolean, hasArgs:boolean,suffix:string) {
+function attach(socket:Socket, explicit:boolean, hasArgs:boolean,suffix:string) {
   const {stdin,stdout} = process;
   const send = (msg:object) => {if (socket.writable) socket.write(JSON.stringify(msg)+"\n");};
   const resize = () => send({op:"resize",cols:stdout.columns,rows:stdout.rows});
+  const request = (takeover:boolean) => send({op:"attach",takeover,confirm:!hasArgs && !explicit,hasArgs,cols:stdout.columns,rows:stdout.rows});
+  let prompt: ReturnType<typeof createInterface> | undefined;
   let detaching = false;
   const keys = (data:Buffer) => {
     detaching = data.length === 1 && data[0] === 4;
@@ -197,15 +205,34 @@ function attach(socket:Socket, takeover:boolean, hasArgs:boolean,suffix:string) 
     prefix += chunk;
     const end = prefix.indexOf("\n");
     if (end < 0) return;
+    if (prefix.slice(0,end) === "CONFIRM") {
+      prefix = "";
+      const rl = prompt = createInterface({input:stdin,output:stdout});
+      let accepted = false;
+      rl.once("SIGINT",()=>rl.close());
+      rl.once("close",()=>{
+        prompt = undefined;
+        if (accepted) request(true);
+        else socket.end();
+      });
+      stdout.write("This Relay session is open in another terminal.\n");
+      rl.question("Take over here and disconnect the other terminal? [y/N] ",answer=>{
+        accepted = /^(y|yes)$/i.test(answer.trim());
+        rl.close();
+      });
+      return;
+    }
     if (prefix.slice(0,end) !== "READY") { stdout.write(prefix); socket.end(); return; }
     leave = enterScreen();
     stdin.setRawMode(true);
     stdin.on("data",keys);
+    stdin.resume();
     stdout.on("resize",resize);
     stdout.write(prefix.slice(end+1));
     prefix = "";
   });
   socket.on("close",()=>{
+    prompt?.close();
     if (!leave) return;
     stdout.off("resize",resize);
     stdin.off("data",keys);
@@ -214,7 +241,7 @@ function attach(socket:Socket, takeover:boolean, hasArgs:boolean,suffix:string) 
     leave();
     if (detaching) console.log("Disconnected. Use relay status"+suffix+" to check work or relay attach"+suffix+" to return.");
   });
-  send({op:"attach",takeover,hasArgs,cols:stdout.columns,rows:stdout.rows});
+  request(explicit);
 }
 
 export async function startAgent(home:string, value:string, prompt:string, readOnly=false,key?:string,model?:string,effort?:string) {
