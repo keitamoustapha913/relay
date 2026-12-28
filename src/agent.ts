@@ -401,7 +401,7 @@ relay --version        Show the installed version`);
   }
 
   function showPlan(goal: Goal) {
-    terminalOutput.log(documentText(goal));
+    terminalOutput.message("Relay", documentText(goal));
     const overview = goal.autonomous?.plan?.overview;
     if (interactive && Array.isArray(overview)) {
       const line = ["Visual: flow", "Plan at a glance", ...overview].join(" | ");
@@ -784,7 +784,8 @@ relay --version        Show the installed version`);
       if (messages.chat.length) {
         terminalOutput.log("Recent chat");
         for (const line of messages.chat.slice(-6)) {
-          if (line.who === "Agent" && parseVisual(line.text)) terminalOutput.log(line.text);
+          if (interactive) terminalOutput.message(line.who === "You" ? "You" : "Relay", line.text);
+          else if (line.who === "Agent" && parseVisual(line.text)) terminalOutput.log(line.text);
           else terminalOutput.log(line.who + ":", line.text);
         }
       }
@@ -1238,7 +1239,7 @@ async function runTask(
 ) {
   const label = (text: string) => interactive ? accent(text) : text;
   if (!interactive) terminalOutput.log(label("Working…"));
-  const instructions = interactive ? visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. Do not change the requested final format." : "";
+  const instructions = interactive ? visualGuide + "\nFor substantial tasks only, give short plain-language commentary as you work. At major milestones, discoveries, fixes or blockers, send a commentary line starting Report: explaining what changed, why it matters, what you checked and what comes next in up to 60 words. Never include secrets. For longer explanations, separate ideas with blank lines and use short headings, lists for steps, and fenced code where useful. Keep simple replies brief. Do not change the requested final format." : "";
   let preview="";
   const events=adapter.run({prompt:task,instructions,history,
     sandbox:options.sandboxMode,folder},signal);
@@ -1280,8 +1281,7 @@ async function runTask(
         terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
       }
       if (item.phase !== "commentary") conversation.add("Relay",item.text,undefined,paid);
-      if (interactive) terminalOutput.log("\n" + label("Relay"));
-      terminalOutput.log(item.text);
+      terminalOutput.message("Relay", item.text);
     }
   }
 }

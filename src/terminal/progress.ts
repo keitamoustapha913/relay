@@ -1,4 +1,5 @@
-import { parseVisual, renderVisual } from "./visual.ts";
+import { layoutLine, messageLines } from "./messages.ts";
+import { parseVisual } from "./visual.ts";
 import { enterScreen } from "./screen.ts";
 import { planningStep, reviewStep, readBuiltSteps, recordResult } from "../pair/pair-board.ts";
 import { accent, bold, cells, clip, done as completedStyle, header, highlight, pad, rule, withScrollbar, wrap } from "./ui.ts";
@@ -9,8 +10,8 @@ import type { Messages } from "../goals/goal-turn.ts";
 import type { Goal } from "../goals/goal.ts";
 
 export function addChat(messages: Messages, who: "You" | "Agent", text: string) {
-  const clean = stripVTControlCharacters(text).replace(/\s+/g, " ").trim();
-  if (!clean) return;
+  const clean = stripVTControlCharacters(text).replace(/\r\n?/g, "\n").trimEnd();
+  if (!clean.trim()) return;
   messages.record?.(who,text);
   messages.chat.push({ who, text: clean });
   messages.saveChat?.();
@@ -161,15 +162,8 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     }
     while (wrapped < messages.chat.length) {
       const { who, text } = messages.chat[wrapped++];
-      const visual = who === "Agent" && parseVisual(text);
-      if (visual) {
-        history.push(...renderVisual(visual,columns-3));
-        continue;
-      }
-      const color = who === "You" ? accent : completedStyle;
-      const lines = wrap(text, columns - 10);
-      lines.forEach((line, i) => history.push(
-        color((i ? "" : who).padEnd(7)) + line));
+      const lines = messageLines(text, who === "You" ? "You" : "Relay", true);
+      history.push(...lines.flatMap(line => layoutLine(line, Math.max(2, columns - 3))));
     }
     page = space;
     const bottom = Math.max(0, history.length - page);
