@@ -154,7 +154,7 @@ Saved sessions are associated with the working directory. Relay stores its goal 
 
 ## Reviewing goal results
 
-Relay shows implementation and verification separately. For example, an app can be complete while browser checks are restricted by permissions. Relay uses the saved summary, blocker and evidence to identify verification gaps. If the result is ambiguous, review it with `/goal status`.
+Relay shows implementation and verification separately. For example, an app can be complete while browser checks are restricted by permissions. New Delegate goals use the Director’s structured assessment. Older records and other modes use the saved summary, blocker and evidence to identify verification gaps. If the result is ambiguous, review it with `/goal status`.
 
 When Relay offers `/goal accept`, choose `/goal resume` to continue checking or `/goal accept` to close the goal with those gaps. Acceptance is final for that goal. The original evidence and limitations stay in the report. Acceptance runs locally without calling a model, changing permissions or marking outstanding checks as passed. Use `approve` during plan review to begin work.
 
@@ -166,6 +166,12 @@ On the Codex backend, type `/delegate` to choose a Director and an Executor. The
 - From normal chat, `/delegate <task>` runs one request and leaves normal chat selected. Delegate chat can edit immediately within the current workspace. The Executor has no network access and respects read-only mode.
 - Choose **Delegate** in `/goal` or type `/goal delegate <task>`. Inspection is read-only until you type `approve`. Use `/goal resume` to return to a saved plan or paused goal.
 - Use `/reports` to inspect the exchanges and `/tokens details` to see usage by role and model.
+
+### Delegate goal completion
+
+For `/goal delegate`, an approved fallback can satisfy a required outcome when an optional check is unavailable. For example, if the plan allows checking HTML with Node when a browser is unavailable, Relay can show **Goal completed with limitations**. The report lists the fallback result and the rendering checks that remain unverified. If you specifically require a real browser check, that check remains mandatory.
+
+The Director reports implementation, verification, required checks and overall outcome separately. Relay checks these fields against one another, requires evidence for each completed step and matches the quoted fallback to the approved plan. Missing mandatory checks keep the goal open. Failed checks cannot be accepted as successful. An inconsistent assessment pauses the goal for review with `/goal resume`. Only you can use `/goal accept` to close eligible work with recorded gaps.
 
 ## Adaptive goals
 

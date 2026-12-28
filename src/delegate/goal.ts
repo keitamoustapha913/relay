@@ -8,7 +8,32 @@ function schema(properties: Record<string,object>) {
 }
 
 export const proposal = schema({understanding:string,steps:strings,needs:strings});
-export const result = schema({summary:string, evidence:strings, blocker:string, next:string});
+const implementations = ["complete","partial","blocked","failed"] as const;
+const verifications = ["passed","partial","restricted","failed","pending"] as const;
+const outcomes = ["completed","completed_with_limitations","blocked","failed"] as const;
+const requiredChecks = ["passed","missing","failed"] as const;
+
+export type Assessment = {
+  implementation_status: typeof implementations[number];
+  verification_status: typeof verifications[number];
+  goal_status: typeof outcomes[number];
+  required_checks: typeof requiredChecks[number];
+  verification_gaps: string[];
+  fallback_used: boolean;
+  fallback_succeeded: boolean;
+  fallback_plan_quote: string;
+  fallback_evidence: string;
+};
+
+export const result = schema({
+  summary:string, evidence:strings, blocker:string, next:string,
+  implementation_status:{type:"string",enum:implementations},
+  verification_status:{type:"string",enum:verifications},
+  goal_status:{type:"string",enum:outcomes},
+  required_checks:{type:"string",enum:requiredChecks},
+  verification_gaps:strings, fallback_used:{type:"boolean"}, fallback_succeeded:{type:"boolean"},
+  fallback_plan_quote:string, fallback_evidence:string,
+});
 
 export function planningRequest(goal:Goal, access:string) {
   return `Plan this goal for review only. Use your Executor for read-only inspection. No implementation or changes until approval.
@@ -32,19 +57,64 @@ export function executionRequest(goal:Goal) {
   return `Execute the approved goal through your Executor. Preserve earlier completed work. Do not repeat external actions.
 ${approvedDocument(goal)}
 Earlier checks: ${JSON.stringify(goal.autonomous!.evidence)}
-Return the final summary, one observed evidence string per approved step in order (empty if unverified), a blocker if unfinished, and the next step. Leave blocker empty only when complete. Report verification gaps.`;
+Evaluate completion against the original request, approved plan and user guidance. Tell the Executor about approved fallback checks and their limits.
+When an optional verification method is unavailable, use its approved fallback. If it passes and establishes the required outcome, count that requirement as satisfied. Do not block solely on the unavailable optional method. Never substitute for an explicitly mandatory requirement, including a specific browser or interaction the user requires.
+Return a summary, one observed evidence string per approved step in order (empty if no evidence), and a next step. Assess implementation separately from verification. List each unverified check and reason in verification_gaps. If fallback_used, quote the exact clause authorizing it from an approved step in fallback_plan_quote and describe the observed result in fallback_evidence. Otherwise leave both strings empty. Set fallback_succeeded only if an approved fallback ran and established the required outcome.
+Use completed only for complete work with all checks passed and no gaps. Use completed_with_limitations with partial verification if all required outcomes are established and only optional gaps remain. For either completed outcome set required_checks to passed and leave blocker empty.
+If required verification is unavailable, set required_checks to missing, verification_status to restricted, partial or pending, and goal_status to blocked. An unresolved failing check is failed, never a successful fallback. For blocked or failed goals explain the outstanding issue in blocker. Never claim user acceptance.`;
 }
 
+function invalid(reason:string):never {
+  throw Error("Invalid Delegate assessment. "+reason+" Use /goal resume to review the saved work.");
+}
+
+// Validate the Director's assessment before changing saved evidence.
+// Acceptance is deliberately absent from the model's allowed outcomes.
 export function finishGoal(goal:Goal, text:string) {
   const reply=JSON.parse(text);
   const state=goal.autonomous!;
   const steps=state.plan!.steps;
-  if (!reply.summary?.trim() || !Array.isArray(reply.evidence) || reply.evidence.length>steps.length)
-    throw Error("Invalid Delegate results. Use /goal resume to review the saved work.");
+  if (!reply || typeof reply!=="object" ||
+      !implementations.includes(reply.implementation_status) ||
+      !verifications.includes(reply.verification_status) ||
+      !outcomes.includes(reply.goal_status) ||
+      !requiredChecks.includes(reply.required_checks) ||
+      typeof reply.fallback_used!=="boolean" || typeof reply.fallback_succeeded!=="boolean" ||
+      ["summary","blocker","next","fallback_plan_quote","fallback_evidence"].some(k=>typeof reply[k]!=="string") ||
+      !reply.summary.trim() || !Array.isArray(reply.evidence) || reply.evidence.length>steps.length ||
+      reply.evidence.some((v:unknown)=>typeof v!=="string") ||
+      !Array.isArray(reply.verification_gaps) ||
+      reply.verification_gaps.some((v:unknown)=>typeof v!=="string" || !v.trim()))
+    invalid("Missing or invalid result fields.");
+
   const evidence=steps.map((_,i)=>reply.evidence[i]?.trim() || "");
+  const gaps:string[]=reply.verification_gaps.map((v:string)=>v.trim());
+  const {implementation_status,verification_status,goal_status,required_checks,fallback_used,fallback_succeeded}:Assessment=reply;
+  const quote=reply.fallback_plan_quote.trim();
+  const fallback=reply.fallback_evidence.trim();
+  const blocker=reply.blocker.trim();
+  const complete=goal_status==="completed" || goal_status==="completed_with_limitations";
+  const limited=goal_status==="completed_with_limitations";
+  if (fallback_used ? !quote || !fallback || !steps.some(step=>step.includes(quote)) : quote || fallback || fallback_succeeded)
+    invalid("Fallback details must match the approved plan.");
+  if (complete && (implementation_status!=="complete" || required_checks!=="passed" ||
+      blocker || (fallback_used && !fallback_succeeded) || evidence.some(v=>!v) || verification_status!==(limited ? "partial" : "passed")))
+    invalid("Completion requires finished work and evidence for every required outcome.");
+  if (goal_status==="blocked" && implementation_status==="complete" && required_checks==="passed" &&
+      verification_status!=="failed" && (!fallback_used || fallback_succeeded))
+    invalid("A completed implementation with all required checks passed cannot be blocked by optional gaps.");
+  if ((verification_status==="passed" && (gaps.length || required_checks!=="passed" || fallback_used)) ||
+      (["partial","restricted","pending"].includes(verification_status) && !gaps.length) ||
+      (required_checks==="failed" && verification_status!=="failed") ||
+      (goal_status==="failed" && implementation_status!=="failed" && verification_status!=="failed") ||
+      (!complete && !blocker))
+    invalid("The reported checks, gaps and blocker disagree.");
+
+  goal.assessment={implementation_status,verification_status,goal_status,required_checks,
+    verification_gaps:gaps,fallback_used,fallback_succeeded,fallback_plan_quote:quote,fallback_evidence:fallback};
   state.evidence=evidence;
   goal.step=evidence.filter(Boolean).length;
-  const remaining=reply.blocker.trim() || (goal.step<steps.length ? "Missing verification for one or more steps." : "");
-  goal.status=remaining ? "blocked" : "done";
-  goal.note={current:reply.summary, verified:evidence.filter(Boolean).join("\n\n"), decisions:"", remaining, next:reply.next};
+  goal.status=complete ? "done" : "blocked";
+  goal.note={current:reply.summary.trim(),verified:evidence.filter(Boolean).join("\n\n"),
+    decisions:fallback,remaining:blocker,next:reply.next.trim()};
 }

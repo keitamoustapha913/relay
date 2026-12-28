@@ -1,4 +1,4 @@
-import { checked, statusLines } from "../goals/status.ts";
+import { assessmentTitle, checked, statusLines } from "../goals/status.ts";
 import { appendFileSync, globSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -126,11 +126,11 @@ export class Conversation {
     if (g) {
       add("Original request",g.objective);
       add("Reference files",g.references.join("\n"));
-      add("Status",[g.status,...statusLines(g)].join("\n"));
+      add("Status",[assessmentTitle(g) ?? g.status,...statusLines(g)].join("\n"));
       const steps = g.autonomous?.plan?.steps ?? g.pair?.board?.steps;
       add(g.autonomous?.approved ? "Approved plan" : "Plan",steps?.map((s,i) => {
         const check = g.autonomous?.evidence?.[i] || g.pair?.board?.results[i+1]?.check;
-        return "- [" + (check && checked(check) ? "x" : " ") + "] " + s + (check ? "\n  Check · "+check : "");
+        return "- [" + (check && (g.assessment ? g.assessment.required_checks==="passed" : checked(check)) ? "x" : " ") + "] " + s + (check ? "\n  Check · "+check : "");
       }).join("\n"));
       add("Current progress",g.note?.current);
       add("Checks and limitations",g.note?.verified);

@@ -1,4 +1,4 @@
-import { goalStatus, statusLines, acceptHint } from "../goals/status.ts";
+import { assessmentTitle, goalStatus, statusLines, acceptHint } from "../goals/status.ts";
 import { metrics } from "../adaptive/schedule.ts";
 import { output as terminalOutput } from "../terminal/output.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -11,6 +11,7 @@ type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
   delegate?: import("../delegate/run.ts").Delegate;
+  assessment?: import("../delegate/goal.ts").Assessment;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;
   pair?: import("../pair/pair.ts").Pair;
@@ -61,7 +62,7 @@ function writeGoal(id:string,goal:Goal|null) {
 export function showGoal(goal: Goal) {
   const state = goalStatus(goal);
   const status = { accepted: "Goal accepted by user", continue: "Step finished", blocked: state.canAccept ? "Verification pending" : "Needs your help", done: "Goal reached", paused: "Paused" };
-  terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
+  terminalOutput.log(`Your goal: ${goal.objective}\n${assessmentTitle(goal) ?? status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
   terminalOutput.log(statusLines(goal).join("\n"));
   if (state.canAccept) terminalOutput.log(acceptHint);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
@@ -79,7 +80,7 @@ export function showGoal(goal: Goal) {
   const labels = { current: "Progress", verified: "Checks and limitations", decisions: "What we learned", remaining: "Still left", next: "Next" };
   if (state.accepted) labels.remaining = "Unverified checks";
   for (const key of fields) {
-    if (key === "next" && state.accepted) continue;
+    if ((key === "next" && state.accepted) || (goal.assessment && key === "decisions")) continue;
     if (goal.note[key]) terminalOutput.log(labels[key] + ":", goal.note[key]);
   }
 }

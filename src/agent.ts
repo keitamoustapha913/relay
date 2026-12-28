@@ -1,4 +1,4 @@
-import { acceptGoal, closed } from "./goals/status.ts";
+import { acceptGoal, closed, assessmentTitle } from "./goals/status.ts";
 import { Director, delegation, describeDelegate, withDelegateUsage, type Delegate, type Ledger } from "./delegate/run.ts";
 import { planningRequest, readProposal, executionRequest, finishGoal, proposal, result } from "./delegate/goal.ts";
 import { chatMode, goalMode, modeReport } from "./terminal/mode.ts";
@@ -489,9 +489,9 @@ relay --version        Show the installed version`);
           goal.status="done";
           goal.note={current:answer,verified:"",remaining:"",decisions:"",next:""};
         }
-        if (draft && goal.status==="blocked") feed.report("Needs attention",outcome(goal));
-        else feed.report(draft ? "Goal complete" : "Director response",goal.note!.current);
-        conversation.add("Relay",goal.note!.current,goal.reportRun,true);
+        const response=draft ? outcome(goal) : goal.note!.current;
+        feed.report(draft ? assessmentTitle(goal)! : "Director response",response);
+        conversation.add("Relay",response,goal.reportRun,true);
         return;
       } while (!controller.signal.aborted);
     } catch (error) {
@@ -693,6 +693,10 @@ relay --version        Show the installed version`);
     alignRoles(goal);
     ensureLocal(goal.objective);
     if (goal.delegate) delegateSession(goal.objective);
+    if (goal.delegate && goal.autonomous && goal.status==="blocked") {
+      delete goal.assessment;
+      goal.status="continue";
+    }
     if (!goal.reportRun) startGoal(goal);
     if (!goal.delegate || goal.autonomous) conversation.goal = goal;
     const ordinary = Boolean((goal.pair || goal.delegate) && !goal.autonomous);
@@ -1152,8 +1156,11 @@ relay --version        Show the installed version`);
     }
     if (!conversation.messages.length) terminalOutput.log("No earlier messages were available to display.");
     if (interactive && savedGoal) {
-      if (!closed(savedGoal) || !savedGoal.reportRun || !conversation.messages.some(m => m.run === savedGoal.reportRun)) {
-        terminalOutput.message("Relay", outcome(savedGoal));
+      const finalText = outcome(savedGoal);
+      const recorded = savedGoal.reportRun && conversation.messages.some(m => m.run === savedGoal.reportRun &&
+        (!savedGoal.assessment || m.text === finalText));
+      if (!recorded || (!savedGoal.assessment && !closed(savedGoal))) {
+        terminalOutput.message("Relay", finalText);
       }
     } else if (savedGoal && !closed(savedGoal)) {
       showGoal(savedGoal);
@@ -1337,7 +1344,10 @@ relay --version        Show the installed version`);
         try {
           const reports = reportsForDisplay(readReports(chatId()), loadGoal(chatId())).reverse();
           if (!reports.length) terminalOutput.log("No reports yet in this conversation.");
-          else if (!interactive) for (const r of reports) terminalOutput.log(r.title, r.text);
+          else if (!interactive) for (const r of reports) {
+            if (r.text.startsWith("## "+r.title+"\n")) terminalOutput.log(r.text);
+            else terminalOutput.log(r.title, r.text);
+          }
           else {
             const rows = reports.map(reportChoice);
             const choice = await ask("Reports › ", rows, "", true);

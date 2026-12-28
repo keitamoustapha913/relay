@@ -1,4 +1,4 @@
-import { goalStatus, statusLines, closed, acceptHint } from "../goals/status.ts";
+import { assessmentTitle, goalStatus, statusLines, closed, acceptHint } from "../goals/status.ts";
 import { describeDelegate, type Delegate } from "../delegate/run.ts";
 import type { Goal } from "../goals/goal.ts";
 import type { Work } from "../runtime/checkpoint.ts";
@@ -40,6 +40,7 @@ export function chatMode(saved?: Goal, work?: Work, delegate?: Delegate): Mode {
     const state = { running:"interrupted", paused:"paused", waiting:"waiting for input", blocked:"blocked" };
     mode.detail = name + " " + state[work.phase];
     if (work.goal && goalStatus(work.goal).canAccept) mode.detail = "Verification pending";
+    if (work.goal) mode.detail = assessmentTitle(work.goal) ?? mode.detail;
     mode.command = work.kind === "goal" && saved?.reportRun && saved.reportRun === work.goal?.reportRun
       ? "/goal resume" : "/recover";
     return mode;
@@ -53,6 +54,7 @@ export function chatMode(saved?: Goal, work?: Work, delegate?: Delegate): Mode {
       (goal.status === "done" ? " completed" : goal.status === "blocked" ? " blocked" : " paused");
     if (goal.status === "accepted") mode.detail = "Goal accepted";
     if (goalStatus(goal).canAccept) mode.detail = "Verification pending";
+    mode.detail = assessmentTitle(goal) ?? mode.detail;
     if (!closed(goal)) mode.command = pair ? "/recover" : "/goal resume";
   }
   return mode;
@@ -104,7 +106,8 @@ export function modeReport(mode: Mode, status: Status, stage?: string, liveCheck
       if (mode.running) lines.push("Implementation · In progress","Verification · In progress");
       else lines.push(...statusLines(goal));
       if (!mode.running && state.canAccept) lines.push(goal.note?.remaining || "",acceptHint);
-      if (state.accepted) lines.push("Goal accepted by user",goal.note?.remaining || "");
+      if (state.accepted && !goal.assessment) lines.push("Goal accepted by user",goal.note?.remaining || "");
+      if (goal.assessment && mode.delegate) lines.push(assessmentTitle(goal)!);
     }
     const checks = goal.autonomous?.evidence;
     const total = goal.autonomous?.plan?.steps.length ?? checks?.length ?? goal.pair?.board?.steps.length;

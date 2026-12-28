@@ -25,9 +25,29 @@ const unfinished = /\b(?:unimplemented|not implemented|incomplete implementation
 const moreWork = /\b(?:unfinished|not (?:yet )?(?:complete|built|implemented)|(?:still |also )?(?:needs?|requires?) (?:to )?(?:implement|build|fix|changes|edits|repairs)|(?:implement|fix|finish|write|deploy)\s+\w+|(?:deployment|migration|feature) (?:is )?(?:blocked|pending|incomplete|failed))\b/i;
 const buildFailed = /\b(?:build|implementation) failed\b/i;
 
+// Keep the lifecycle (done or resumable) distinct from the Director's verdict.
+export function assessmentTitle(goal:Goal) {
+  if (!goal.assessment) return;
+  if (goal.status==="accepted") return "Goal accepted by user";
+  return {
+    completed:"Goal completed", completed_with_limitations:"Goal completed with limitations",
+    blocked:"Goal blocked", failed:"Goal failed",
+  }[goal.assessment.goal_status];
+}
+
 export function goalStatus(goal: Goal) {
   const { status, autonomous, note, pair } = goal;
   const accepted = status === "accepted";
+  if (goal.assessment) {
+    const a=goal.assessment;
+    const implementation={complete:"Complete",partial:"Partial",blocked:"Blocked",failed:"Failed"}[a.implementation_status];
+    const verification={passed:"Passed",partial:"Partial",restricted:"Restricted",
+      pending:"Pending",failed:"Failed"}[a.verification_status];
+    const canAccept=status==="blocked" && a.goal_status==="blocked" &&
+      a.implementation_status==="complete" && a.required_checks==="missing" &&
+      a.verification_status!=="failed" && a.verification_gaps.length>0;
+    return {implementation,verification,canAccept,accepted};
+  }
   const waiting = !!autonomous && !autonomous.approved;
   const summary = [note?.current, pair?.summary].filter(Boolean).join("\n");
   const remaining = [note?.remaining, pair?.unavailable].filter(Boolean).join("\n");
@@ -53,7 +73,11 @@ export function goalStatus(goal: Goal) {
 
 export function statusLines(goal:Goal) {
   const {implementation,verification}=goalStatus(goal);
-  return ["Implementation · "+implementation, "Verification · "+verification];
+  const lines=["Implementation · "+implementation, "Verification · "+verification];
+  const a=goal.assessment;
+  if (a?.fallback_used) lines.push("Approved fallback · "+(a.fallback_succeeded ? "Passed" : "Inconclusive or failed")+" — "+a.fallback_evidence);
+  if (a?.verification_gaps.length) lines.push("Unverified checks", ...a.verification_gaps.map(gap=>"- "+gap));
+  return lines;
 }
 
 export function closed(goal:Goal) {

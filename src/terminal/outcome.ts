@@ -1,4 +1,4 @@
-import { goalStatus, statusLines, closed, acceptHint } from "../goals/status.ts";
+import { assessmentTitle, goalStatus, statusLines, closed, acceptHint } from "../goals/status.ts";
 import type { Goal } from "../goals/goal.ts";
 import type { Message } from "../sharing/conversation.ts";
 import type { Report } from "./activity.ts";
@@ -12,7 +12,7 @@ export function outcome(goal: Goal) {
   const evidence = autonomous?.evidence;
   const count = evidence?.length && state.verification === "Passed" ? " · " + evidence.filter(Boolean).length + " of " + evidence.length + " steps checked" : "";
   const title = { accepted: "Goal accepted by user", done: "✓ Task complete", blocked: state.canAccept ? "Verification pending · Awaiting your decision" : "Blocked · Needs attention", paused: "Paused", continue: "In progress" };
-  const sections = ["## " + title[status] + count];
+  const sections = ["## " + (assessmentTitle(goal) ?? title[status]) + count];
   if (!(pair && !autonomous)) sections.push(statusLines(goal).join("\n"));
   if (state.accepted) sections.push("You accepted this implementation with verification gaps. No further work is scheduled.");
   const section = (heading: string, value?: string) => {
@@ -49,7 +49,7 @@ export function outcome(goal: Goal) {
   } else {
     section(done || state.canAccept ? "What Relay did" : "Progress", note?.current);
     section("Checks and limitations", note?.verified || evidence?.filter(Boolean).join("\n\n"));
-    section(state.accepted || state.canAccept ? "Unverified checks" : "Still outstanding", pair?.unavailable || note?.remaining);
+    section(goal.assessment ? (state.accepted ? "Original blocker" : "Blocker") : state.accepted || state.canAccept ? "Unverified checks" : "Still outstanding", pair?.unavailable || note?.remaining);
     if (!state.accepted) section("Next step", status === "blocked" && pair?.summary && pair.summary.startsWith(note?.next || "") ? pair.summary : note?.next);
   }
   if (state.canAccept) sections.push(acceptHint);
@@ -80,7 +80,7 @@ export function reportTitle(report: Report) {
 
 export function reportDetails(report: Report) {
   const { title, text } = report;
-  if (["Task complete","Goal accepted","Verification pending","Needs attention"].includes(title) && text.startsWith("## ")) return text;
+  if (["Task complete","Goal accepted","Verification pending","Needs attention","Goal completed","Goal completed with limitations","Goal blocked","Goal failed"].includes(title) && text.startsWith("## ")) return text;
   const body = report.step ? text.replace(/ Check · /, "\n\n## Check\n") : text;
   const warning = /…$/.test(text) ? "\n\nThis older update may be incomplete. Use /goal status for the saved result." : "";
   return "## " + reportTitle(report) + "\n" + body + warning +

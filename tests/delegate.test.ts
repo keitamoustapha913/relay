@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Codex } from "@openai/codex-sdk";
 import { Director, delegation, directorSetup, type Ledger } from "../src/delegate/run.ts";
-import { readProposal, finishGoal, executionRequest } from "../src/delegate/goal.ts";
+import { readProposal, finishGoal, executionRequest, result } from "../src/delegate/goal.ts";
+import { goalStatus, acceptGoal, closed } from "../src/goals/status.ts";
+import { outcome, restoredMessages } from "../src/terminal/outcome.ts";
 import type { Goal } from "../src/goals/goal.ts";
 import { chatMode, goalMode } from "../src/terminal/mode.ts";
 
@@ -28,19 +30,92 @@ test("Delegate chat and goal review keep the Director isolated", () => {
   assert.equal(chatMode().label,"Normal chat");
 });
 
+const clause="If Safari is unavailable, check the heading with Node.";
+function task():Goal {
+  return {delegate:defaults(),step:0,status:"paused",objective:"Build",references:[],reportRun:"app",
+    autonomous:{revisions:[],plan:readProposal(JSON.stringify({
+      understanding:"Build",steps:["Create","Verify. "+clause],needs:[]
+    }))}};
+}
+const passed={
+  summary:"Delivered the files.", evidence:["File exists","Test passed"], blocker:"", next:"Open it.",
+  implementation_status:"complete", verification_status:"passed", goal_status:"completed",
+  required_checks:"passed", verification_gaps:[], fallback_used:false, fallback_succeeded:false,
+  fallback_plan_quote:"", fallback_evidence:""
+};
+const limited={...passed,verification_status:"partial",goal_status:"completed_with_limitations",
+  verification_gaps:["Safari unavailable"],fallback_used:true,fallback_succeeded:true,
+  fallback_plan_quote:clause,fallback_evidence:"Node confirmed heading."};
+
 test("Delegate needs approval and evidence for each step", () => {
-  const goal:Goal = {delegate:defaults(),step:0,status:"paused",objective:"Build",references:[],
-    autonomous:{revisions:[],plan:readProposal('{"understanding":"Build","steps":["Create","Test"],"needs":[]}')}};
+  const goal=task();
   assert.equal(goalMode(goal,true).label,"Plan review");
   assert.throws(()=>executionRequest(goal),/approval/);
   assert.throws(()=>readProposal('{"steps":[]}'),/incomplete/);
-  const reply={summary:"Created",evidence:["File exists"],blocker:"",next:"Test"};
-  finishGoal(goal,JSON.stringify(reply));
-  assert.equal(goal.status,"blocked");
-  assert.equal(goal.step,1);
-  finishGoal(goal,JSON.stringify({...reply,evidence:["File exists","Test passed"]}));
+  assert.throws(()=>finishGoal(goal,JSON.stringify({...passed,evidence:["File exists"]})),/evidence/);
+  assert.equal(goal.status,"paused");
+  finishGoal(goal,JSON.stringify(passed));
   assert.equal(goal.status,"done");
   assert.equal(goal.step,2);
+  assert.equal(goalStatus(goal).verification,"Passed");
+});
+
+test("approved fallback closes the goal with limitations and keeps the original gaps on restore",()=>{
+  const goal=task();
+  finishGoal(goal,JSON.stringify(limited));
+  const saved=JSON.parse(JSON.stringify(goal));
+  assert.ok(closed(saved));
+  assert.equal(goalStatus(saved).verification,"Partial");
+  assert.equal(chatMode(saved).detail,"Goal completed with limitations");
+  const text=outcome(saved);
+  assert.match(text,/Goal completed with limitations/);
+  assert.match(text,/Node confirmed heading/);
+  assert.match(text,/Safari unavailable/);
+  assert.doesNotMatch(text,/steps checked|\/goal resume|\/goal accept/);
+  assert.equal(restoredMessages([{who:"Relay",run:"app",time:1,text}],saved).length,1);
+});
+
+test("missing required browser check stays blocked even with a fallback and complete evidence",()=>{
+  const goal=task();
+  finishGoal(goal,JSON.stringify({...limited,goal_status:"blocked",required_checks:"missing",
+    verification_status:"restricted",blocker:"Requires Safari on device."}));
+  assert.equal(goal.step,2);
+  assert.equal(goal.status,"blocked");
+  assert.match(outcome(goal),/Goal blocked/);
+  assert.equal(goalStatus(goal).implementation,"Complete");
+  assert.equal(goalStatus(goal).verification,"Restricted");
+  const accepted=acceptGoal(goal);
+  assert.match(outcome(accepted),/Goal accepted by user/);
+  assert.equal(goalStatus(accepted).verification,"Restricted");
+  assert.deepEqual(accepted.assessment,goal.assessment);
+});
+
+test("failed checks stay open and cannot be accepted",()=>{
+  const goal=task();
+  finishGoal(goal,JSON.stringify({...passed,summary:"Implementation complete.",goal_status:"failed",
+    required_checks:"failed",verification_status:"failed",blocker:"Wrong heading.",evidence:["Written","Mismatch"]}));
+  assert.equal(closed(goal),false);
+  assert.match(outcome(goal),/Goal failed/);
+  assert.equal(chatMode(goal).command,"/goal resume");
+  assert.throws(()=>acceptGoal(goal));
+});
+
+test("inconsistent results fail closed without modifying the saved goal or taking user decisions",()=>{
+  assert.equal(result.additionalProperties,false);
+  assert.deepEqual(result.required.sort(),Object.keys(passed).sort());
+  for(const change of [
+    {goal_status:"accepted"}, {implementation_status:"partial"}, {verification_status:"failed"},
+    {required_checks:"missing"}, {blocker:"Still needs work."}, {fallback_succeeded:false},
+    {fallback_plan_quote:"Unapproved workaround"}, {fallback_evidence:""}, {verification_gaps:[]},
+    {verification_gaps:[" "]}, {evidence:["file"," "]}, {goal_status:"completed"},
+    {implementation_status:undefined}, {required_checks:"failed"}, {fallback_used:"true"},
+    {goal_status:"blocked",blocker:"Only optional Safari was skipped."},
+  ]){
+    const goal=task();
+    const before=structuredClone(goal);
+    assert.throws(()=>finishGoal(goal,JSON.stringify({...limited,...change})),/Invalid Delegate/);
+    assert.deepEqual(goal,before);
+  }
 });
 
 // A local app-server stand-in makes the Director exercise the real stdio protocol.

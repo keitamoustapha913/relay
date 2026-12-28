@@ -7,7 +7,9 @@ import { accent, highlight, pad, withScrollbar, wrap } from "./ui.ts";
 export function reportChoice(report: Report, index: number) {
   const title = reportTitle(report);
   const time = new Date(report.time).toLocaleTimeString("en-GB");
-  let body = report.text.replace(/^## ✓ Task complete · /, "")
+  const heading = "## " + title + "\n";
+  const text = report.text.startsWith(heading) ? report.text.slice(heading.length).trimStart() : report.text;
+  let body = text.replace(/^## ✓ Task complete · /, "")
     .replace(/\n+\/reports · View individual updates and checks$/, "")
     .replace(/ Check · /, "\n**Check** · ");
   if (body.endsWith("…")) body += "\n**This older report may be incomplete in storage.**";
