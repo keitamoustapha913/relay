@@ -367,7 +367,9 @@ relay --version        Show the installed version`);
     directors.clear();
   }
   function delegateAccess() {
-    return mode==="read-only" ? "Read-only" : "Workspace · "+process.cwd()+" · offline";
+    if (options.sandboxMode==="read-only") return "Read-only";
+    if (options.sandboxMode==="danger-full-access") return "Full access · including network";
+    return "Workspace · "+process.cwd()+(folder ? " + "+folder : "")+" · offline";
   }
   function requireCodex() {
     if (backend!=="codex") throw Error("Delegate requires Codex. Switch with /backend codex.");
@@ -423,7 +425,7 @@ relay --version        Show the installed version`);
       }
       activeDelegate=state;
       data().save({delegate:state});
-      terminalOutput.message("Report","## Delegate chat enabled\n"+describeDelegate(state)+"\nThe Director supervises. Only the Executor uses workspace tools.\n/delegate off · Return to normal chat");
+      terminalOutput.message("Report","## Delegate chat enabled\n"+describeDelegate(state)+"\nThe Director supervises. Only the Executor uses workspace tools.\nAccess · "+delegateAccess()+"\n/delegate off · Return to normal chat");
       return;
     }
     await delegateTask(state,command);
@@ -453,12 +455,15 @@ relay --version        Show the installed version`);
     const progress=messages ? liveProgress(goal,messages) : undefined;
     feed.start(planning?"Preparing a plan":"Reviewing the request","Director");
     try {
+      let stalled=0;
       let prompt=planning ? planningRequest(goal,delegateAccess()) : draft ? executionRequest(goal) : goal.objective;
       do {
         const waiting=messages?.pending.slice() ?? [];
         if (waiting.length) prompt+="\nUser guidance:\n"+waiting.join("\n");
-        const answer=await engine.run(state,ledger,prompt,{
-          signal:controller.signal,readOnly:mode==="read-only",planning,
+        // A live Director may remember older permissions or a plan approved under different access.
+        const current=planning ? prompt : "Current Executor permissions override earlier access descriptions. "+accessNow()+"\n"+prompt;
+        const answer=await engine.run(state,ledger,current,{
+          signal:controller.signal,sandboxMode:options.sandboxMode,folder,planning,
           schema:planning ? proposal : draft ? result : undefined,
           history:()=> {
             const previous=conversation.messages.filter(m=>m.run!==goal.reportRun);
@@ -484,8 +489,23 @@ relay --version        Show the installed version`);
           prompt="Apply the latest guidance before finishing. "+(draft ? executionRequest(goal) : "");
           continue;
         }
-        if (draft) finishGoal(goal,answer);
-        else {
+        if (draft) {
+          const previous=goal.note;
+          finishGoal(goal,answer);
+          if (goal.status==="continue") {
+            // A repeated in-progress response must not spin forever without new evidence.
+            stalled=!waiting.length && previous?.verified===goal.note!.verified &&
+              previous?.remaining===goal.note!.remaining && previous?.next===goal.note!.next ? stalled+1 : 0;
+            if (stalled>=4) throw Error("No new evidence or next action after repeated assessments. Use /goal resume to continue.");
+            save();
+            const update=[goal.note!.current,goal.note!.remaining,goal.note!.next].filter(Boolean).join("\n");
+            feed.report("Goal in progress",update);
+            if (!interactive) terminalOutput.log("Goal in progress",update);
+            feed.start("Reassessing outstanding work","Director");
+            prompt=executionRequest(goal);
+            continue;
+          }
+        } else {
           goal.status="done";
           goal.note={current:answer,verified:"",remaining:"",decisions:"",next:""};
         }

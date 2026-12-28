@@ -163,13 +163,18 @@ When Relay offers `/goal accept`, choose `/goal resume` to continue checking or 
 On the Codex backend, type `/delegate` to choose a Director and an Executor. The defaults are GPT-6.3 Astra and GPT-6 Luna, both at medium reasoning. The Director decides how to do the work and evaluates the results. Its only tool is the Executor, which inspects the workspace, makes changes and runs checks. Relay passes each assignment and report through unchanged. The Executor keeps its thread across assignments. Each Director turn allows up to ten assignments.
 
 - `/delegate status` shows the chat roles. `/delegate models` starts a new pairing. `/delegate off` returns to normal chat.
-- From normal chat, `/delegate <task>` runs one request and leaves normal chat selected. Delegate chat can edit immediately within the current workspace. The Executor has no network access and respects read-only mode.
+- From normal chat, `/delegate <task>` runs one request and leaves normal chat selected. Delegate chat starts work immediately under the current `/permissions` setting.
+- In both chat and goals, the Executor follows `/permissions` on each assignment, including after a resume. Read-only prevents edits. Workspace allows local edits, optionally with one additional folder. Both restrict network access. Full access allows commands, files and network access as your user without approval prompts. Planning and explicit read-only inspections stay read-only under every setting. The Director has access only to the Executor.
 - Choose **Delegate** in `/goal` or type `/goal delegate <task>`. Inspection is read-only until you type `approve`. Use `/goal resume` to return to a saved plan or paused goal.
 - Use `/reports` to inspect the exchanges and `/tokens details` to see usage by role and model.
 
 ### Delegate goal completion
 
-For `/goal delegate`, an approved fallback can satisfy a required outcome when an optional check is unavailable. For example, if the plan allows checking HTML with Node when a browser is unavailable, Relay can show **Goal completed with limitations**. The report lists the fallback result and the rendering checks that remain unverified. If you specifically require a real browser check, that check remains mandatory.
+For `/goal delegate`, the Director derives requirements from your objective, revisions and referenced specifications. Approving a plan authorizes the work. A test chosen by the Director becomes essential only if you require it or the requested outcome cannot be established without it. The Director checks each requirement against current evidence from the Executor.
+
+An approved fallback can satisfy a required outcome when an optional check is unavailable. For example, if the plan allows checking HTML with Node when a browser is unavailable, Relay can show **Goal completed with limitations**. The report lists the fallback result and the rendering checks that remain unverified. If you specifically require a real browser check, that check remains mandatory.
+
+Relay shows **Goal in progress** and automatically continues when required work remains. A genuine impasse becomes **Goal blocked** only after the same obstacle persists for at least three consecutive Director execution turns and no safe progress is possible. Individual Executor assignments do not count as separate turns. A different obstacle starts a new count. Resuming a blocked goal starts a fresh assessment. A resolved goal can finish immediately.
 
 The Director reports implementation, verification, required checks and overall outcome separately. Relay checks these fields against one another, requires evidence for each completed step and matches the quoted fallback to the approved plan. Missing mandatory checks keep the goal open. Failed checks cannot be accepted as successful. An inconsistent assessment pauses the goal for review with `/goal resume`. Only you can use `/goal accept` to close eligible work with recorded gaps.
 

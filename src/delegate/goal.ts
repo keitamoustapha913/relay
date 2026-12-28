@@ -10,10 +10,11 @@ function schema(properties: Record<string,object>) {
 export const proposal = schema({understanding:string,steps:strings,needs:strings});
 const implementations = ["complete","partial","blocked","failed"] as const;
 const verifications = ["passed","partial","restricted","failed","pending"] as const;
-const outcomes = ["completed","completed_with_limitations","blocked","failed"] as const;
+const outcomes = ["completed","completed_with_limitations","in_progress","blocked","failed"] as const;
 const requiredChecks = ["passed","missing","failed"] as const;
 
 export type Assessment = {
+  obstruction?: {key:string; turns:number};
   implementation_status: typeof implementations[number];
   verification_status: typeof verifications[number];
   goal_status: typeof outcomes[number];
@@ -26,7 +27,7 @@ export type Assessment = {
 };
 
 export const result = schema({
-  summary:string, evidence:strings, blocker:string, next:string,
+  summary:string, evidence:strings, blocker:string, blocker_key:string, next:string,
   implementation_status:{type:"string",enum:implementations},
   verification_status:{type:"string",enum:verifications},
   goal_status:{type:"string",enum:outcomes},
@@ -35,10 +36,13 @@ export const result = schema({
   fallback_plan_quote:string, fallback_evidence:string,
 });
 
+const requirements = `Derive concrete requirements from the original objective, user revisions, explicit constraints and referenced specifications, plans or files. Preserve the full scope and any user-confirmed requirements. Separate required outcomes from implementation choices and verification methods. Approval authorizes the plan, but does not by itself make a self-selected tool, test or design choice mandatory. A method is required if the user requires it or the outcome cannot be established without it.`;
+
 export function planningRequest(goal:Goal, access:string) {
   return `Plan this goal for review only. Use your Executor for read-only inspection. No implementation or changes until approval.
 Return your understanding, ordered steps with checks, and any essential missing inputs in needs (otherwise []).
-Plan checks around required outcomes. Combine overlapping checks. If a method may be unavailable, name a permitted fallback and its limits. Keep optional methods optional and preserve all required checks.
+${requirements}
+State required outcomes in your understanding. Label optional checks in the steps. Plan checks around required outcomes. Combine overlapping checks. If a method may be unavailable, name a permitted fallback and its limits. Keep optional methods optional and preserve all required checks.
 Execution access: ${access}
 Goal: ${goal.objective}
 Previous proposal: ${JSON.stringify(goal.autonomous?.plan ?? null)}
@@ -57,11 +61,15 @@ export function executionRequest(goal:Goal) {
   return `Execute the approved goal through your Executor. Preserve earlier completed work. Do not repeat external actions.
 ${approvedDocument(goal)}
 Earlier checks: ${JSON.stringify(goal.autonomous!.evidence)}
-Evaluate completion against the original request, approved plan and user guidance. Tell the Executor about approved fallback checks and their limits.
+${requirements}
+Before deciding the goal is achieved, treat completion as unproven. Audit each requirement against current files, runtime behavior and test results obtained through the Executor. Match the verification scope to the requirement's scope. Never use a narrow check to support a broader claim. Gather stronger evidence when evidence is indirect, missing or uncertain. Only complete when current evidence proves every requirement and no required work remains. Record evidence against the requirements in the corresponding step entries, including any optional checks skipped and why.
+Previous assessment and outstanding work: ${JSON.stringify([goal.assessment,goal.note])}
+Tell the Executor which outcomes are required. Tell the Executor about approved fallback checks and their limits.
 When an optional verification method is unavailable, use its approved fallback. If it passes and establishes the required outcome, count that requirement as satisfied. Do not block solely on the unavailable optional method. Never substitute for an explicitly mandatory requirement, including a specific browser or interaction the user requires.
 Return a summary, one observed evidence string per approved step in order (empty if no evidence), and a next step. Assess implementation separately from verification. List each unverified check and reason in verification_gaps. If fallback_used, quote the exact clause authorizing it from an approved step in fallback_plan_quote and describe the observed result in fallback_evidence. Otherwise leave both strings empty. Set fallback_succeeded only if an approved fallback ran and established the required outcome.
 Use completed only for complete work with all checks passed and no gaps. Use completed_with_limitations with partial verification if all required outcomes are established and only optional gaps remain. For either completed outcome set required_checks to passed and leave blocker empty.
-If required verification is unavailable, set required_checks to missing, verification_status to restricted, partial or pending, and goal_status to blocked. An unresolved failing check is failed, never a successful fallback. For blocked or failed goals explain the outstanding issue in blocker. Never claim user acceptance.`;
+If required verification is unavailable, set required_checks to missing, verification_status to restricted, partial or pending, and identify the missing outcome in blocker. An unresolved failing check is failed, never a successful fallback. Use failed for actual unresolved failures, not an unavailable method.
+Keep working while safe progress is possible. Use in_progress if another turn can advance the goal. Reassess earlier evidence, try viable alternatives within approved access, and never repeat identical failed commands or bypass restrictions. Use blocked to signal a genuine impasse requiring user input or an external change. Relay keeps the goal in progress until the same condition persists for at least three consecutive execution turns. For in_progress or blocked give a stable blocker_key identifying the underlying obstruction, reusing the previous key for equivalent conditions even when wording changes. Use an empty key if no obstruction exists. For in_progress, blocked or failed explain the outstanding work in blocker and the next action in next. Never claim user acceptance.`;
 }
 
 function invalid(reason:string):never {
@@ -80,7 +88,7 @@ export function finishGoal(goal:Goal, text:string) {
       !outcomes.includes(reply.goal_status) ||
       !requiredChecks.includes(reply.required_checks) ||
       typeof reply.fallback_used!=="boolean" || typeof reply.fallback_succeeded!=="boolean" ||
-      ["summary","blocker","next","fallback_plan_quote","fallback_evidence"].some(k=>typeof reply[k]!=="string") ||
+      ["summary","blocker","blocker_key","next","fallback_plan_quote","fallback_evidence"].some(k=>typeof reply[k]!=="string") ||
       !reply.summary.trim() || !Array.isArray(reply.evidence) || reply.evidence.length>steps.length ||
       reply.evidence.some((v:unknown)=>typeof v!=="string") ||
       !Array.isArray(reply.verification_gaps) ||
@@ -100,7 +108,7 @@ export function finishGoal(goal:Goal, text:string) {
   if (complete && (implementation_status!=="complete" || required_checks!=="passed" ||
       blocker || (fallback_used && !fallback_succeeded) || evidence.some(v=>!v) || verification_status!==(limited ? "partial" : "passed")))
     invalid("Completion requires finished work and evidence for every required outcome.");
-  if (goal_status==="blocked" && implementation_status==="complete" && required_checks==="passed" &&
+  if ((goal_status==="blocked" || goal_status==="in_progress") && implementation_status==="complete" && required_checks==="passed" &&
       verification_status!=="failed" && (!fallback_used || fallback_succeeded))
     invalid("A completed implementation with all required checks passed cannot be blocked by optional gaps.");
   if ((verification_status==="passed" && (gaps.length || required_checks!=="passed" || fallback_used)) ||
@@ -110,11 +118,19 @@ export function finishGoal(goal:Goal, text:string) {
       (!complete && !blocker))
     invalid("The reported checks, gaps and blocker disagree.");
 
-  goal.assessment={implementation_status,verification_status,goal_status,required_checks,
+  // Count Director assessments, never individual Executor calls or planning turns.
+  const key=reply.blocker_key.trim().toLowerCase();
+  if (goal_status==="blocked" && !key) invalid("A blocking condition needs an identifier.");
+  const previous=goal.assessment?.obstruction;
+  const obstruction=key && (goal_status==="blocked" || goal_status==="in_progress")
+    ? {key,turns:previous?.key===key ? previous.turns+1 : 1} : undefined;
+  const continuing=goal_status==="in_progress" || (goal_status==="blocked" && obstruction!.turns<3);
+  goal.assessment={implementation_status,verification_status,obstruction,
+    goal_status:continuing ? "in_progress" : goal_status,required_checks,
     verification_gaps:gaps,fallback_used,fallback_succeeded,fallback_plan_quote:quote,fallback_evidence:fallback};
   state.evidence=evidence;
   goal.step=evidence.filter(Boolean).length;
-  goal.status=complete ? "done" : "blocked";
+  goal.status=complete ? "done" : continuing ? "continue" : "blocked";
   goal.note={current:reply.summary.trim(),verified:evidence.filter(Boolean).join("\n\n"),
     decisions:fallback,remaining:blocker,next:reply.next.trim()};
 }

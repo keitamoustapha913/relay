@@ -31,6 +31,7 @@ export function assessmentTitle(goal:Goal) {
   if (goal.status==="accepted") return "Goal accepted by user";
   return {
     completed:"Goal completed", completed_with_limitations:"Goal completed with limitations",
+    in_progress:goal.status==="paused" ? "Goal paused" : "Goal in progress",
     blocked:"Goal blocked", failed:"Goal failed",
   }[goal.assessment.goal_status];
 }

@@ -4,7 +4,7 @@ import { connection } from "../codex/sessions.ts";
 import { threadUsage, emptyUsage, type Counts, type Usage } from "../codex/usage.ts";
 import { openThread } from "../execution/codex.ts";
 import { describe, type Choice } from "../pair/pair.ts";
-import type { ThreadItem } from "@openai/codex-sdk";
+import type { ThreadItem, ThreadOptions } from "@openai/codex-sdk";
 
 export type Ledger = Record<string, Counts>;
 export type Delegate = {
@@ -42,10 +42,10 @@ export function directorSetup(state: Delegate) {
   const name = standard ? "luna" : "executor";
   const worker = standard ? "Luna" : "Executor";
   const model = state.director.model === "gpt-6.3-astra" ? "Astra" : "the Director";
-  const baseInstructions = `You are ${model}, responsible for understanding the user's goal, deciding the design and approach as if you personally implemented it, supervising execution, evaluating evidence and returning the final result. Your only tool is ${name}, a persistent ${standard ? "GPT-6 Luna" : state.executor.model} worker. Only ${worker} interacts with the environment. First ask ${worker} to inspect the workspace and available testing tools read-only. After receiving its report, give ${worker} the concrete implementation instructions to reproduce your intended result with high fidelity, including visual composition, styling, components, interactions and checks as relevant. Delegate actual implementation and testing. Do not write the full source yourself. Group related work and wait for each result. Ask for clarification, inspection or refinements when needed, then decide when the goal is satisfied. Work entirely locally in the requested folder with no external services or installs. Do not ask for user approval for this local task. Report any verification gaps. No other agents.`;
+  const baseInstructions = `You are ${model}, responsible for understanding the user's goal, deciding the design and approach as if you personally implemented it, supervising execution, evaluating evidence and returning the final result. Your only tool is ${name}, a persistent ${standard ? "GPT-6 Luna" : state.executor.model} worker. Only ${worker} interacts with the environment. First ask ${worker} to inspect the workspace and available testing tools read-only. After receiving its report, give ${worker} the concrete implementation instructions to reproduce your intended result with high fidelity, including visual composition, styling, components, interactions and checks as relevant. Delegate actual implementation and testing. Do not write the full source yourself. Group related work and wait for each result. Ask for clarification, inspection or refinements when needed, then decide when the goal is satisfied. Stay within the user's request and current Executor permissions. Work locally in the requested folder by default. Use external services or installs only when authorized by the user and permitted by the current access. Do not ask for user approval for this local task. Report any verification gaps. No other agents.`;
   const tool = {
     type:"function", name,
-    description:`Give ${worker} an assignment in the project workspace and receive its factual report. ${worker} retains context. Specify read-only for inspection, workspace for local project edits. Request specific evidence as needed.`,
+    description:`Give ${worker} an assignment in the project workspace and receive its factual report. ${worker} retains context. Specify read-only for inspection, workspace for execution under the user's current permissions. Request specific evidence as needed.`,
     inputSchema:{type:"object",properties:{instruction:{type:"string"},access:{type:"string",enum:["read-only","workspace"]}},
       required:["instruction","access"],additionalProperties:false},
   };
@@ -58,7 +58,8 @@ export function directorSetup(state: Delegate) {
 
 type Hooks = {
   signal: AbortSignal;
-  readOnly: boolean;
+  sandboxMode: ThreadOptions["sandboxMode"];
+  folder?: string;
   planning?: boolean;
   schema?: object;
   history: () => string;
@@ -116,9 +117,12 @@ export class Director {
   }
 
   private async execute(state:Delegate, ledger:Ledger, instruction:string, readOnly:boolean, hooks:Hooks) {
+    // Resolve access on every assignment, including resumed Executor threads.
+    const sandboxMode = readOnly ? "read-only" : hooks.sandboxMode ?? "workspace-write";
     const thread = openThread({...state.executor,workingDirectory:process.cwd(),
-      sandboxMode:readOnly ? "read-only" : "workspace-write",approvalPolicy:"never",
-      skipGitRepoCheck:true,networkAccessEnabled:false}, state.thread);
+      sandboxMode,approvalPolicy:"never",skipGitRepoCheck:true,
+      networkAccessEnabled:sandboxMode==="danger-full-access"},
+      state.thread, sandboxMode==="workspace-write" ? hooks.folder : undefined);
     let response = "";
     let fallback:Counts | undefined;
     try {
@@ -182,7 +186,7 @@ export class Director {
           hooks.event("Director",a.instruction,round);
           let success=true, text:string;
           try {
-            if (a.access==="workspace" && (hooks.planning || hooks.readOnly))
+            if (a.access==="workspace" && (hooks.planning || hooks.sandboxMode==="read-only"))
               throw Error("Only read-only inspection is available. Do not edit files.");
             text = await this.execute(state,ledger,a.instruction,a.access==="read-only",hooks);
           } catch (e) {

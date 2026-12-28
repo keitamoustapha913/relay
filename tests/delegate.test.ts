@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Codex } from "@openai/codex-sdk";
 import { Director, delegation, directorSetup, type Ledger } from "../src/delegate/run.ts";
-import { readProposal, finishGoal, executionRequest, result } from "../src/delegate/goal.ts";
+import { documentText } from "../src/goals/autonomous.ts";
+import { planningRequest, readProposal, finishGoal, executionRequest, result } from "../src/delegate/goal.ts";
 import { goalStatus, acceptGoal, closed } from "../src/goals/status.ts";
 import { outcome, restoredMessages } from "../src/terminal/outcome.ts";
 import type { Goal } from "../src/goals/goal.ts";
@@ -38,7 +39,7 @@ function task():Goal {
     }))}};
 }
 const passed={
-  summary:"Delivered the files.", evidence:["File exists","Test passed"], blocker:"", next:"Open it.",
+  summary:"Delivered the files.", evidence:["File exists","Test passed"], blocker:"", blocker_key:"", next:"Open it.",
   implementation_status:"complete", verification_status:"passed", goal_status:"completed",
   required_checks:"passed", verification_gaps:[], fallback_used:false, fallback_succeeded:false,
   fallback_plan_quote:"", fallback_evidence:""
@@ -75,10 +76,20 @@ test("approved fallback closes the goal with limitations and keeps the original 
   assert.equal(restoredMessages([{who:"Relay",run:"app",time:1,text}],saved).length,1);
 });
 
-test("missing required browser check stays blocked even with a fallback and complete evidence",()=>{
+const missing={...limited,goal_status:"blocked",required_checks:"missing",
+  verification_status:"restricted",blocker:"Requires Safari on device.",blocker_key:"safari-access"};
+
+test("a required browser check blocks only after three consecutive turns at an impasse",()=>{
   const goal=task();
-  finishGoal(goal,JSON.stringify({...limited,goal_status:"blocked",required_checks:"missing",
-    verification_status:"restricted",blocker:"Requires Safari on device."}));
+  goal.objective="Build and verify in Safari";
+  for (let turn=1;turn<=2;turn++) {
+    finishGoal(goal,JSON.stringify(missing));
+    assert.equal(goal.status,"continue");
+    assert.equal(goal.assessment?.obstruction?.turns,turn);
+    assert.match(outcome(goal),/Goal in progress/);
+    assert.throws(()=>acceptGoal(goal));
+  }
+  finishGoal(goal,JSON.stringify({...missing,blocker:"Safari is still unavailable."}));
   assert.equal(goal.step,2);
   assert.equal(goal.status,"blocked");
   assert.match(outcome(goal),/Goal blocked/);
@@ -88,6 +99,49 @@ test("missing required browser check stays blocked even with a fallback and comp
   assert.match(outcome(accepted),/Goal accepted by user/);
   assert.equal(goalStatus(accepted).verification,"Restricted");
   assert.deepEqual(accepted.assessment,goal.assessment);
+});
+
+test("a restored audit carries the approved scope, evidence and previous obstruction into the next turn",t=>{
+  const goal=task();
+  goal.autonomous!.revisions.push("Safari is mandatory.");
+  assert.match(planningRequest(goal,"Workspace"),/Label optional checks/);
+  const dir=mkdtempSync(join(tmpdir(),"delegate-audit-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  goal.autonomous!.approved=join(dir,"plan.md");
+  writeFileSync(goal.autonomous!.approved,documentText(goal));
+  finishGoal(goal,JSON.stringify(missing));
+  const restored=JSON.parse(JSON.stringify(goal));
+  const prompt=executionRequest(restored);
+  assert.match(prompt,/Safari is mandatory/);
+  assert.match(prompt,/File exists/);
+  assert.match(prompt,/safari-access/);
+  assert.match(prompt,/Never substitute for an explicitly mandatory requirement/);
+  finishGoal(restored,JSON.stringify(missing));
+  assert.equal(restored.assessment.obstruction.turns,2);
+  assert.equal(restored.status,"continue");
+});
+
+test("changed or cleared obstructions restart the audit and success ends it immediately",()=>{
+  const goal=task();
+  finishGoal(goal,JSON.stringify(missing));
+  finishGoal(goal,JSON.stringify({...missing,blocker_key:"device-offline"}));
+  assert.equal(goal.assessment?.obstruction?.turns,1);
+  finishGoal(goal,JSON.stringify({...missing,goal_status:"in_progress",blocker_key:""}));
+  assert.equal(goal.assessment?.obstruction,undefined);
+  finishGoal(goal,JSON.stringify(missing));
+  assert.equal(goal.assessment?.obstruction?.turns,1);
+  finishGoal(goal,JSON.stringify(limited));
+  assert.equal(goal.status,"done");
+  assert.equal(goal.assessment?.obstruction,undefined);
+});
+
+test("continued viable work does not block even at the threshold",()=>{
+  const goal=task();
+  for(let turn=0;turn<3;turn++) finishGoal(goal,JSON.stringify({...missing,goal_status:"in_progress"}));
+  assert.equal(goal.status,"continue");
+  assert.throws(()=>finishGoal(goal,JSON.stringify({...missing,blocker_key:" "})),/identifier/);
+  finishGoal(goal,JSON.stringify(passed));
+  assert.equal(goal.status,"done");
 });
 
 test("failed checks stay open and cannot be accepted",()=>{
@@ -153,9 +207,9 @@ test("unchanged assignments and reports, persistent threads, permissions and rou
   const engine=new Director(file,dir,state);
   t.after(async()=>{ await engine.close(); rmSync(dir,{recursive:true,force:true}); });
   const calls:unknown[]=[];
-  function worker(id:string|null, options:any) {
+  function worker(id:string|null, options:any, roots:string[]) {
     return { async runStreamed(prompt:string) {
-      calls.push([id,options.sandboxMode,options.networkAccessEnabled,prompt]);
+      calls.push([id,options.sandboxMode,options.networkAccessEnabled,prompt,roots]);
       return {events:[
         {type:"thread.started", thread_id:"same-worker"},
         {type:"item.completed",item:{type:"agent_message",text:"Report\n"+prompt}},
@@ -163,21 +217,40 @@ test("unchanged assignments and reports, persistent threads, permissions and rou
       ]};
     }};
   }
-  t.mock.method(Codex.prototype,"startThread",options=>worker(null,options));
-  t.mock.method(Codex.prototype,"resumeThread",worker);
+  t.mock.method(Codex.prototype,"startThread",function(this:any,options){
+    return worker(null,options,this.options.config.sandbox_workspace_write.writable_roots);
+  });
+  t.mock.method(Codex.prototype,"resumeThread",function(this:any,id,options){
+    return worker(id,options,this.options.config.sandbox_workspace_write.writable_roots);
+  });
   const ledger:Ledger={};
-  const hooks={signal:new AbortController().signal,readOnly:false,save(){},history:()=>"",event(){}};
+  const hooks={signal:new AbortController().signal,sandboxMode:"workspace-write" as const,save(){},history:()=>"",event(){}};
   assert.equal(await engine.run(state,ledger,"inspect",hooks),"1 Report\ninspect");
-  for (const flags of [{planning:true},{readOnly:true}]) {
+  for (const flags of [{planning:true,sandboxMode:"danger-full-access"},{sandboxMode:"read-only"}] as const) {
     assert.match(await engine.run(state,ledger,"write",{...hooks,...flags}),/Only read-only/);
   }
   const task="Make changes\n  keep whitespace  ";
   assert.equal(await engine.run(state,ledger,task,hooks),"4 Report\n"+task);
-  assert.deepEqual(calls,[[null,"read-only",false,"inspect"],["same-worker","workspace-write",false,task]]);
+  assert.deepEqual(calls,[[null,"read-only",false,"inspect",[]],["same-worker","workspace-write",false,task,[]]]);
   assert.equal(state.directorTokens,40);
   assert.equal(state.executorTokens,24);
+  const full={...hooks,sandboxMode:"danger-full-access" as const,folder:dir};
+  await engine.run(state,ledger,"inspect",{...full,planning:true});
+  await engine.run(state,ledger,"full",full);
+  await engine.run(state,ledger,"inspect",full);
+  await engine.run(state,ledger,"folder",{...hooks,folder:dir});
+  await engine.run(state,ledger,"workspace",hooks);
+  await engine.run(state,ledger,"inspect",{...hooks,sandboxMode:"read-only"});
+  assert.deepEqual(calls.slice(2),[
+    ["same-worker","read-only",false,"inspect",[]],
+    ["same-worker","danger-full-access",true,"full",[]],
+    ["same-worker","read-only",false,"inspect",[]],
+    ["same-worker","workspace-write",false,"folder",[dir]],
+    ["same-worker","workspace-write",false,"workspace",[]],
+    ["same-worker","read-only",false,"inspect",[]],
+  ]);
   await assert.rejects(engine.run(state,ledger,"loop",hooks),/round limit/);
-  assert.equal(calls.length,12);
+  assert.equal(calls.length,18);
 });
 
 test("cancelling during an assignment closes the Director and interrupts the Executor", {timeout:5000}, async t=>{
