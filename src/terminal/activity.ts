@@ -2,7 +2,7 @@ import type { ThreadItem } from "@openai/codex-sdk";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { directory, type Goal } from "../goals/goal.ts";
-import { accent, clip, done, wrap } from "./ui.ts";
+import { clean, accent, clip, done, wrap } from "./ui.ts";
 
 export type Report = { time: number; title: string; text: string; run: string; step?: number };
 function file(id: string) {
@@ -88,8 +88,8 @@ export class Activity {
   }
   report(title: string, text: string, step?: number) {
     if (typeof text !== "string") return;
-    text = clip(text.replace(/\s+/g," ").trim(), 480);
-    title = clip(title, 100);
+    text = text.replaceAll("\t", "    ").split(/\r?\n/).map(clean).join("\n").trim();
+    title = clean(title).trim();
     if (!text || this.seen.get(title) === text) return;
     this.seen.set(title, text);
     this.latest = { title, text, step, time: Date.now(), run: this.run };
@@ -108,7 +108,7 @@ export class Activity {
       this.report("Step " + n + " · Check pending", [work,check].filter(Boolean).join(" · "), n);
       return;
     }
-    const prefix = work ? clip(work,240) + (/[.!?…]$/.test(work) ? " " : ". ") : "";
+    const prefix = work ? work + (/[.!?…]$/.test(work) ? " " : ". ") : "";
     this.report("Step " + n + " · " + label, prefix + "Check · " + check, n);
   }
   checkpoint(goal: Goal, planning: boolean) {
@@ -121,10 +121,11 @@ export class Activity {
     });
     const note = goal.note;
     if (goal.status === "blocked") this.report("Needs attention", goal.pair?.unavailable || note?.next || goal.pair?.summary || "Work stopped.");
+    else if (goal.status === "done" && goal.pair?.summary) this.report("Goal complete", goal.pair.summary);
     else if (planning && !board) this.report("Planner update", goal.pair?.summary || "");
     else if (note && (!steps.length || goal.status === "done" || !this.latest)) {
       this.report(goal.status === "done" ? "Goal complete" : "Step " + goal.step,
-        [clip(note.current,180),clip(note.verified,150),goal.status === "continue" && note.next && "Next · " + clip(note.next,120)].filter(Boolean).join(" "), steps.length ? undefined : goal.step);
+        [note.current, note.verified && "Checks\n" + note.verified, note.next && "Next step\n" + note.next].filter(Boolean).join("\n\n"), steps.length ? undefined : goal.step);
     }
   }
   update(item: ThreadItem, complete: boolean) {
@@ -168,7 +169,7 @@ export class Activity {
     const rows: string[] = [];
     if (this.warning && space >= 2) rows.push(clip(this.warning,width));
     if (!this.expanded && this.latest && space - rows.length >= 3) {
-      rows.push(accent(clip(this.latest.title === "Progress" ? "Latest report" : "Latest report · " + this.latest.title,width)));
+      rows.push(accent(clip(this.latest.step ? "Latest report · Step " + this.latest.step : this.latest.title === "Progress" ? "Latest report" : "Latest report · " + this.latest.title,width)));
       rows.push(...wrap(this.latest.text,width,Math.max(1,Math.min(3,space - rows.length - 2))));
     }
     if (space - rows.length >= 2) rows.push(accent(clip(this.expanded ? "Activity · ↑↓ Scroll · Esc Back" : "Live activity · Ctrl+G More", width)));

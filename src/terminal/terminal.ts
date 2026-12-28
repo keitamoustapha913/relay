@@ -52,6 +52,8 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
   rl.once("close", () => { closed = true; });
   let kind: string | string[][] = "";
   let options: string[][] = [];
+  let reportMenu = false;
+  let focusLines = 0;
   let choices: string[][] = [];
   let index = 0;
 
@@ -92,9 +94,11 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     welcome = false;
     const lines = messageLines(message, who);
     history.push(...lines);
+    focusLines = who === "Report" || (who === "Relay" && /^## (✓ Task complete|Blocked ·|Paused)/.test(message)) ? lines.length : 0;
     if (messageWidth) {
       const added = lines.flatMap(layout);
       if (offset) offset += added.length;
+
       transcript.push(...added);
     }
     if (history.length > 5000) {
@@ -116,6 +120,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
 
   function clearHistory() {
     history.length = 0;
+    focusLines = 0;
     transcript = [];
     offset = 0;
   }
@@ -132,7 +137,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     if (!choices.length || limit < 1) return [];
     index = Math.min(index, choices.length - 1);
     const groups = kind === "commands" && choices.length === commands.length && limit >= commands.length + 3;
-    const descriptions = options.length && choices.length * 2 <= limit
+    const descriptions = !reportMenu && options.length && choices.length * 2 <= limit
       ? choices.map(([, text]) => wrap(text, width - 6, 2)) : [];
     const stacked = descriptions.length > 0 && width >= 25 &&
       descriptions.reduce((n, lines) => n + lines.length + 1, 0) <= limit;
@@ -173,6 +178,12 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
       messageWidth = width;
       transcript = history.flatMap(layout);
     }
+    // Start a long result at its heading. Page Down and End still reach the last line.
+    if (focusLines && !offset && available > 0) {
+      const height = history.slice(-focusLines).flatMap(layout).length;
+      offset = Math.max(0, height - available);
+      focusLines = 0;
+    }
     offset = Math.min(offset, Math.max(0, transcript.length - available));
     const end = transcript.length - offset;
     const first = Math.max(0,end-available);
@@ -190,6 +201,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     const fix = kind === "commands" && correction(rl.line);
     if (menu.length) {
       hint = kind === "commands" ? "↑↓ Move   Tab Complete   Enter Choose   Esc Back" : "↑↓ Move    Enter Choose    Esc Back";
+      if (reportMenu) hint = "↑↓ Select   Enter Read full report   Esc Back";
       if (width < cells(hint)) hint = kind === "commands" ? "↑↓ Move  Tab Fill  Enter OK  Esc Back" : "↑↓ Move  Enter OK  Esc Back";
     } else if (fix) {
       hint = "Tab to correct to " + fix;
@@ -332,8 +344,9 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     rl.on("SIGINT", () => rl.close());
   }
 
-  async function ask(prompt: string, picker: string | string[][] = "", current = ""): Promise<string | undefined> {
+  async function ask(prompt: string, picker: string | string[][] = "", current = "", reports = false): Promise<string | undefined> {
     kind = picker;
+    reportMenu = reports;
 
     options = Array.isArray(picker) ? picker : picker === "permissions" ? permissions : [];
     index = Math.max(0, options.findIndex(([name]) => name === current));
@@ -358,7 +371,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     blocks.clear();
     const selected = options.find(([name, , id], i) => (!id && name === answer) || String(i + 1) === answer);
     options = [];
-    if (interactive && line.value) append(selected?.[0] ?? line.value, "You");
+    if (interactive && line.value && !reports) append(selected?.[0] ?? line.value, "You");
     else if (interactive) draw();
     return selected?.[2] ?? selected?.[0] ?? answer;
   }

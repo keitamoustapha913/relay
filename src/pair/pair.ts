@@ -74,6 +74,8 @@ export function describe(choice: Choice) {
   return choice.model + " · " + (choice.modelReasoningEffort ?? "default");
 }
 
+const finalFormat = `When finishing, write summary in short sections headed ## What Relay did, ## Checks and limitations, and ## Next step. Give the exact location or way to use the result. Name failed or unconfirmed checks separately from passed checks. Say whether the user must do anything. Respect any exact output format requested by the user.`;
+
 export function pairedInput(goal: Goal, guidance: string, access: string): UserInput[] {
   const pair = goal.pair!;
   const plan = goal.autonomous;
@@ -109,6 +111,7 @@ Request: ${goal.objective}
 ${plan ? approvedDocument(goal) + "Checked steps: " + JSON.stringify(plan.evidence) : ""}
 ${direction}
 ${reviewInstructions}
+${finalFormat}
 Builder report: ${pair.report}
 Latest user guidance: ${guidance || "none"}
 ${accessCheck(pair, access)}
@@ -143,6 +146,7 @@ all implementation, execution, testing and verification.
 ${accessCheck(pair, access)}
 ${plan || direction ? direction : designInstructions}
 ${reviewInstructions}
+${finalFormat}
 Task: ${goal.objective}
 References: ${JSON.stringify(goal.references)}
 ${plan ? "Approved plan (revisions take priority):\n" + approvedDocument(goal) : "Ordinary task. No plan approval is needed."}

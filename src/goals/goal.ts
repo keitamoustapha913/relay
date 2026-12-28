@@ -123,7 +123,7 @@ In current describe what changed and why it matters in one short sentence for th
 Keep each field under 800 characters. Include current progress, verified results and evidence,
 decisions and lessons, remaining targets, and next action. Use "continue" when more work
 can proceed, "blocked" only for a genuine blocker (explain what is needed), or "done"
-only when all requested results are verified. For done, summarize deliverables in current.`,
+only when all requested results are verified. For done, summarize deliverables and their location in current. Separate passed checks from unconfirmed checks in verified. In next explain how to use the result or state that no action is required.`,
   }];
   return [...input, ...referenceInputs(goal)];
 }

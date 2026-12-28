@@ -21,7 +21,7 @@ install_relay() (
   touch "$base/.relay-install"
   local stage
   stage=$(mktemp -d "$base/releases/build.XXXXXXXX")
-  trap 'if [[ -n "$stage" ]]; then rm -r -- "$stage"; fi' EXIT
+  trap 'if [[ -n "$stage" ]]; then rm -rf -- "$stage"; fi' EXIT
   if [[ "${1:-}" == --local ]]; then
     local source_dir
     source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,7 +52,7 @@ install_relay() (
   stage=""
   if [[ ! -L "$bin/relay" ]]; then ln -s "$target" "$bin/relay"; fi
   if [[ "$old" == "$base"/releases/build.* && "$(dirname "$old")" == "$base/releases" && -f "$old/scripts/relay" ]]; then
-    rm -r -- "$old"
+    rm -rf -- "$old"
   fi
   local profile="$HOME/.bashrc"
   case "${SHELL:-}" in */zsh) profile="$HOME/.zshrc" ;; */bash) [[ "$(uname -s)" != Darwin ]] || profile="$HOME/.bash_profile" ;; esac

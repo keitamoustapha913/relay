@@ -1,4 +1,4 @@
-import { accent, bold, cells, clean, pad, splitLine, userBand, wrap } from "./ui.ts";
+import { accent, bold, cells, clean, done, pad, splitLine, userBand, wrap } from "./ui.ts";
 import { parseVisual, renderVisual, type Visual } from "./visual.ts";
 import type { Message } from "../sharing/conversation.ts";
 
@@ -109,7 +109,7 @@ export function layoutLine(row: TranscriptLine, width: number): string[] {
         userBand(pad((row.first && !i ? prefix : " ".repeat(prefix.length)) + text, width)));
     }
     case "label": return wrap(row.text, width).map(accent);
-    case "heading": return prose(row.text, width, true);
+    case "heading": return row.text.startsWith("✓ Task complete") ? wrap(row.text, width).map(done) : prose(row.text, width, true);
     case "prose": return prose(row.text, width);
     case "language": {
       if (!row.text) return [];

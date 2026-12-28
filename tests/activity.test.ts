@@ -54,3 +54,15 @@ test("reports are private, deduplicated and restored by session and goal", () =>
     current:"Working",verified:"",next:"Please sign in.",remaining:"",decisions:""}},false);
   assert.equal(readReports(id()).at(-1)?.title,"Needs attention");
 });
+
+test("saved reports retain complete actions, checks, paragraphs and long titles", () => {
+  const feed = new Activity("run", () => "full");
+  const title = "Build the board. " + "Detailed instructions. ".repeat(20);
+  const action = "Created a test file. ".repeat(40) + "Saved changes.";
+  const check = "Chrome passed.\n\nFirefox verification is pending.";
+  feed.stepReport(1, title, action, check);
+  const [report] = readReports("full");
+  assert.equal(report.title, "Step 1 · " + title.trim());
+  assert.equal(report.text, action + " Check · " + check);
+  assert.ok(feed.rows(32, 6).length <= 6);
+});

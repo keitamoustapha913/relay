@@ -4,6 +4,7 @@ import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
 import { Conversation, transcript, userPrompt } from "./sharing/conversation.ts";
 import { Share } from "./sharing/share.ts";
 import { parseVisual, visualGuide } from "./terminal/visual.ts";
+import { outcome, restoredMessages, reportDetails, reportTitle, reportsForDisplay } from "./terminal/outcome.ts";
 import { Activity, readReports } from "./terminal/activity.ts";
 import { randomUUID } from "node:crypto";
 import { output as terminalOutput } from "./terminal/output.ts";
@@ -621,7 +622,7 @@ relay --version        Show the installed version`);
           }
         }
         await refreshUsage();
-        if (!controller.signal.aborted) { showGoal(goal); return; }
+        if (!controller.signal.aborted) { if (!interactive) showGoal(goal); return; }
       }
       let failures = 0;
       let stalled = 0;
@@ -687,7 +688,7 @@ relay --version        Show the installed version`);
             const firstAssignment = !pair!.direction;
             plannerResult(goal, turn.response);
             if (firstAssignment && pair!.direction && (!interactive || !ordinary)) terminalOutput.log(formatDirection(pair!.direction));
-            terminalOutput.log("Planner:", pair!.summary);
+            if (!interactive || goal.status === "continue") terminalOutput.log("Planner:", pair!.summary);
           } else {
             const next = checkpoint(goal, turn.response);
             if (ordinary) {
@@ -711,7 +712,6 @@ relay --version        Show the installed version`);
             }
           }
           conversation.goal = goal;
-          feed.checkpoint(goal, planning);
           failures = 0;
         } catch (error) {
           // A denied operation or an identical checkpoint won't improve by replaying the turn.
@@ -739,21 +739,22 @@ relay --version        Show the installed version`);
           goal.status = "continue";
           if (pair) pair.ready = false;
         }
+        feed.checkpoint(goal, planning);
         saveRun(thread.id);
-        if (pair && !planning && (!interactive || !ordinary || goal.status === "blocked")) {
+        if (pair && !planning && (!interactive || (!ordinary && goal.status === "continue"))) {
           terminalOutput.log("Builder report:", goal.note?.current, goal.note?.verified);
           if (pair.unavailable) terminalOutput.log("Could not do:", pair.unavailable);
         }
-        if (!ordinary && (!pair || goal.status !== "continue")) showGoal(goal);
+        if (!ordinary && !interactive && (!pair || goal.status !== "continue")) showGoal(goal);
         await refreshUsage();
-        if (ordinary && pair?.board && goal.status !== "continue") {
+        if (!interactive && ordinary && pair?.board && goal.status !== "continue") {
           terminalOutput.log(accent(goal.status === "done" ? "Task complete" : "Needs attention"));
           pair.board.steps.forEach((step, i) => terminalOutput.log(pair.board!.results[i + 1] ? "✓ Done" : "○ Not confirmed", step));
         }
         const roles = backend==="agents" ? messages.roles : usage?.roles;
         if (pair && roles && goal.status !== "continue") terminalOutput.log(splitLabel(roles));
         if (backend==="agents") await compactAgentsIfNeeded(controller.signal);
-        if (!ordinary && goal.status === "blocked") terminalOutput.log("Use /goal resume [guidance] when ready.");
+        if (!interactive && !ordinary && goal.status === "blocked") terminalOutput.log("Use /goal resume [guidance] when ready.");
         if (goal.status !== "continue") return;
         if (stalled >= 4) {
           terminalOutput.log("Several attempts made no verifiable progress. Pausing to avoid repeating the same work.");
@@ -779,9 +780,10 @@ relay --version        Show the installed version`);
       process.off("SIGINT", pause);
       share.refresh = draw;
       onGoalKey();
-      if (feed.latest) terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
+      const finished = interactive && !controller.signal.aborted && (goal.status === "done" || goal.status === "blocked");
+      if (!finished && feed.latest) terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
       if (feed.warning) terminalOutput.error(feed.warning);
-      if (messages.chat.length) {
+      if (!finished && messages.chat.length) {
         terminalOutput.log("Recent chat");
         for (const line of messages.chat.slice(-6)) {
           if (interactive) terminalOutput.message(line.who === "You" ? "You" : "Relay", line.text);
@@ -789,6 +791,7 @@ relay --version        Show the installed version`);
           else terminalOutput.log(line.who + ":", line.text);
         }
       }
+      if (finished) terminalOutput.message("Relay", outcome(goal));
       if (messages.draft) terminalOutput.log("Unsent draft:", messages.draft);
     }
     track(goal,"paused");
@@ -818,7 +821,8 @@ relay --version        Show the installed version`);
       return;
     }
     if (command === "status") {
-      if (saved) showGoal(saved);
+      if (interactive && saved) terminalOutput.message("Relay", outcome(saved));
+      else if (saved) showGoal(saved);
       else terminalOutput.log("No goal in this session.");
       return;
     }
@@ -897,16 +901,19 @@ relay --version        Show the installed version`);
     await refreshUsage();
     autoCompactReady = true;
     remember();
-    restoreHistory(conversation.messages);
-    if (!interactive) terminalOutput.log(transcript(conversation.messages,false));
-    terminalOutput.log("Resumed", sessionName);
+    const savedGoal = conversation.goal;
+    if (savedGoal && sessionName.startsWith("Goal for review only:")) sessionName = savedGoal.objective;
+    restoreHistory(restoredMessages(conversation.messages, savedGoal));
+    if (!interactive) {
+      terminalOutput.log(transcript(conversation.messages,false));
+      terminalOutput.log("Resumed", sessionName);
+    }
     if (!conversation.messages.length) terminalOutput.log("No earlier messages were available to display.");
-    try {
-      const latest = readReports(chatId()).at(-1);
-      if (latest) terminalOutput.log("Latest report ·", latest.title, "\n" + latest.text, "\n/reports · Read earlier updates");
-    } catch { terminalOutput.error("Could not read saved reports."); }
-    const savedGoal = loadGoal(chatId());
-    if (savedGoal && savedGoal.status !== "done") {
+    if (interactive && savedGoal) {
+      if (savedGoal.status !== "done" || !savedGoal.reportRun || !conversation.messages.some(m => m.run === savedGoal.reportRun)) {
+        terminalOutput.message("Relay", outcome(savedGoal));
+      }
+    } else if (savedGoal && savedGoal.status !== "done") {
       showGoal(savedGoal);
       terminalOutput.log("Use /goal resume to continue.");
     }
@@ -1069,14 +1076,14 @@ relay --version        Show the installed version`);
       }
       if (task === "/reports") {
         try {
-          const reports = readReports(chatId()).reverse();
+          const reports = reportsForDisplay(readReports(chatId()), loadGoal(chatId())).reverse();
           if (!reports.length) terminalOutput.log("No reports yet in this conversation.");
           else if (!interactive) for (const r of reports) terminalOutput.log(r.title, r.text);
           else {
-            const rows = reports.map((r,i) => [new Date(r.time).toLocaleTimeString("en-GB"), r.title + " · " + r.text, String(i+1)]);
-            const choice = await ask("Reports › ", rows);
+            const rows = reports.map((r,i) => [new Date(r.time).toLocaleTimeString("en-GB"), reportTitle(r), String(i+1)]);
+            const choice = await ask("Reports › ", rows, "", true);
             const report = reports[Number(choice)-1];
-            if (report) terminalOutput.log(report.title + "\n" + report.text);
+            if (report) terminalOutput.message("Report", reportDetails(report));
           }
         } catch { terminalOutput.error("Could not read the reports for this conversation."); }
         continue;

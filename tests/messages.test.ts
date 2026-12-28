@@ -89,3 +89,20 @@ test("code labels replace fences only in replies and code stays literal", () => 
   assert.ok(render(block, "You")[1].includes("```js"));
   assert.deepEqual(messageLines(block).flatMap(line => layoutLine(line, 48)), block.split("\n"));
 });
+
+test("reports open at the beginning and scroll to the full ending without echoing timestamps", async () => {
+  let screen = "";
+  const client = remoteTerminal(data => { screen = strip(data); }, () => {});
+  const terminal = createTerminal();
+  try {
+    client.resize(44, 12);
+    const selection = terminal.ask("Reports › ", [["07:14:52","Task complete","1"]], "", true);
+    client.input.write("\r");
+    assert.equal(await selection, "1");
+    assert.doesNotMatch(screen, /You › 07:14:52/);
+    output.message("Report", "## First line\n" + "Details\n".repeat(45) + "Last line");
+    assert.match(screen, /First line/);
+    client.input.write("\x1b[F");
+    assert.match(screen, /Last line/);
+  } finally { terminal.close(); }
+});
