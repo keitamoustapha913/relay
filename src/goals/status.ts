@@ -1,0 +1,70 @@
+import type { Goal } from "./goal.ts";
+
+// Existing checkpoints contain prose, including evidence describing checks
+// that could not run. A populated evidence slot alone does not mean success.
+const skipped = /\b(?:unverified|unconfirmed|not (?:yet )?(?:verified|tested|run)|missing verification|skipped|untested)\b/i;
+const unavailable = /\b(?:could not|cannot|unable to|couldn't) (?:be )?(?:verif\w*|test\w*|run|launch|check\w*)\b/i;
+const pending = /\b(?:verification|checks?|testing|tests?|validation) (?:is |are |remains? )?(?:pending|incomplete|limited|blocked|unavailable|restricted|outstanding)\b/i;
+const failure = /\b(?:tests?|checks?|assertions?|verification) (?:have |has )?(?:failed|failing)\b|\b[1-9]\d* failed (?:tests?|checks?)\b/i;
+const restricted = /\b(?:sandbox|permissions?|access denied|restricted by|not permitted|operation not permitted)\b/i;
+const testing = /\b(?:test\w*|checks?|verif\w*|browser|rendering|validation|confirm\w*|QA)\b/i;
+
+function gap(text: string) {
+  return skipped.test(text) || unavailable.test(text) || pending.test(text);
+}
+
+export function checked(text: string) {
+  return !!text.trim() && !gap(text) && !failure.test(text) &&
+    !/\b(?:blocked|pending|incomplete|failed)\b/i.test(text);
+}
+
+// Keep ambiguous blockers open. Require an explicit implementation claim
+// and an outstanding check before offering the local acceptance command.
+const finished = /\b(?:implementation|development|coding|build|app|application|work) (?:is |has been )?(?:completed?|finished|ready|implemented)\b|\b(?:completed|finished) (?:the )?implementation\b/i;
+const unfinished = /\b(?:unimplemented|not implemented|incomplete implementation|implementation (?:is )?(?:blocked|incomplete|pending)|still (?:needs? to |to )(?:build|implement|fix)|cannot (?:write|edit|create)|missing (?:input|dependency|credentials?))\b/i;
+const moreWork = /\b(?:unfinished|not (?:yet )?(?:complete|built|implemented)|(?:still |also )?(?:needs?|requires?) (?:to )?(?:implement|build|fix|changes|edits|repairs)|(?:implement|fix|finish|write|deploy)\s+\w+|(?:deployment|migration|feature) (?:is )?(?:blocked|pending|incomplete|failed))\b/i;
+const buildFailed = /\b(?:build|implementation) failed\b/i;
+
+export function goalStatus(goal: Goal) {
+  const { status, autonomous, note, pair } = goal;
+  const accepted = status === "accepted";
+  const waiting = !!autonomous && !autonomous.approved;
+  const summary = [note?.current, pair?.summary].filter(Boolean).join("\n");
+  const remaining = [note?.remaining, pair?.unavailable].filter(Boolean).join("\n");
+  const checks = [note?.verified, ...(autonomous?.evidence ?? [])].filter(Boolean).join("\n");
+  const report = [summary, remaining, checks].join("\n");
+  const failed = failure.test(report);
+  const completedWork = finished.test(summary) && !unfinished.test(report) && !buildFailed.test(report);
+  const verificationBlocker = testing.test(remaining) && !moreWork.test(remaining) &&
+    (gap(remaining) || gap(summary) || /\b(?:blocked|restricted|unavailable|pending)\b/i.test(remaining));
+  const canAccept = status === "blocked" && !waiting && !autonomous?.plan?.needs?.length &&
+    !(pair && !autonomous) && !!note && completedWork && verificationBlocker && !failed;
+  const complete = accepted || status === "done" || (status === "blocked" && completedWork && (verificationBlocker || failed));
+  const implementation = waiting ? "Pending" : complete ? "Complete" :
+    status === "blocked" ? (buildFailed.test(report) ? "Failed" : "Blocked") :
+    status === "paused" ? "Paused" : "In progress";
+  const gaps = accepted || verificationBlocker || gap(report) || autonomous?.evidence?.some(v => !checked(v));
+  const verification = waiting ? "Pending" : failed ? "Failed" :
+    restricted.test(report) && gaps ? "Restricted by permissions" :
+    complete && !gaps && checks.trim() ? "Passed" :
+    checks.split("\n").some(checked) ? "Partial" : "Pending";
+  return {implementation, verification, canAccept, accepted};
+}
+
+export function statusLines(goal:Goal) {
+  const {implementation,verification}=goalStatus(goal);
+  return ["Implementation · "+implementation, "Verification · "+verification];
+}
+
+export function closed(goal:Goal) {
+  return goal.status==="done" || goal.status==="accepted";
+}
+
+export function acceptGoal(goal:Goal):Goal {
+  if (goal.status==="accepted") throw Error("This goal has already been accepted.");
+  if (!goalStatus(goal).canAccept)
+    throw Error("Only a completed implementation with outstanding verification can be accepted. Use /goal status to review this goal.");
+  return {...goal,status:"accepted",acceptedAt:new Date().toISOString()};
+}
+
+export const acceptHint = "/goal accept · Close the goal and keep unverified checks on record";

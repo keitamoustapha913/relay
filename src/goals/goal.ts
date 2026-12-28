@@ -1,3 +1,4 @@
+import { goalStatus, statusLines, acceptHint } from "../goals/status.ts";
 import { metrics } from "../adaptive/schedule.ts";
 import { output as terminalOutput } from "../terminal/output.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -17,7 +18,8 @@ export type Goal = {
   objective: string;
   references: string[];
   step: number;
-  status: "continue" | "blocked" | "done" | "paused";
+  status: "continue" | "blocked" | "done" | "paused" | "accepted";
+  acceptedAt?: string;
   note?: Note;
   pending?: string[];
   chat?: ChatLine[];
@@ -57,8 +59,11 @@ function writeGoal(id:string,goal:Goal|null) {
 }
 
 export function showGoal(goal: Goal) {
-  const status = { continue: "Step finished", blocked: "Needs your help", done: "Goal reached", paused: "Paused" };
+  const state = goalStatus(goal);
+  const status = { accepted: "Goal accepted by user", continue: "Step finished", blocked: state.canAccept ? "Verification pending" : "Needs your help", done: "Goal reached", paused: "Paused" };
   terminalOutput.log(`Your goal: ${goal.objective}\n${status[goal.status]} · ${goal.step} ${goal.step === 1 ? "step" : "steps"} saved`);
+  terminalOutput.log(statusLines(goal).join("\n"));
+  if (state.canAccept) terminalOutput.log(acceptHint);
   if (goal.references.length) terminalOutput.log("Files you provided:", goal.references.join(", "));
   if (goal.pair) {
     const { planner, builder } = goal.pair;
@@ -66,13 +71,17 @@ export function showGoal(goal: Goal) {
   }
   if (goal.autonomous) {
     const { evidence, approved, review } = goal.autonomous;
-    if (approved && evidence) terminalOutput.log(`Plan: ${evidence.filter(Boolean).length} of ${evidence.length} steps checked${review ? " · reviewing results" : ""}`);
+    if (approved && evidence) terminalOutput.log(`Plan: ${evidence.filter(Boolean).length} of ${evidence.length} steps with recorded evidence${review ? " · reviewing results" : ""}`);
     else terminalOutput.log("Waiting for plan approval.");
   }
   if (goal.adaptive) terminalOutput.log(metrics(goal.adaptive,goal.autonomous?.plan?.schedule));
   if (!goal.note) return;
-  const labels = { current: "Progress", verified: "What worked", decisions: "What we learned", remaining: "Still left", next: "Next" };
-  for (const key of fields) if (goal.note[key]) terminalOutput.log(labels[key] + ":", goal.note[key]);
+  const labels = { current: "Progress", verified: "Checks and limitations", decisions: "What we learned", remaining: "Still left", next: "Next" };
+  if (state.accepted) labels.remaining = "Unverified checks";
+  for (const key of fields) {
+    if (key === "next" && state.accepted) continue;
+    if (goal.note[key]) terminalOutput.log(labels[key] + ":", goal.note[key]);
+  }
 }
 
 export function referencePath(input: string) {

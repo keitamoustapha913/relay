@@ -13,6 +13,7 @@ export const result = schema({summary:string, evidence:strings, blocker:string, 
 export function planningRequest(goal:Goal, access:string) {
   return `Plan this goal for review only. Use your Executor for read-only inspection. No implementation or changes until approval.
 Return your understanding, ordered steps with checks, and any essential missing inputs in needs (otherwise []).
+Plan checks around required outcomes. Combine overlapping checks. If a method may be unavailable, name a permitted fallback and its limits. Keep optional methods optional and preserve all required checks.
 Execution access: ${access}
 Goal: ${goal.objective}
 Previous proposal: ${JSON.stringify(goal.autonomous?.plan ?? null)}

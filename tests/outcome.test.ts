@@ -19,7 +19,8 @@ test("a completed goal shows the full result once and keeps later messages in or
   assert.equal(restored.length, 2);
   assert.equal(restored[1], messages[1]);
   assert.equal(messages[0].text, summary);
-  assert.match(restored[0].text, /Task complete · 2 of 2 steps checked/);
+  assert.match(restored[0].text, /Task complete[\s\S]*Verification · Partial/);
+  assert.doesNotMatch(restored[0].text, /2 of 2 steps checked/);
   assert.match(restored[0].text, /Checks and limitations[\s\S]*Firefox is unconfirmed/);
   assert.match(restored[0].text, /Next step\nOpen index.html/);
 });

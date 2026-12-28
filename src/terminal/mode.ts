@@ -1,3 +1,4 @@
+import { goalStatus, statusLines, closed, acceptHint } from "../goals/status.ts";
 import { describeDelegate, type Delegate } from "../delegate/run.ts";
 import type { Goal } from "../goals/goal.ts";
 import type { Work } from "../runtime/checkpoint.ts";
@@ -38,18 +39,21 @@ export function chatMode(saved?: Goal, work?: Work, delegate?: Delegate): Mode {
     const name = work.kind === "pair" ? "Pair task" : work.kind === "prompt" ? "Request" : "Goal";
     const state = { running:"interrupted", paused:"paused", waiting:"waiting for input", blocked:"blocked" };
     mode.detail = name + " " + state[work.phase];
+    if (work.goal && goalStatus(work.goal).canAccept) mode.detail = "Verification pending";
     mode.command = work.kind === "goal" && saved?.reportRun && saved.reportRun === work.goal?.reportRun
       ? "/goal resume" : "/recover";
     return mode;
   }
-  if (delegate) return mode;
+  if (delegate && !saved) return mode;
   const goal = work?.kind === "pair" ? work.goal : saved;
   if (goal) {
     mode.goal = goal;
     const pair = !!goal.pair && !goal.autonomous;
     mode.detail = (pair ? "Pair task" : "Goal") +
       (goal.status === "done" ? " completed" : goal.status === "blocked" ? " blocked" : " paused");
-    if (goal.status !== "done") mode.command = pair ? "/recover" : "/goal resume";
+    if (goal.status === "accepted") mode.detail = "Goal accepted";
+    if (goalStatus(goal).canAccept) mode.detail = "Verification pending";
+    if (!closed(goal)) mode.command = pair ? "/recover" : "/goal resume";
   }
   return mode;
 }
@@ -95,10 +99,17 @@ export function modeReport(mode: Mode, status: Status, stage?: string, liveCheck
     if (goal.objective.trim() !== status.name.trim()) lines.push(goal.objective);
     if (goal.delegate) lines.push(describeDelegate(goal.delegate));
     if (roles) lines.push("Planner · " + describe(roles.planner), "Builder · " + describe(roles.builder));
+    const state = goalStatus(goal);
+    if (!(goal.pair && !goal.autonomous) && !(goal.delegate && !goal.autonomous)) {
+      if (mode.running) lines.push("Implementation · In progress","Verification · In progress");
+      else lines.push(...statusLines(goal));
+      if (!mode.running && state.canAccept) lines.push(goal.note?.remaining || "",acceptHint);
+      if (state.accepted) lines.push("Goal accepted by user",goal.note?.remaining || "");
+    }
     const checks = goal.autonomous?.evidence;
     const total = goal.autonomous?.plan?.steps.length ?? checks?.length ?? goal.pair?.board?.steps.length;
     const verified = liveChecks ?? checks?.filter(Boolean).length;
-    if (total && verified !== undefined) lines.push(verified + " of " + total + " steps checked");
+    if (total && verified !== undefined && (mode.running || state.verification === "Passed")) lines.push(verified + " of " + total + " steps checked");
   } else if (mode.detail) lines.push("## " + mode.detail);
   if (mode.command) lines.push("## Next step", mode.command === "/delegate off" ? "Use /delegate off to return to normal chat." : mode.command === "/goal"
     ? "Send a message to chat, or use /goal to start a new goal."

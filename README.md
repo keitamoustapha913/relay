@@ -131,6 +131,8 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | `/agents` | See agents and their progress |
 | `/delegate`, `/delegate <task>` | Enable Delegate chat or delegate one request |
 | `/goal delegate <task>` | Review a plan before delegating a goal |
+| `/goal status` | Review implementation, verification and outstanding work |
+| `/goal accept` | Close an implemented goal while keeping outstanding checks on record |
 | `/goal adaptive` | Review a plan that chooses how many builders to use |
 | `/goal` | Start or resume a longer task with progress updates |
 | `/pair`, `/lean` | Choose a planner and builder for a task |
@@ -149,6 +151,12 @@ The line above the input shows where your next message goes. In normal chat, eac
 Scroll with the mouse wheel, Shift plus the arrow keys, or Page Up and Page Down. Press End to return to the latest message.
 
 Saved sessions are associated with the working directory. Relay stores its goal and message records in `terminal-goals` under `CODEX_HOME` (by default `~/.codex`). Review exported files for private information before sharing them.
+
+## Reviewing goal results
+
+Relay shows implementation and verification separately. For example, an app can be complete while browser checks are restricted by permissions. Relay uses the saved summary, blocker and evidence to identify verification gaps. If the result is ambiguous, review it with `/goal status`.
+
+When Relay offers `/goal accept`, choose `/goal resume` to continue checking or `/goal accept` to close the goal with those gaps. Acceptance is final for that goal. The original evidence and limitations stay in the report. Acceptance runs locally without calling a model, changing permissions or marking outstanding checks as passed. Use `approve` during plan review to begin work.
 
 ## Delegate
 

@@ -1,3 +1,4 @@
+import { acceptGoal, closed } from "./goals/status.ts";
 import { Director, delegation, describeDelegate, withDelegateUsage, type Delegate, type Ledger } from "./delegate/run.ts";
 import { planningRequest, readProposal, executionRequest, finishGoal, proposal, result } from "./delegate/goal.ts";
 import { chatMode, goalMode, modeReport } from "./terminal/mode.ts";
@@ -658,7 +659,8 @@ relay --version        Show the installed version`);
           : "Type approve to start, describe a change, or press Enter to save for later › ", review);
         if (answer === "/status") terminalOutput.message("Report", modeReport(review,
           goal.delegate ? status(describe(goal.delegate.director),"Read-only planning") : status(pair ? describe(pair.planner) : options.model ?? defaults.model)));
-      } while (answer === "/status");
+        if (answer === "/goal accept") terminalOutput.log("This is a plan. Type approve to start implementation.");
+      } while (answer === "/status" || answer === "/goal accept");
       if (!answer || answer === "/exit") {
         track(goal,"paused");
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
@@ -767,6 +769,11 @@ relay --version        Show the installed version`);
         const message = messages.draft.trim();
         if (!message) return;
         if (/^\/(copy|handoff|export)$/.test(message)) { messages.draft = ""; return share.open(message); }
+        if (message === "/goal accept") {
+          messages.draft = "";
+          messages.notice = "Wait for the goal result before accepting it.";
+          return messages.refresh?.();
+        }
         messages.pending.push(message);
         messages.draft = "";
         messages.notice = "Message waiting for the agent.";
@@ -1015,6 +1022,29 @@ relay --version        Show the installed version`);
     // A minimal plan can be reviewed and paused before Codex assigns a thread.
     const pending = !thread.id && conversation.goal?.adaptive ? conversation.goal : undefined;
     const saved = loadGoal(chatId()) ?? pending;
+    if (/^accept(?:\s|$)/i.test(command)) {
+      if (command.toLowerCase() !== "accept") return terminalOutput.log("Use /goal accept without arguments.");
+      const id = chatId();
+      if (!saved || !id) return terminalOutput.log("No saved goal to accept.");
+      const work = workStore.read(id);
+      if (work?.kind === "goal" && work.goal?.reportRun === saved.reportRun &&
+          work.phase !== "blocked" && saved.status !== "accepted")
+        return terminalOutput.log("This goal is not awaiting acceptance. Use /goal status to review it.");
+      let accepted:Goal;
+      try { accepted = acceptGoal(saved); }
+      catch (error) { return terminalOutput.log((error as Error).message); }
+      accepted.reportRun ??= randomUUID();
+      saveGoal(id,accepted);
+      conversation.goal = accepted;
+      track(accepted,"done");
+      const text = outcome(accepted);
+      const feed = new Activity(accepted.reportRun,chatId);
+      feed.report("Goal accepted",text);
+      if (feed.warning) terminalOutput.error(feed.warning);
+      conversation.add("Relay",text,accepted.reportRun,true);
+      terminalOutput.message("Relay",text);
+      return;
+    }
     if (command === "plan") {
       if (saved?.autonomous?.plan) {
         showPlan(saved);
@@ -1044,12 +1074,12 @@ relay --version        Show the installed version`);
       return;
     }
     if (/^resume(?:\s|$)/.test(command)) {
-      if (!saved || saved.status === "done") return terminalOutput.log("No unfinished goal to resume.");
+      if (!saved || closed(saved)) return terminalOutput.log("No unfinished goal to resume.");
       if (!saved.delegate && backend==="codex") await prepareNativeHistory();
       const guidance = command.slice(6).trim();
       return saved.autonomous ? reviewGoal(saved, guidance) : runGoal(saved, guidance);
     }
-    if (saved && saved.status !== "done") {
+    if (saved && !closed(saved)) {
       showGoal(saved);
       terminalOutput.log("Use /goal resume [guidance] or /goal clear before starting another goal.");
       return;
@@ -1122,10 +1152,10 @@ relay --version        Show the installed version`);
     }
     if (!conversation.messages.length) terminalOutput.log("No earlier messages were available to display.");
     if (interactive && savedGoal) {
-      if (savedGoal.status !== "done" || !savedGoal.reportRun || !conversation.messages.some(m => m.run === savedGoal.reportRun)) {
+      if (!closed(savedGoal) || !savedGoal.reportRun || !conversation.messages.some(m => m.run === savedGoal.reportRun)) {
         terminalOutput.message("Relay", outcome(savedGoal));
       }
-    } else if (savedGoal && savedGoal.status !== "done") {
+    } else if (savedGoal && !closed(savedGoal)) {
       showGoal(savedGoal);
       terminalOutput.log("Use /goal resume to continue.");
     }

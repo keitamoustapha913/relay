@@ -1,3 +1,4 @@
+import { statusLines, goalStatus } from "../goals/status.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -88,7 +89,9 @@ export function describeWork(work: Work | undefined, live = false) {
   const goal = work.goal;
   const note = goal?.note;
   return [
-    state + " · " + work.kind,
+    (goal?.status==="accepted" ? "Accepted by user" : goal && goalStatus(goal).canAccept ? "Verification pending" : state) + " · " + work.kind,
+    goal && work.kind==="goal" && work.phase!=="running" && statusLines(goal).join("\n"),
+    goal?.status==="accepted" && note?.remaining,
     work.request.slice(0, 180),
     goal && "Saved steps · " + goal.step,
     note?.current,
