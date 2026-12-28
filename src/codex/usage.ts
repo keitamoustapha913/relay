@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 type Role = "Planner" | "Builder" | "Other";
-type Counts = { requests: number; input: number; cached: number; output: number; total: number };
+export type Counts = { requests: number; input: number; cached: number; output: number; total: number };
 export type Usage = {
   rows: Map<string, Counts>;
   roles: Record<Role, number>;
@@ -50,7 +50,7 @@ export function recordUsage(stats: Usage, line: string) {
   stats.roles[role] += p.usage.total_tokens;
 }
 
-function threadUsage(home: string) {
+export function threadUsage(home: string) {
   let file = "";
   let offset = 0;
   let stats = emptyUsage();

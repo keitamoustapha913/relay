@@ -1,3 +1,5 @@
+import { Director, delegation, describeDelegate, withDelegateUsage, type Delegate, type Ledger } from "./delegate/run.ts";
+import { planningRequest, readProposal, executionRequest, finishGoal, proposal, result } from "./delegate/goal.ts";
 import { chatMode, goalMode, modeReport } from "./terminal/mode.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
@@ -225,8 +227,8 @@ relay --version        Show the installed version`);
   }
   let mode = runtime?.readOnly ? "read-only" : "workspace";
   function track(goal: Goal, phase: Work["phase"], stop?: () => void) {
-    workStore.save({kind: goal.pair && !goal.autonomous ? "pair" : "goal", phase,
-      thread:thread.id,request:goal.objective,readOnly:mode === "read-only",goal},stop);
+    workStore.save({kind: goal.delegate && !goal.autonomous ? "prompt" : goal.pair && !goal.autonomous ? "pair" : "goal", phase,
+      thread:chatId(),request:goal.objective,readOnly:mode === "read-only",goal},stop);
   }
   function remember(fresh = false) {
     if (!chatId() && !fresh) return;
@@ -244,8 +246,9 @@ relay --version        Show the installed version`);
   }
   function sessionTotal() {
     if(backend==="agents")return apiTokens;
-    if (!usage) return context?.total;
-    return usage.roles.Planner + usage.roles.Builder + usage.roles.Other;
+    const native=usage ? usage.roles.Planner + usage.roles.Builder + usage.roles.Other : context?.total;
+    if (!ledger) return native;
+    return Object.values(ledger).reduce((sum,row)=>sum+row.total,native ?? 0);
   }
 
   // The SDK assigns the thread ID on the first turn.
@@ -318,7 +321,7 @@ relay --version        Show the installed version`);
   share.refresh = draw;
   function startGoal(goal: Goal) {
     conversation.goal = goal;
-    conversation.add("You",goal.objective,goal.reportRun ??= randomUUID(),backend==="agents");
+    conversation.add("You",goal.objective,goal.reportRun ??= randomUUID(),!!goal.delegate || backend==="agents");
   }
   function status(model: string, access = mode) {
     return {
@@ -351,6 +354,155 @@ relay --version        Show the installed version`);
     if (!builder) return;
     terminalOutput.log("Planner:", describe(planner), "· Builder:", describe(builder));
     return { planner, builder, optimized, backend };
+  }
+
+  // The Director's isolated thread is ephemeral. Relay owns the conversation
+  // record, while the Executor's native thread ID survives pauses and restarts.
+  let activeDelegate: Delegate | undefined;
+  let ledger: Ledger | undefined;
+  const directors = new Map<string,Director>();
+  async function closeDirectors() {
+    await Promise.all([...directors.values()].map(d=>d.close()));
+    directors.clear();
+  }
+  function delegateAccess() {
+    return mode==="read-only" ? "Read-only" : "Workspace · "+process.cwd()+" · offline";
+  }
+  function requireCodex() {
+    if (backend!=="codex") throw Error("Delegate requires Codex. Switch with /backend codex.");
+  }
+  function delegateSession(preview:string) {
+    requireCodex();
+    if (!chatId()) {
+      localId=local.create(preview);
+      remember();
+      conversation.flush();
+    }
+  }
+  async function chooseDelegate(previous?:Delegate) {
+    requireCodex();
+    const models=await modelsForBackend();
+    const select=async(role:string, preferred:string, saved?:Choice)=>{
+      const model=saved?.model ?? models.find(m=>m.slug===preferred)?.slug;
+      if (!interactive && !model) throw Error("No default "+role+" available. Select models interactively.");
+      if (!interactive) return saved ?? {model:model!,modelReasoningEffort:"medium" as const};
+      return chooseModel(models,role,model,saved?.modelReasoningEffort ?? "medium");
+    };
+    const director=await select("Director","gpt-6.3-astra",previous?.director);
+    if (!director) return;
+    const executor=await select("Executor","gpt-6-luna",previous?.executor);
+    if (executor) return delegation(director,executor);
+  }
+  async function delegateCommand(command:string) {
+    if (command==="status") {
+      terminalOutput.message("Report",backend==="codex" && activeDelegate
+        ? "## Delegate chat\nMessages go to the Director.\n"+describeDelegate(activeDelegate)+"\nAccess · "+delegateAccess()+"\n/delegate off · Return to normal chat"
+        : "Delegate chat is off. Use /delegate to enable it.");
+      return;
+    }
+    if (command==="off") {
+      if (activeDelegate) {
+        await directors.get(activeDelegate.id)?.close();
+        directors.delete(activeDelegate.id);
+        activeDelegate=undefined;
+        data().save({delegate:undefined});
+      }
+      terminalOutput.log("Delegate chat is off.");
+      return;
+    }
+    requireCodex();
+    const configure=!command || command==="models";
+    const state=activeDelegate && command!=="models" ? activeDelegate : await chooseDelegate(activeDelegate);
+    if (!state) return;
+    delegateSession(configure ? "Delegate chat" : command);
+    if (configure) {
+      if (activeDelegate && activeDelegate!==state) {
+        await directors.get(activeDelegate.id)?.close();
+        directors.delete(activeDelegate.id);
+      }
+      activeDelegate=state;
+      data().save({delegate:state});
+      terminalOutput.message("Report","## Delegate chat enabled\n"+describeDelegate(state)+"\nThe Director supervises. Only the Executor uses workspace tools.\n/delegate off · Return to normal chat");
+      return;
+    }
+    await delegateTask(state,command);
+  }
+
+  async function delegateTask(state:Delegate,command:string) {
+    const goal:Goal={objective:command,references:[],delegate:state,status:"paused",step:0,reportRun:randomUUID()};
+    conversation.add("You",command,goal.reportRun,true);
+    await runGoal(goal);
+  }
+
+  async function delegateTurn(goal:Goal, feed:Activity, controller:AbortController, planning:boolean, messages?:Messages) {
+    const state=goal.delegate!;
+    const draft=goal.autonomous;
+    const id=chatId()!;
+    ledger ??= {};
+    const save=()=>{
+      if (activeDelegate?.id===state.id) activeDelegate=state;
+      data().save({delegateUsage:ledger,...(activeDelegate?.id===state.id ? {delegate:state} : {})});
+      if (draft) saveGoal(id,goal);
+      track(goal,"running",()=>controller.abort());
+      if (messages) messages.tokens=state.directorTokens+state.executorTokens;
+    };
+    const engine=directors.get(state.id) ?? new Director(cli,home,state);
+    directors.set(state.id,engine);
+    if (messages) messages.tokens=state.directorTokens+state.executorTokens;
+    const progress=messages ? liveProgress(goal,messages) : undefined;
+    feed.start(planning?"Preparing a plan":"Reviewing the request","Director");
+    try {
+      let prompt=planning ? planningRequest(goal,delegateAccess()) : draft ? executionRequest(goal) : goal.objective;
+      do {
+        const waiting=messages?.pending.slice() ?? [];
+        if (waiting.length) prompt+="\nUser guidance:\n"+waiting.join("\n");
+        const answer=await engine.run(state,ledger,prompt,{
+          signal:controller.signal,readOnly:mode==="read-only",planning,
+          schema:planning ? proposal : draft ? result : undefined,
+          history:()=> {
+            const previous=conversation.messages.filter(m=>m.run!==goal.reportRun);
+            const reports=readReports(id).filter(r=>r.run===goal.reportRun);
+            return previous.length || reports.length ? JSON.stringify({previous,reports}) : "";
+          },
+          save,activity:(item,completed)=>feed.update(item,completed),
+          event(role,text,n) {
+            const title=(role==="Director" ? "Director → Executor" : "Executor → Director")+" · Round "+n;
+            feed.report(title,text);
+            if (!interactive) terminalOutput.log(title,"\n"+text);
+            feed.start(role==="Director" ? text : "Reviewing the Executor’s report",role==="Director"?"Executor":"Director");
+            if (messages) {
+              messages.chat.push({who:"Agent",text:"## "+title+"\n"+text});
+              messages.refresh?.();
+            }
+            save();
+          }
+        });
+        if (planning) return readProposal(answer);
+        messages!.pending.splice(0,waiting.length);
+        if (messages!.pending.length) {
+          prompt="Apply the latest guidance before finishing. "+(draft ? executionRequest(goal) : "");
+          continue;
+        }
+        if (draft) finishGoal(goal,answer);
+        else {
+          goal.status="done";
+          goal.note={current:answer,verified:"",remaining:"",decisions:"",next:""};
+        }
+        if (draft && goal.status==="blocked") feed.report("Needs attention",outcome(goal));
+        else feed.report(draft ? "Goal complete" : "Director response",goal.note!.current);
+        conversation.add("Relay",goal.note!.current,goal.reportRun,true);
+        return;
+      } while (!controller.signal.aborted);
+    } catch (error) {
+      directors.delete(state.id);
+      throw error;
+    } finally {
+      progress?.stop();
+      if (!directors.has(state.id) || (!planning && activeDelegate?.id!==state.id)) {
+        directors.delete(state.id);
+        await engine.close();
+      }
+    }
   }
 
   const accessNow = () => describeAccess(options.sandboxMode, folder);
@@ -427,37 +579,55 @@ relay --version        Show the installed version`);
 
   async function reviewGoal(goal: Goal, revision = "") {
     alignRoles(goal);
+    if (goal.delegate) delegateSession(goal.objective);
     ensureLocal(goal.objective);
     const draft = goal.autonomous!;
     const pair = goal.adaptive ?? goal.pair;
     if (draft.approved) return runGoal(goal, revision);
     while (true) {
-      const access = pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
+      const access = goal.delegate ? delegateAccess() : pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
         : mode === "read-only" ? "Read files only. Cannot save changes."
         : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
       if (pair) syncAccess(pair, access);
       if (!draft.plan || revision || draft.plannedAccess !== access) {
-        if (revision) draft.revisions.push(revision);
+        if (revision) {
+          draft.revisions.push(revision);
+          if (goal.delegate) draft.plannedAccess=undefined;
+        }
         terminalOutput.log("Reading your request and preparing a plan. No work will start until you approve.");
-        const planner = openThread({ ...options, ...pair?.planner, sandboxMode: "read-only" }, thread.id);
-        const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner.id);
+        const planner = goal.delegate ? undefined : openThread({ ...options, ...pair?.planner, sandboxMode: "read-only" }, thread.id);
+        const planning = new Activity(goal.reportRun ??= randomUUID(), () => planner?.id ?? chatId());
         planning.start("Preparing a plan", "Planner");
         const stop = showActivity(planning);
         const controller = new AbortController();
         track(goal,"running",()=>controller.abort());
         const startedAt=Date.now();
-        draft.plan = await makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace").finally(()=>{
+        const abort=()=>controller.abort();
+        if (goal.delegate) { onPromptPause(abort); process.on("SIGINT",abort); }
+        try {
+          if (goal.delegate) saveGoal(chatId()!,goal);
+          draft.plan = await (planner ? makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace")
+            : delegateTurn(goal,planning,controller,true));
+        } catch (error) {
+          if (goal.delegate) {
+            track(goal,"paused");
+            terminalOutput.log("Planning paused. Use /goal resume to continue.");
+            if (controller.signal.aborted) return;
+          }
+          throw error;
+        } finally {
+          if (goal.delegate) { onPromptPause(); process.off("SIGINT",abort); }
           if (goal.adaptive) goal.adaptive.planningMs+=Date.now()-startedAt;
           stop();
-        });
+        }
         if (!draft.plan.permissionGap) planning.report("Plan ready for review", draft.plan.understanding);
         if (planning.warning) terminalOutput.error(planning.warning);
         draft.plannedAccess = access;
-        if (!planner.id && draft.plan.schedule?.depth!=="minimal") throw new Error("Could not save this planning session.");
-        if (planner.id) thread = openThread(options, planner.id, folder);
+        if (planner && !planner.id && draft.plan.schedule?.depth!=="minimal") throw new Error("Could not save this planning session.");
+        if (planner?.id) thread = openThread(options, planner.id, folder);
         remember();
         sessionName ??= goal.objective;
-        if (planner.id) saveGoal(planner.id, goal);
+        if (chatId()) saveGoal(chatId()!, goal);
         await saveName();
         await refreshUsage();
       }
@@ -476,8 +646,9 @@ relay --version        Show the installed version`);
         continue;
       }
       if (pair) terminalOutput.log("Planner:", describe(pair.planner), "· Builder:", describe(pair.builder));
+      if (goal.delegate) terminalOutput.log(describeDelegate(goal.delegate));
       showPlan(goal);
-      conversation.add("Relay",documentText(goal),goal.reportRun,backend==="agents");
+      conversation.add("Relay",documentText(goal),goal.reportRun,!!goal.delegate || backend==="agents");
       const needs = draft.plan.needs;
       if (needs.length) terminalOutput.log("Give a file location or setting name, never a secret key. You can also ask to skip a part or stop at a specific step.");
       const review = goalMode(goal, true);
@@ -486,7 +657,7 @@ relay --version        Show the installed version`);
         answer = await ask(needs.length ? "Your answer or change (Enter saves for later) › "
           : "Type approve to start, describe a change, or press Enter to save for later › ", review);
         if (answer === "/status") terminalOutput.message("Report", modeReport(review,
-          status(pair ? describe(pair.planner) : options.model ?? defaults.model)));
+          goal.delegate ? status(describe(goal.delegate.director),"Read-only planning") : status(pair ? describe(pair.planner) : options.model ?? defaults.model)));
       } while (answer === "/status");
       if (!answer || answer === "/exit") {
         track(goal,"paused");
@@ -504,14 +675,14 @@ relay --version        Show the installed version`);
         }
         approve(goal);
         if (pair) pair.accessFixed = true;
-        if (thread.id) saveGoal(thread.id, goal);
+        if (chatId()) saveGoal(chatId()!, goal);
         return runGoal(goal);
       }
       if (/^(?:sk-|ghp_|github_pat_|AIza|Bearer |-----BEGIN .*PRIVATE KEY)|^[A-Z_]*(?:KEY|TOKEN|PASSWORD|SECRET)\s*=/i.test(answer)) {
         terminalOutput.log("Please give only a file path or setting name. Never paste the secret.");
         continue;
       }
-      conversation.add("You",answer,goal.reportRun,backend==="agents");
+      conversation.add("You",answer,goal.reportRun,!!goal.delegate || backend==="agents");
       revision = answer;
     }
   }
@@ -519,9 +690,10 @@ relay --version        Show the installed version`);
   async function runGoal(goal: Goal, guidance = "") {
     alignRoles(goal);
     ensureLocal(goal.objective);
+    if (goal.delegate) delegateSession(goal.objective);
     if (!goal.reportRun) startGoal(goal);
-    conversation.goal = goal;
-    const ordinary = Boolean(goal.pair && !goal.autonomous);
+    if (!goal.delegate || goal.autonomous) conversation.goal = goal;
+    const ordinary = Boolean((goal.pair || goal.delegate) && !goal.autonomous);
     if (goal.pair) {
       syncAccess(goal.pair, accessNow());
       if (guidance) {
@@ -537,10 +709,10 @@ relay --version        Show the installed version`);
     const controller = new AbortController();
     const pause = () => controller.abort();
     track(goal,"running",pause);
-    const feed = new Activity(goal.reportRun ??= randomUUID(), () => thread.id);
+    const feed = new Activity(goal.reportRun ??= randomUUID(), chatId);
     const messages: Messages = {
       share, activity: feed,
-      record: (who,text) => conversation.add(who === "You" ? "You" : "Relay",text,feed.run,backend==="agents"),
+      record: (who,text) => conversation.add(who === "You" ? "You" : "Relay",text,feed.run,!!goal.delegate || backend==="agents"),
       tokens: context?.total ?? (thread.id ? undefined : 0),
       chat: goal.chat ?? [], draft: "", notice: "", pending: goal.pending ?? [],
     };
@@ -554,8 +726,8 @@ relay --version        Show the installed version`);
       addChat(messages, "You", guidance);
     }
     messages.saveChat = () => {
-      if (!thread.id) return; // The thread-start callback saves early messages.
-      try { saveRun(thread.id); }
+      if (!chatId()) return; // The thread-start callback saves early messages.
+      try { saveRun(chatId()!); }
       catch { messages.notice = "Could not save chat. Keep this window open."; }
     };
     const handleKey: NonNullable<Parameters<typeof onGoalKey>[0]> = (text, key) => {
@@ -611,8 +783,19 @@ relay --version        Show the installed version`);
     };
     onGoalKey(handleKey);
     process.on("SIGINT", pause);
-    terminalOutput.log(ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
+    terminalOutput.log(goal.delegate ? "Delegate · Ctrl+C to pause" : ordinary ? "Paired task · Ctrl+C to stop" : "Running goal · Ctrl+C to pause");
     try {
+      if (goal.delegate) {
+        messages.status=status(describe(goal.delegate.director),delegateAccess());
+        messages.status.remaining="?";
+        saveRun(chatId()!);
+        await delegateTurn(goal,feed,controller,false,messages);
+        controller.signal.throwIfAborted();
+        saveRun(chatId()!);
+        sessionName ??= goal.objective;
+        await saveName();
+        return;
+      }
       if (thread.id) saveRun(thread.id);
       if (goal.adaptive) {
         const stats=goal.adaptive;
@@ -799,10 +982,10 @@ relay --version        Show the installed version`);
       process.off("SIGINT", pause);
       share.refresh = draw;
       onGoalKey();
-      const finished = interactive && !controller.signal.aborted && (goal.status === "done" || goal.status === "blocked");
+      const finished = (interactive || !!goal.delegate) && !controller.signal.aborted && (goal.status === "done" || goal.status === "blocked");
       if (!finished && feed.latest) terminalOutput.log("Latest report ·", feed.latest.title, "\n" + feed.latest.text, "\n/reports · Read earlier updates");
       if (feed.warning) terminalOutput.error(feed.warning);
-      if (!finished && messages.chat.length) {
+      if (!finished && !goal.delegate && messages.chat.length) {
         terminalOutput.log("Recent chat");
         for (const line of messages.chat.slice(-6)) {
           if (interactive) terminalOutput.message(line.who === "You" ? "You" : "Relay", line.text);
@@ -810,21 +993,21 @@ relay --version        Show the installed version`);
           else terminalOutput.log(line.who + ":", line.text);
         }
       }
-      if (finished) terminalOutput.message("Relay", outcome(goal));
+      if (finished) terminalOutput.message("Relay", goal.delegate && ordinary ? goal.note!.current : outcome(goal));
       if (messages.draft) terminalOutput.log("Unsent draft:", messages.draft);
     }
     goal.status = "paused";
     track(goal,"paused");
     if (ordinary) {
       await refreshUsage();
-      return terminalOutput.log("Paired task stopped. Use /recover to continue.");
+      return terminalOutput.log(goal.delegate ? "Delegate paused. Use /recover to continue." : "Paired task stopped. Use /recover to continue.");
     }
-    if (!thread.id) {
+    if (!chatId()) {
       terminalOutput.log("No session was saved. Start again with /goal.");
       return;
     }
     await refreshUsage();
-    saveGoal(thread.id, goal);
+    saveGoal(chatId()!, goal);
     terminalOutput.log("Goal paused. Use /goal resume to continue.");
   }
 
@@ -847,6 +1030,10 @@ relay --version        Show the installed version`);
       return;
     }
     if (command === "clear") {
+      if (saved?.delegate) {
+        await directors.get(saved.delegate.id)?.close();
+        directors.delete(saved.delegate.id);
+      }
       conversation.clearGoal();
       const id=chatId();
       if (id) clearGoal(id);
@@ -858,6 +1045,7 @@ relay --version        Show the installed version`);
     }
     if (/^resume(?:\s|$)/.test(command)) {
       if (!saved || saved.status === "done") return terminalOutput.log("No unfinished goal to resume.");
+      if (!saved.delegate && backend==="codex") await prepareNativeHistory();
       const guidance = command.slice(6).trim();
       return saved.autonomous ? reviewGoal(saved, guidance) : runGoal(saved, guidance);
     }
@@ -866,18 +1054,24 @@ relay --version        Show the installed version`);
       terminalOutput.log("Use /goal resume [guidance] or /goal clear before starting another goal.");
       return;
     }
+    let delegated = /^delegate(?:\s|$)/i.test(command);
     let adaptive = /^adaptive(?:\s|$)/i.test(command);
     let optimized = /^lean(?:\s|$)/i.test(command);
     let paired = optimized || /^pair(?:\s|$)/i.test(command);
     let autonomous = /^autonomous(?:\s|$)/i.test(command);
     if (!command) {
       const modeChoice = (await ask("Goal mode › ", "goalModes"))?.toLowerCase();
-      if (!modeChoice || !["default","adaptive","single model","autonomous","optimized pair","planner + builder"].includes(modeChoice)) return;
+      if (!modeChoice || !["default","adaptive","single model","autonomous","optimized pair","delegate","planner + builder"].includes(modeChoice)) return;
+      delegated = modeChoice==="delegate";
       adaptive = modeChoice === "adaptive";
       optimized = modeChoice === "optimized pair";
       paired = optimized || modeChoice === "planner + builder";
       autonomous = modeChoice === "single model" || modeChoice === "autonomous";
-    } else if (autonomous || paired || adaptive) command = command.slice(adaptive ? 8 : paired ? 4 : 10).trim();
+    } else if (delegated) command=command.slice(8).trim();
+    else if (autonomous || paired || adaptive) command = command.slice(adaptive ? 8 : paired ? 4 : 10).trim();
+    if (!delegated && backend==="codex") await prepareNativeHistory();
+    const delegate=delegated ? await chooseDelegate(activeDelegate) : undefined;
+    if (delegated && !delegate) return;
     if (adaptive) paired = true;
     const pair = paired ? await choosePair(optimized) : undefined;
     if (paired && !pair) return;
@@ -887,10 +1081,10 @@ relay --version        Show the installed version`);
     }
     const objective = command || await ask("Goal › ", "goal");
     if (!objective) return;
-    const goal: Goal = { ...goalInput(objective), step: 0, status: "paused" };
+    const goal: Goal = { ...goalInput(objective), delegate, step: 0, status: "paused" };
     startGoal(goal);
     if (goal.references.length) terminalOutput.log("Attached:", goal.references.join(", "));
-    if (!autonomous && !pair) return runGoal(goal);
+    if (!autonomous && !pair && !delegate) return runGoal(goal);
     if (adaptive && pair) goal.adaptive={...pair,planningMs:0,executionMs:0,plannerTokens:0,builderTokens:0,calls:0,overlapMs:0};
     else goal.pair = pair;
     goal.autonomous = { revisions: [] };
@@ -902,6 +1096,10 @@ relay --version        Show the installed version`);
       options.sandboxMode = "read-only";
       mode = "read-only";
     }
+    await closeDirectors();
+    const metadata=sessionData(home,saved.id).read();
+    activeDelegate=metadata.delegate;
+    ledger=metadata.delegateUsage;
     pendingName = undefined;
     sessionName = sessionTitle(saved);
     if(backend==="codex"){
@@ -955,10 +1153,10 @@ relay --version        Show the installed version`);
         clearHistory();
       }
     }
-    if (work.goal && backend==="codex") await prepareNativeHistory();
+    if (work.goal && !work.goal.delegate && backend==="codex") await prepareNativeHistory();
     if (work.goal) {
       const goal = work.goal;
-      conversation.goal = goal;
+      if (!goal.delegate || goal.autonomous) conversation.goal = goal;
       if (!work.thread) startGoal(goal);
       if (goal.autonomous && !goal.autonomous.approved) await reviewGoal(goal);
       else await runGoal(goal,recoveryGuide);
@@ -968,7 +1166,7 @@ relay --version        Show the installed version`);
   }
 
   let welcome = true;
-  if (!interactive) terminalOutput.log("Relay ·", process.cwd(), "· /backend · /permissions · /model · /compact · /new · /resume · /rename · /goal · /pair · /lean · /tokens · /exit");
+  if (!interactive) terminalOutput.log("Relay ·", process.cwd(), "· /backend · /permissions · /model · /compact · /new · /resume · /rename · /goal · /delegate · /pair · /lean · /tokens · /exit");
   let initial = command === "recover" ? "/recover" : command === "new" ? "/new" : command === "resume" ? "/resume" : args.join(" ").trim();
   try {
     if (interactive && initial !== "/new" && initial !== "/resume") {
@@ -994,26 +1192,38 @@ relay --version        Show the installed version`);
     while (true) {
       if (!initial) runtime?.idle();
       if (context && !lowContext()) autoCompactReady = true;
-      if (backend==="codex" && autoCompactReady && lowContext()) {
+      if (!activeDelegate && backend==="codex" && autoCompactReady && lowContext()) {
         await compactConversation(true);
         continue;
       }
       const activeModel = options.model ?? defaults.model;
       const activeEffort = options.modelReasoningEffort ?? (backend==="agents"?"default":defaults.effort);
       const info = status(`${labels[backend]} · ${activeModel} · ${activeEffort}`);
-      if (backend==="agents") info.remaining="?";
+      if (activeDelegate && backend==="codex") {
+        info.model="Delegate · "+describe(activeDelegate.director);
+        info.access=delegateAccess();
+        info.remaining="?";
+      }
+      if (backend==="agents" || (ledger && !thread.id)) info.remaining="?";
       const remaining = info.remaining;
       const count = (value?: number) => value?.toLocaleString("en-US") ?? (thread.id ? "?" : "0");
       const total = sessionTotal() ?? (thread.id ? undefined : 0);
       const tokens = sessionLabel(total);
       if (conversation.warning) { terminalOutput.error(conversation.warning); conversation.warning = ""; }
-      const currentMode = chatMode(conversation.goal, chatId() ? workStore.read(chatId()) : undefined);
+      const currentMode = chatMode(conversation.goal, chatId() ? workStore.read(chatId()) : undefined, backend==="codex" ? activeDelegate : undefined);
       const label = prompt(info, tokens, welcome && !initial, currentMode);
       let task = initial || await ask(label, "commands");
       welcome = false;
       initial = "";
       if (task === undefined || task === "/exit") break;
       if (!task) continue;
+      if (/^\/delegate(?:\s|$)/.test(task) || (activeDelegate && backend==="codex" && !task.startsWith("/") && !(/^continue$/i.test(task) && currentMode.resumeOnContinue))) {
+        try {
+          if (task.startsWith("/")) await delegateCommand(task.slice(9).trim());
+          else await delegateTask(activeDelegate!,task);
+        } catch (error) { terminalOutput.error("Delegate error.",String(error)); }
+        continue;
+      }
       if (task === "/status") {
         terminalOutput.message("Report", modeReport(currentMode, info));
         continue;
@@ -1037,8 +1247,7 @@ relay --version        Show the installed version`);
         } catch(error) { terminalOutput.error(String(error)); }
         continue;
       }
-      const inspectGoal=/^\/goal\s+(status|plan|clear)(?:\s|$)/i.test(task);
-      if(backend==="codex" && !inspectGoal && /^\/(goal|pair|lean|compact)(?:\s|$)/.test(task)){
+      if (backend==="codex" && /^\/(pair|lean|compact)(?:\s|$)/.test(task)) {
         try {
           await prepareNativeHistory();
         } catch(e){terminalOutput.error(String(e));continue;}
@@ -1114,10 +1323,13 @@ relay --version        Show the installed version`);
           terminalOutput.log("Use /tokens or /tokens details.");
           continue;
         }
-        if (interactive || option) {
-          const report = tokenReport({total, remaining, context, usage,
+        if (interactive || option || (ledger && backend==="codex")) {
+          const report = tokenReport({total, remaining, context, usage:backend==="codex" ? withDelegateUsage(usage,ledger) : usage,
             agents: backend === "agents" ? data().read().models ?? {} : undefined}, !!option);
           let history = "";
+          if (ledger && backend==="codex" && !option) {
+            history="\n## Delegate\n"+Object.entries(ledger).map(([name,row])=>name+" · "+count(row.total)+" tokens").join("\n");
+          }
           if (option) {
             const replay = data().history(conversation.messages);
             const size = replay.length ? Math.ceil(Buffer.byteLength(JSON.stringify(replay)) / 1024) : 0;
@@ -1164,6 +1376,7 @@ relay --version        Show the installed version`);
         continue;
       }
       if (task === "/new") {
+        await closeDirectors(); activeDelegate=undefined; ledger=undefined;
         localId=undefined; apiTokens=0;
         sessionName = undefined;
         pendingName = undefined;
@@ -1219,6 +1432,7 @@ relay --version        Show the installed version`);
           options.modelReasoningEffort = choice.modelReasoningEffort;
           thread = openThread(options, thread.id, folder);
           remember();
+          if (activeDelegate && backend==="codex") terminalOutput.log("Normal chat model updated. Use /delegate models to change the Director and Executor.");
           terminalOutput.log("Model:", model.slug, "· Reasoning:", choice.modelReasoningEffort??"default");
         } catch (error) {
           terminalOutput.error(String(error));
@@ -1276,6 +1490,7 @@ relay --version        Show the installed version`);
     }
   } finally {
     close();
+    await closeDirectors();
   }
 }
 

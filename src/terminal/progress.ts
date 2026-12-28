@@ -223,8 +223,8 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const wide = width >= 85 && steps.length > 0 && messages.detailTop === undefined;
     const elapsed = Math.floor((Date.now() - started) / 1000);
     const clock = `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`;
-    const role = goal.adaptive ? "Adaptive · "+state?.plan?.schedule?.strategy : !pair ? "" : pair.assignment ? "Builder" : "Planner";
-    const stage = messages.running && messages.running.length>1 ? "Steps "+messages.running.join(" + ") : summarizing ? "Summarizing" : state?.review ? "Review" :
+    const role = goal.delegate ? feed?.role || "Director" : goal.adaptive ? "Adaptive · "+state?.plan?.schedule?.strategy : !pair ? "" : pair.assignment ? "Builder" : "Planner";
+    const stage = goal.delegate ? (goal.delegate.rounds ? "Round " + goal.delegate.rounds : "Starting") : messages.running && messages.running.length>1 ? "Steps "+messages.running.join(" + ") : summarizing ? "Summarizing" : state?.review ? "Review" :
       steps.length ? (active ? `Step ${active} of ${steps.length}` : "Checking the plan") : "Step " + (goal.step + 1);
     const stageLabel = [summarizing ? "" : role, stage, clock].filter(Boolean).join(" · ");
     const rows: string[] = [];
@@ -237,7 +237,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const detail = messages.detailTop !== undefined;
     const compact = height < 20;
     const quiet = Math.floor((Date.now() - changed) / 1000);
-    const status = feed ? now : ordinary && quiet >= 12
+    const status = goal.delegate ? feed?.current || now : feed ? now : ordinary && quiet >= 12
       ? `Last update ${quiet}s ago: ${now}`
       : ordinary ? activity || now : [activity, now].filter(Boolean).join(" ");
     const pause = pair && !state ? "Ctrl+C Stop" : "Ctrl+C Pause";
@@ -245,7 +245,9 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       messages.readingPlan ? (detail ? "Esc Back" : "Enter Details") : "↑↓ Scroll",
       !messages.readingPlan && width >= 51 ? "Enter Send" : ""].filter(Boolean).join(width < 45 ? " " : "   ");
     const tokens = (messages.tokens?.toLocaleString("en-US") ?? "?") + " tokens";
-    const counts = messages.roles && (pair || goal.adaptive)
+    const counts = goal.delegate
+      ? `Director ${goal.delegate.directorTokens.toLocaleString("en-US")}   Executor ${goal.delegate.executorTokens.toLocaleString("en-US")}`
+      : messages.roles && (pair || goal.adaptive)
       ? `Planner ${messages.roles.Planner.toLocaleString("en-US")}   Builder ${messages.roles.Builder.toLocaleString("en-US")}` : "";
     const mode = goalMode(goal);
     const footer = [pad(counts, width - cells(tokens)) + bold(tokens), rule(width), keys];
@@ -283,8 +285,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
       } else plan.forEach(put);
     } else {
       add("Doing now", status);
-      add("Finished", done);
-      add("Still left", left);
+      if (!goal.delegate) { add("Finished", done); add("Still left", left); }
     }
     if (!compact && !feed && available() >= 4) put("");
     if (feed && !detail && !feed.expanded && !messages.fullChat) {
@@ -335,6 +336,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     stdout.on("resize", draw);
     draw();
   }
+  else if (goal.delegate) console.log("Director · " + goal.objective);
   else console.log(`Step ${goal.step + 1} · Your goal: ${goal.objective}\nDoing now: ${now}\nFinished: ${done}\nStill left: ${left}`);
   const timer = live ? setInterval(draw, 500) : undefined;
 

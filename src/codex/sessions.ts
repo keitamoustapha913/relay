@@ -4,9 +4,12 @@ import { createInterface } from "node:readline";
 import type { ThreadOptions } from "@openai/codex-sdk";
 
 // Share the SDK's bundled Codex app server for history and compaction.
-export async function* connection(cli: string, mode:"rpc"|"goal"|"command"="rpc", dynamic=false, cwd?: string) {
+export async function* connection(cli: string, mode:"rpc"|"goal"|"command"="rpc", dynamic=false, cwd?: string, signal?: AbortSignal) {
   const server = spawn(process.execPath, [cli, "app-server", "-c", 'forced_login_method="chatgpt"'], { cwd, stdio: ["pipe", "pipe", "ignore"] });
   const exited = new Promise<void>(resolve => server.once("close", () => resolve()));
+  const abort = () => { server.kill(); };
+  signal?.addEventListener("abort", abort, {once:true});
+  if (signal?.aborted) abort();
   const lines = createInterface({ input: server.stdout });
   const timeout = mode==="goal" ? undefined : setTimeout(() => server.kill(), 180_000);
   const send = (method: string, id?: number, params?: object) => {
@@ -26,6 +29,7 @@ export async function* connection(cli: string, mode:"rpc"|"goal"|"command"="rpc"
     throw new Error("Codex stopped before completing the request.");
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener("abort", abort);
     lines.close();
     server.stdin.end();
     // Wait for Codex to release its thread writer before the next SDK turn.

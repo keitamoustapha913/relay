@@ -68,10 +68,10 @@ test("the goal picker explains autonomy and keeps the workflow choices distinct"
   const terminal = createTerminal();
   try {
     client.resize(80,24);
-    for (const [key, name] of [["2","Single model"],["3","Planner + Builder"],["4","Optimized Pair"]]) {
+    for (const [key, name] of [["2","Single model"],["3","Planner + Builder"],["4","Optimized Pair"],["6","Delegate"]]) {
       const reply = terminal.ask("Goal mode › ", "goalModes");
       assert.match(screen, /All modes run autonomously/);
-      assert.match(screen.replace(/\s+/g," "), /For modes 2–5, approve the plan once/);
+      assert.match(screen.replace(/\s+/g," "), /For modes 2–6, approve the plan once/);
       assert.ok(screen.includes(name));
       client.input.write(key + "\r");
       assert.equal(await reply, name);

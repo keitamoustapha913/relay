@@ -129,6 +129,8 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | --- | --- |
 | `/agent` | Start another agent in the same folder |
 | `/agents` | See agents and their progress |
+| `/delegate`, `/delegate <task>` | Enable Delegate chat or delegate one request |
+| `/goal delegate <task>` | Review a plan before delegating a goal |
 | `/goal adaptive` | Review a plan that chooses how many builders to use |
 | `/goal` | Start or resume a longer task with progress updates |
 | `/pair`, `/lean` | Choose a planner and builder for a task |
@@ -147,6 +149,15 @@ The line above the input shows where your next message goes. In normal chat, eac
 Scroll with the mouse wheel, Shift plus the arrow keys, or Page Up and Page Down. Press End to return to the latest message.
 
 Saved sessions are associated with the working directory. Relay stores its goal and message records in `terminal-goals` under `CODEX_HOME` (by default `~/.codex`). Review exported files for private information before sharing them.
+
+## Delegate
+
+On the Codex backend, type `/delegate` to choose a Director and an Executor. The defaults are GPT-6.3 Astra and GPT-6 Luna, both at medium reasoning. The Director decides how to do the work and evaluates the results. Its only tool is the Executor, which inspects the workspace, makes changes and runs checks. Relay passes each assignment and report through unchanged. The Executor keeps its thread across assignments. Each Director turn allows up to ten assignments.
+
+- `/delegate status` shows the chat roles. `/delegate models` starts a new pairing. `/delegate off` returns to normal chat.
+- From normal chat, `/delegate <task>` runs one request and leaves normal chat selected. Delegate chat can edit immediately within the current workspace. The Executor has no network access and respects read-only mode.
+- Choose **Delegate** in `/goal` or type `/goal delegate <task>`. Inspection is read-only until you type `approve`. Use `/goal resume` to return to a saved plan or paused goal.
+- Use `/reports` to inspect the exchanges and `/tokens details` to see usage by role and model.
 
 ## Adaptive goals
 

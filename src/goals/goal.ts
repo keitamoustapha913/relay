@@ -9,6 +9,7 @@ const fields = ["current", "verified", "decisions", "remaining", "next"] as cons
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
+  delegate?: import("../delegate/run.ts").Delegate;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;
   pair?: import("../pair/pair.ts").Pair;

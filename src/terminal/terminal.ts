@@ -11,19 +11,21 @@ import { setDisplay } from "./output.ts";
 import { PassThrough, Writable } from "node:stream";
 import { accent, bold, cells, clip, header, highlight, pad, rule, withScrollbar, wrap, type Status } from "./ui.ts";
 
-const goalHint = "All modes run autonomously. For modes 2–5, approve the plan once.";
+const goalHint = "All modes run autonomously. For modes 2–6, approve the plan once.";
 const goalModes = [
   ["Default", "One model starts without plan approval."],
   ["Single model", "One model plans, builds and checks its work."],
   ["Planner + Builder", "The planner reviews each builder report and assigns the next step."],
   ["Optimized Pair", "The builder follows the plan with fewer planner check-ins."],
   ["Adaptive", "Relay chooses one model, a pair or two independent builders."],
+  ["Delegate", "A Director supervises an Executor that performs every tool call."],
 ];
 
 const commands = [
   ["/goal", "Start a goal", "Work"],
   ["/pair", "Plan and build one task"],
   ["/lean", "Use the optimized pair"],
+  ["/delegate", "Use a Director and Executor for chat or one task"],
   ["/visual", "Explain with a diagram"],
   ["/new", "Start a fresh conversation", "Conversations"],
   ["/resume", "Continue a saved session"],

@@ -20,6 +20,8 @@ type Compaction = {
   missingCodes: number;
 };
 type Data = {
+  delegate?: import("../delegate/run.ts").Delegate;
+  delegateUsage?: import("../delegate/run.ts").Ledger;
   compactions?: Compaction[];
   synced?: Pick<Summary, "through" | "digest">;
   name?: string;
