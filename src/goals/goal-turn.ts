@@ -16,6 +16,7 @@ export type Messages = {
   updateTokens?: (total: number) => void;
   saveChat?: () => void;
   chatTop?: number;
+  statusTop?: number;
   fullChat?: boolean;
   hasVisual?: boolean;
   selectedStep?: number;

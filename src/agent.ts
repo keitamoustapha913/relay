@@ -1,3 +1,4 @@
+import { chatMode, goalMode, modeReport } from "./terminal/mode.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
 import { checkpoints, describeWork, type Work } from "./runtime/checkpoint.ts";
@@ -479,8 +480,14 @@ relay --version        Show the installed version`);
       conversation.add("Relay",documentText(goal),goal.reportRun,backend==="agents");
       const needs = draft.plan.needs;
       if (needs.length) terminalOutput.log("Give a file location or setting name, never a secret key. You can also ask to skip a part or stop at a specific step.");
-      const answer = await ask(needs.length ? "Your answer or change (Enter saves for later) › "
-        : "Type approve to start, describe a change, or press Enter to save for later › ");
+      const review = goalMode(goal, true);
+      let answer;
+      do {
+        answer = await ask(needs.length ? "Your answer or change (Enter saves for later) › "
+          : "Type approve to start, describe a change, or press Enter to save for later › ", review);
+        if (answer === "/status") terminalOutput.message("Report", modeReport(review,
+          status(pair ? describe(pair.planner) : options.model ?? defaults.model)));
+      } while (answer === "/status");
       if (!answer || answer === "/exit") {
         track(goal,"paused");
         terminalOutput.log("Plan saved. Use /goal resume to review it later.");
@@ -553,6 +560,16 @@ relay --version        Show the installed version`);
     };
     const handleKey: NonNullable<Parameters<typeof onGoalKey>[0]> = (text, key) => {
       if (key.ctrl && key.name === "c") return pause();
+      if (messages.statusTop !== undefined) {
+        if (key.name === "escape" || key.name === "return" || key.name === "enter") messages.statusTop = undefined;
+        else if (key.name) messages.scroll?.(key.name);
+        return messages.refresh?.();
+      }
+      if ((key.name === "return" || key.name === "enter") && messages.draft.trim() === "/status") {
+        messages.draft = "";
+        messages.statusTop = 0;
+        return messages.refresh?.();
+      }
       if (key.ctrl && key.name === "k") return share.open("/copy");
       if (key.ctrl && key.name === "y" && !messages.draft) return share.open("quick");
       if (key.ctrl && key.name === "o" && messages.hasVisual) {
@@ -796,6 +813,7 @@ relay --version        Show the installed version`);
       if (finished) terminalOutput.message("Relay", outcome(goal));
       if (messages.draft) terminalOutput.log("Unsent draft:", messages.draft);
     }
+    goal.status = "paused";
     track(goal,"paused");
     if (ordinary) {
       await refreshUsage();
@@ -806,7 +824,7 @@ relay --version        Show the installed version`);
       return;
     }
     await refreshUsage();
-    saveGoal(thread.id, { ...goal, status: "paused" });
+    saveGoal(thread.id, goal);
     terminalOutput.log("Goal paused. Use /goal resume to continue.");
   }
 
@@ -995,12 +1013,17 @@ relay --version        Show the installed version`);
       const total = sessionTotal() ?? (thread.id ? undefined : 0);
       const tokens = sessionLabel(total);
       if (conversation.warning) { terminalOutput.error(conversation.warning); conversation.warning = ""; }
-      const label = prompt(info, tokens, welcome && !initial);
+      const currentMode = chatMode(conversation.goal, chatId() ? workStore.read(chatId()) : undefined);
+      const label = prompt(info, tokens, welcome && !initial, currentMode);
       let task = initial || await ask(label, "commands");
       welcome = false;
       initial = "";
       if (task === undefined || task === "/exit") break;
       if (!task) continue;
+      if (task === "/status") {
+        terminalOutput.message("Report", modeReport(currentMode, info));
+        continue;
+      }
       if (/^\/backend(?:\s|$)/.test(task)) {
         const choice=task.slice(8).trim() || await ask("Backend › ",[
           ["codex","ChatGPT subscription"],["agents","OpenAI API · Pay-per-use"]

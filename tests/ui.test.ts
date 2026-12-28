@@ -42,6 +42,14 @@ test("goal display adapts to resizing, supports history and details, and restore
       plan:{steps:["First","Second","Third"]}, evidence:["Passed"]}},messages);
     try {
       assert.match(screen, /Right now/);
+      assert.match(screen, /Goal running.*Messages guide this goal/);
+      messages.statusTop = 0;
+      messages.refresh();
+      assert.match(screen, /Current workflow/);
+      assert.match(screen, /Esc Return to task/);
+      assert.match(screen, /1 of 3 steps checked/);
+      messages.statusTop = undefined;
+      messages.refresh();
       panel.update({type:"agent_message",phase:"commentary",text:"Now: Checking the last step.\\nPlan: 3 | 1,2\\nResult 2: Saved tasks | Reopened the page"}, true);
       panel.update({type:"command_execution",command:"npm test",id:"a"},false);
       assert.match(screen,/Latest report · Step 2/);
@@ -109,6 +117,8 @@ test("standalone pair shows live steps, checks, quiet time, chat and the handoff
       try {
         assert.match(screen,/Checklist · 1\\/4 done/);
         assert.equal(screen.includes("Chat ·"),false);
+        assert.match(screen, /Pair running/);
+        assert.equal(screen.includes("Optimized Planner + Builder"), optimized);
         panel.update({type:"agent_message",phase:"commentary",text:"Now: Reading the greeting.\\nPlan: 3 | 1,2\\nResult 2: Wrote a greeting | Read it back"}, true);
         assert.match(screen,/2\\/4 done/);
         assert.match(screen,/Now +3. Check the spelling/);

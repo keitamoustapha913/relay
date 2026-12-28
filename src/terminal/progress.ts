@@ -1,3 +1,4 @@
+import { goalMode, modeLine, modeReport } from "./mode.ts";
 import { layoutLine, messageLines } from "./messages.ts";
 import { parseVisual } from "./visual.ts";
 import { enterScreen } from "./screen.ts";
@@ -178,6 +179,11 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   }
 
   function scroll(key: string) {
+    if (messages.statusTop !== undefined) {
+      const moves: Record<string,number> = {up:-1, down:1, wheelup:-3, wheeldown:3, pageup:-page, pagedown:page};
+      messages.statusTop = Math.max(0, messages.statusTop + (moves[key] ?? 0));
+      return;
+    }
     if (key === "tab" || (key === "escape" && messages.detailTop === undefined)) {
       if (!steps.length) return;
       messages.readingPlan = !messages.readingPlan;
@@ -241,12 +247,14 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     const tokens = (messages.tokens?.toLocaleString("en-US") ?? "?") + " tokens";
     const counts = messages.roles && (pair || goal.adaptive)
       ? `Planner ${messages.roles.Planner.toLocaleString("en-US")}   Builder ${messages.roles.Builder.toLocaleString("en-US")}` : "";
+    const mode = goalMode(goal);
     const footer = [pad(counts, width - cells(tokens)) + bold(tokens), rule(width), keys];
     if (counts && cells(counts) + cells(tokens) + 1 > width) {
       footer[0] = counts;
       footer.unshift(bold(tokens));
     }
     if (compact) footer.splice(footer.length - 2, 1);
+    if (height >= 6) footer.push(modeLine(mode, width));
     const notice = messages.share?.notice || messages.notice;
     if (notice) footer.unshift(notice);
     const available = () => height - rows.length - footer.length - 1;
@@ -301,12 +309,21 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
     }
     const room = feed?.expanded || (ordinary && !messages.chat.length) ? 0 : available() - 1;
     if (room > 0) rows.push(...chatRows(room));
+    if (messages.statusTop !== undefined && messages.status) {
+      rows.length = 0;
+      footer.splice(0, footer.length, rule(width), accent("↑↓ Scroll · Esc Return to task"));
+      const details = messageLines(modeReport(mode, messages.status, stageLabel, checked.size), "Report", true)
+        .flatMap(line => layoutLine(line, width));
+      page = Math.max(1, available());
+      const first = messages.statusTop = Math.min(messages.statusTop, Math.max(0, details.length - page));
+      rows.push(...withScrollbar(details.slice(first, first + page), width, first, details.length));
+    }
     while (available() > 0) put("");
     // Keep the keyboard shortcuts and input visible even on short terminals.
     rows.splice(Math.max(0, height - footer.length - 1));
     footer.slice(-Math.max(1, height - 1)).forEach(put);
-    const prompt = width < 16 ? "› " : "Message › ";
-    const draft = clip(messages.draft, width - cells(prompt), true);
+    const prompt = messages.statusTop !== undefined ? "Status" : width < 16 ? "› " : "Message › ";
+    const draft = messages.statusTop !== undefined ? "" : clip(messages.draft, width - cells(prompt), true);
     const output = rows.map(row => " " + row + "\x1b[K").join("\r\n");
     stdout.write("\x1b[H" + output + "\r\n " + accent(prompt) + draft + "\x1b[K");
   }

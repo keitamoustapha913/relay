@@ -1,3 +1,4 @@
+import { modeLine, type Mode } from "./mode.ts";
 import { ReportMenu } from "./report-menu.ts";
 import { layoutLine, messageLines, type Speaker, type TranscriptLine } from "./messages.ts";
 import { enterScreen } from "./screen.ts";
@@ -28,6 +29,7 @@ const commands = [
   ["/backend", "Switch between Codex and Agents", "Settings and usage"],
   ["/model", "Choose model and reasoning effort"],
   ["/permissions", "Change what Relay can access"],
+  ["/status", "See the current mode and where messages go"],
   ["/reports", "Read saved progress reports"],
   ["/tokens", "See context space and session usage"],
   ["/tokens details", "See model usage and saved history"],
@@ -62,6 +64,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
   let stopKeys: (() => void) | undefined;
   let leaveScreen: (() => void) | undefined;
   let status: Status | undefined;
+  let inputMode: Mode | undefined;
   let tokens = "";
   let welcome = false;
   let label = "› ";
@@ -85,7 +88,8 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     return layoutLine(line, messageWidth);
   }
   let transcript: string[] = [];
-  function prompt(info: Status, usage: string, initial: boolean) {
+  function prompt(info: Status, usage: string, initial: boolean, mode?: Mode) {
+    inputMode = mode;
     status = info;
     tokens = usage;
     welcome = initial;
@@ -176,7 +180,12 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     const top = status && height >= 7 && width >= 18 ? header(status, width).map(line => " " + line) : [];
     const longLabel = cells(label) > width - 3;
     const question = longLabel ? wrap(label, width, Math.max(1, height - top.length - 4)).map(row => " " + bold(row)) : [];
-    const room = Math.max(0, height - top.length - question.length - 3);
+    const indicator: string[] = [];
+    if (height >= 6) {
+      if (activity) indicator.push(" " + accent(clip(activity.role === "Planner" ? "● Preparing goal plan" : "● Working on request", width)));
+      else if (inputMode && (kind === "commands" || kind === "review")) indicator.push(" " + modeLine(inputMode, width));
+    }
+    const room = Math.max(0, height - top.length - question.length - indicator.length - 3);
     const menu = menuRows(width, room);
     const live = activity?.rows(width, Math.min(activity.expanded ? room : 10, room - menu.length - 2)).map(row => " " + row) ?? [];
     const available = room - menu.length - live.length;
@@ -228,7 +237,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     const before = clip(rl.line.slice(0, rl.cursor), rl.cursor < rl.line.length ? Math.max(1, space - 4) : space, true);
     const after = clip(rl.line.slice(rl.cursor), space - cells(before));
     const rows = [...top, ...body, ...live, ...menu, ...question, " " + footer, " " + rule(width),
-      " " + accent(prefix) + before + after].slice(-height);
+      ...indicator, " " + accent(prefix) + before + after].slice(-height);
     const cursor = 2 + cells(prefix) + cells(before);
     stdout.write("\x1b[H" + rows.map(row => row + "\x1b[K").join("\r\n") + `\x1b[${height};${cursor}H`);
   }
@@ -359,8 +368,11 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     rl.on("SIGINT", () => rl.close());
   }
 
-  async function ask(prompt: string, picker: string | string[][] = "", current = "", reports = false): Promise<string | undefined> {
-    kind = picker;
+  async function ask(prompt: string, picker: string | string[][] | Mode = "", current = "", reports = false): Promise<string | undefined> {
+    if (typeof picker === "object" && !Array.isArray(picker)) {
+      inputMode = picker;
+      kind = "review";
+    } else kind = picker;
     reportMenu = reports ? new ReportMenu() : undefined;
 
     options = Array.isArray(picker) ? picker : picker === "permissions" ? permissions : [];

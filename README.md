@@ -136,9 +136,12 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | `/visual` | Ask for a diagram |
 | `/new`, `/resume`, `/rename` | Manage conversations |
 | `/compact`, `/tokens` | Manage context and review token use |
+| `/status` | See the current mode, models and how the next message will be handled |
 | `/reports` | Read progress reports |
 | `/copy`, `/export`, `/handoff` | Copy messages or prepare a project summary |
 | `/exit` | Return to your shell |
+
+The line above the input shows where your next message goes. In normal chat, each message starts a regular request, even after a goal finishes. During a running goal or paired task, messages guide that work. Use `/status` to check the workflow without sending a message to the model. Press Esc to return from the live status view. Use `/goal resume` to return to a paused goal.
 
 Scroll with the mouse wheel, Shift plus the arrow keys, or Page Up and Page Down. Press End to return to the latest message.
 
