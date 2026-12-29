@@ -13,7 +13,8 @@ export const gapField = { permissionGap: { type: "string" } };
 export function accessCheck(pair: Pair, access: string, proposal = false) {
   return `You are read-only. The builder's current access overrides any previous access description: ${access}
 Before assigning work, identify the files, commands, services and privileges needed for the request and its essential checks.
-Compare them with the BUILDER's access, not yours. Never bypass restrictions. Use the narrowest sufficient setting available here: read-only, workspace, workspace plus one folder, or full access as the computer user.
+Compare them with the BUILDER's access, not yours. Never bypass restrictions. Use the narrowest sufficient setting available here: read-only, workspace, workspace plus one folder,${pair.backend==="agents" ? "" : " workspace with manual or automatic Codex approvals,"} or full access as the computer user.
+If the builder already has an approval mode, let it request eligible actions through Codex. Do not flag those actions as missing access just because they require review.
 Never suggest unsupported settings. Full access cannot supply missing tools, logins or administrator rights.
 ${pair.accessFixed ? "The user has fixed this access. Return an empty permissionGap. Never ask again or put permissions in needs. Plan all useful permitted work, state what cannot be done, and report a blocker if nothing is possible."
 : "Only if a necessary operation exceeds this setting, put a short plain-language explanation in permissionGap: the operation, why it needs different access, the smallest sufficient change and what can still be done. Do not assign work yet. Otherwise return an empty string. Missing tools, credentials and optional checks are not permission changes."}
@@ -25,7 +26,7 @@ Known unavailable operations: ${pair.unavailable || "none"}.`;
 
 export function builderAccess(pair: Pair, access: string) {
   return `Current builder permissions (override any earlier access description): ${access}
-Stay within this setting and the user's request. Never escalate, bypass a denial, or ask for more access.
+Stay within this setting and the user's request. Never escalate on your own, bypass a denial or request the same denied action again. Use native Codex approval requests only when the current setting allows them.
 Fix ordinary errors yourself. If restricted or missing a tool, do not repeat the failed operation.
 Use a permitted alternative if useful. Finish independent work. Never claim an unavailable check passed.
 Known unavailable operations: ${pair.unavailable || "none"}. Keep a short cumulative list of unavailable operations in unavailable, or "" if none.

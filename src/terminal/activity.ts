@@ -90,7 +90,7 @@ export class Activity {
     if (typeof text !== "string") return;
     text = text.replaceAll("\t", "    ").split(/\r?\n/).map(clean).join("\n").trim();
     title = clean(title).trim();
-    if (!text || this.seen.get(title) === text) return;
+    if (!text || (!title.startsWith("Permission · ") && this.seen.get(title) === text)) return;
     this.seen.set(title, text);
     this.latest = { title, text, step, time: Date.now(), run: this.run };
     if (step) this.byStep.set(step, this.latest);

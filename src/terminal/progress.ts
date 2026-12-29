@@ -1,3 +1,4 @@
+import { drawApproval } from "./approval.ts";
 import { goalMode, modeLine, modeReport } from "./mode.ts";
 import { layoutLine, messageLines } from "./messages.ts";
 import { parseVisual } from "./visual.ts";
@@ -217,7 +218,7 @@ export function liveProgress(goal: Goal, messages: Messages, summarizing = false
   }
 
   function draw() {
-    if (messages.share?.draw()) return;
+    if (drawApproval() || messages.share?.draw()) return;
     const width = Math.max(2, stdout.columns - 3);
     const height = stdout.rows;
     const wide = width >= 85 && steps.length > 0 && messages.detailTop === undefined;

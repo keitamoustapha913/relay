@@ -1,4 +1,5 @@
 import { approvedDocument } from "../goals/autonomous.ts";
+import type { Review } from "../codex/approvals.ts";
 import type { Goal } from "../goals/goal.ts";
 
 const string = {type:"string"};
@@ -38,8 +39,13 @@ export const result = schema({
 
 const requirements = `Derive concrete requirements from the original objective, user revisions, explicit constraints and referenced specifications, plans or files. Preserve the full scope and any user-confirmed requirements. Separate required outcomes from implementation choices and verification methods. Approval authorizes the plan, but does not by itself make a self-selected tool, test or design choice mandatory. A method is required if the user requires it or the outcome cannot be established without it.`;
 
-export function planningRequest(goal:Goal, access:string) {
+export function planningRequest(goal:Goal, access:string, reviewer?:Review["reviewer"]) {
+  const execution = reviewer
+    ? `After plan approval, Relay runs execution assignments in workspace-write with on-request approvals. ${reviewer==="user" ? "The user reviews requests." : "Codex automatically reviews eligible requests."} Plan approval does not grant individual requests. Respect denials.`
+    : "After plan approval, execution assignments use the execution access listed below.";
   return `Plan this goal for review only. Use your Executor for read-only inspection. No implementation or changes until approval.
+Planning is read-only and never requests permissions. The Executor's current approval policy ("never") applies to inspection only. Do not infer missing execution access from that policy or list it as a missing user input.
+${execution}
 Return your understanding, ordered steps with checks, and any essential missing inputs in needs (otherwise []).
 ${requirements}
 State required outcomes in your understanding. Label optional checks in the steps. Plan checks around required outcomes. Combine overlapping checks. If a method may be unavailable, name a permitted fallback and its limits. Keep optional methods optional and preserve all required checks.
@@ -55,6 +61,19 @@ export function readProposal(text:string) {
       plan.steps.some((step:string)=>!step.trim()) || !Array.isArray(plan.needs))
     throw Error("The Director returned an incomplete plan. Use /goal resume to try again.");
   return plan;
+}
+
+export const approvalRetry = "A native approval request after a sandbox restriction is a permitted escalation, not a duplicate retry. Never repeat an operation after an explicit approval denial.";
+
+export function executorAssignment(instruction:string, goalExecution:boolean, reviewer?:Review["reviewer"]) {
+  if (!goalExecution || !reviewer) return instruction;
+  const who = reviewer==="user" ? "The user reviews requests." : "Codex automatically reviews eligible requests.";
+  return `You are executing an approved goal in Workspace with on-request approvals. Earlier read-only inspection limits applied only to inspection. ${who}
+Fix ordinary errors normally. If the sandbox blocks a necessary, in-scope operation, immediately request native Codex approval for that specific operation before exploring alternatives. Use the shell tool's require_escalated option with a short justification when applicable. You do not need another instruction from the Director. Wait for the decision.
+${approvalRetry} If approval is denied or unavailable, respect the restriction, use a permitted fallback if appropriate and report any remaining gaps. Never bypass restrictions.
+
+Director assignment:
+${instruction}`;
 }
 
 export function executionRequest(goal:Goal) {

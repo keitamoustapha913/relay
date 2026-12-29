@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Codex } from "@openai/codex-sdk";
 import { Director, delegation, directorSetup, type Ledger } from "../src/delegate/run.ts";
 import { documentText } from "../src/goals/autonomous.ts";
-import { planningRequest, readProposal, finishGoal, executionRequest, result } from "../src/delegate/goal.ts";
+import { executorAssignment, planningRequest, readProposal, finishGoal, executionRequest, result } from "../src/delegate/goal.ts";
 import { goalStatus, acceptGoal, closed } from "../src/goals/status.ts";
 import { outcome, restoredMessages } from "../src/terminal/outcome.ts";
 import type { Goal } from "../src/goals/goal.ts";
@@ -47,6 +47,25 @@ const passed={
 const limited={...passed,verification_status:"partial",goal_status:"completed_with_limitations",
   verification_gaps:["Safari unavailable"],fallback_used:true,fallback_succeeded:true,
   fallback_plan_quote:clause,fallback_evidence:"Node confirmed heading."};
+
+test("Delegate planning distinguishes read-only inspection from execution approval modes",()=>{
+  const goal=task();
+  const before=structuredClone(goal);
+  const ask=planningRequest(goal,"Ask for approval · Workspace","user");
+  const auto=planningRequest(goal,"Approve for me · Workspace","auto_review");
+  for (const prompt of [ask,auto]) {
+    assert.match(prompt,/Planning is read-only and never requests permissions/);
+    assert.match(prompt,/Do not infer missing execution access/);
+    assert.match(prompt,/workspace-write with on-request approvals/);
+    assert.match(prompt,/Plan approval does not grant individual requests/);
+    assert.ok(prompt.includes("Goal: "+goal.objective+"\n"));
+  }
+  assert.match(ask,/The user reviews requests/);
+  assert.match(auto,/Codex automatically reviews eligible requests/);
+  for(const access of ["Read-only","Workspace","Full access"])
+    assert.doesNotMatch(planningRequest(goal,access),/on-request approvals/);
+  assert.deepEqual(goal,before);
+});
 
 test("Delegate needs approval and evidence for each step", () => {
   const goal=task();
@@ -271,4 +290,18 @@ test("cancelling during an assignment closes the Director and interrupts the Exe
     signal:control.signal,readOnly:true,save(){},history:()=>"",event(){}
   }),{name:"AbortError"});
   assert.equal(control.signal.aborted,true);
+});
+
+test("only reviewed goal execution tells Luna to request approval before fallbacks",()=>{
+  const instruction="Check the board in Chrome.";
+  assert.equal(executorAssignment(instruction,true,undefined),instruction);
+  for (const reviewer of ["user","auto_review"] as const) {
+    assert.equal(executorAssignment(instruction,false,reviewer),instruction);
+    const prompt=executorAssignment(instruction,true,reviewer);
+    assert.match(prompt,reviewer==="user" ? /The user reviews requests/ : /Codex automatically reviews eligible requests/);
+    assert.match(prompt,/immediately request native Codex approval.*before exploring alternatives/);
+    assert.match(prompt,/do not need another instruction from the Director/);
+    assert.match(prompt,/Never repeat an operation after an explicit approval denial/);
+    assert.ok(prompt.endsWith(instruction));
+  }
 });

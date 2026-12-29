@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { connection } from "../codex/sessions.ts";
 import { threadUsage, emptyUsage, type Counts, type Usage } from "../codex/usage.ts";
+import { executorAssignment } from "./goal.ts";
+import { reviewedThread } from "../execution/reviewed.ts";
+import type { Review } from "../codex/approvals.ts";
 import { openThread } from "../execution/codex.ts";
 import { describe, type Choice } from "../pair/pair.ts";
 import type { ThreadItem, ThreadOptions } from "@openai/codex-sdk";
@@ -61,6 +64,8 @@ type Hooks = {
   sandboxMode: ThreadOptions["sandboxMode"];
   folder?: string;
   planning?: boolean;
+  goalExecution?: boolean;
+  review?: Review;
   schema?: object;
   history: () => string;
   save: () => void;
@@ -77,9 +82,10 @@ function record(ledger: Ledger, name:string, current:Counts, previous = counts()
 }
 
 // One isolated app-server thread per live Director. Never resume it as a native
-// Codex thread, which would expose built-in tools. The Executor alone uses the SDK.
+// Codex thread, which would expose built-in tools. Only the Executor runs workspace tools.
 export class Director {
   private channel;
+  private cli:string;
   private lifetime = new AbortController();
   private threadId = "";
   private send!: (method:string,id:number,params:object)=>unknown;
@@ -88,6 +94,7 @@ export class Director {
   private setup;
 
   constructor(cli:string, home:string, state: Delegate) {
+    this.cli=cli;
     this.setup = directorSetup(state);
     this.channel = connection(cli,"goal",true,homedir(),this.lifetime.signal);
     this.readUsage = threadUsage(home);
@@ -119,14 +126,18 @@ export class Director {
   private async execute(state:Delegate, ledger:Ledger, instruction:string, readOnly:boolean, hooks:Hooks) {
     // Resolve access on every assignment, including resumed Executor threads.
     const sandboxMode = readOnly ? "read-only" : hooks.sandboxMode ?? "workspace-write";
-    const thread = openThread({...state.executor,workingDirectory:process.cwd(),
-      sandboxMode,approvalPolicy:"never",skipGitRepoCheck:true,
-      networkAccessEnabled:sandboxMode==="danger-full-access"},
-      state.thread, sandboxMode==="workspace-write" ? hooks.folder : undefined);
+    const options = {...state.executor,workingDirectory:process.cwd(),
+      sandboxMode,approvalPolicy:"never" as const,skipGitRepoCheck:true,
+      networkAccessEnabled:sandboxMode==="danger-full-access"};
+    const review = sandboxMode==="workspace-write" && !hooks.planning ? hooks.review : undefined;
+    const thread = review
+      ? reviewedThread(this.cli,options,state.thread ?? null,review,true)
+      : openThread(options,state.thread,sandboxMode==="workspace-write" ? hooks.folder : undefined);
     let response = "";
     let fallback:Counts | undefined;
     try {
-      const {events} = await thread.runStreamed(instruction,{signal:hooks.signal});
+      const assignment = executorAssignment(instruction,!!hooks.goalExecution,review?.reviewer);
+      const {events} = await thread.runStreamed(assignment,{signal:hooks.signal});
       for await (const event of events) {
         if (event.type === "thread.started") { state.thread = event.thread_id; hooks.save(); }
         if (event.type === "item.completed" && event.item.type === "agent_message") response = event.item.text;

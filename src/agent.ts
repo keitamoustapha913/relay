@@ -1,6 +1,9 @@
+import { approvalSummary, reviewAccess, reviewName, type Review } from "./codex/approvals.ts";
+import { askApproval, pendingApprovals } from "./terminal/approval.ts";
+import { reviewedThread } from "./execution/reviewed.ts";
 import { acceptGoal, closed, assessmentTitle } from "./goals/status.ts";
 import { Director, delegation, describeDelegate, withDelegateUsage, type Delegate, type Ledger } from "./delegate/run.ts";
-import { planningRequest, readProposal, executionRequest, finishGoal, proposal, result } from "./delegate/goal.ts";
+import { approvalRetry, planningRequest, readProposal, executionRequest, finishGoal, proposal, result } from "./delegate/goal.ts";
 import { chatMode, goalMode, modeReport } from "./terminal/mode.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
@@ -324,11 +327,25 @@ relay --version        Show the installed version`);
     conversation.goal = goal;
     conversation.add("You",goal.objective,goal.reportRun ??= randomUUID(),!!goal.delegate || backend==="agents");
   }
+  let automaticPending=0;
+  function reviewFor(feed:Activity,role:string):Review|undefined {
+    if (backend!=="codex" || !reviewName(mode)) return;
+    return {
+      role, reviewer:mode==="ask" ? "user" : "auto_review",
+      ask:askApproval,
+      pending:delta=>{automaticPending+=delta;},
+      record(title,details) {
+        feed.report(title,details);
+        if (!interactive) terminalOutput.log(title,details);
+      }
+    };
+  }
   function status(model: string, access = mode) {
     return {
       agent: runtime?.name,
       name: pendingName ?? sessionName ?? "New session",
-      access,
+      access:reviewName(access) ?? access,
+      permissions:()=>approvalSummary(readReports(chatId()),pendingApprovals()+automaticPending),
       model,
       remaining: context ? Math.round(100 * Math.max(0, 1 - context.used / context.limit)) + "%"
         : thread.id ? "?" : "100%",
@@ -367,6 +384,7 @@ relay --version        Show the installed version`);
     directors.clear();
   }
   function delegateAccess() {
+    if (reviewName(mode)) return reviewName(mode)+" · Workspace";
     if (options.sandboxMode==="read-only") return "Read-only";
     if (options.sandboxMode==="danger-full-access") return "Full access · including network";
     return "Workspace · "+process.cwd()+(folder ? " + "+folder : "")+" · offline";
@@ -456,14 +474,18 @@ relay --version        Show the installed version`);
     feed.start(planning?"Preparing a plan":"Reviewing the request","Director");
     try {
       let stalled=0;
-      let prompt=planning ? planningRequest(goal,delegateAccess()) : draft ? executionRequest(goal) : goal.objective;
+      const review=reviewFor(feed,"Executor · "+state.executor.model);
+      let prompt=planning ? planningRequest(goal,delegateAccess(),review?.reviewer) : draft ? executionRequest(goal) : goal.objective;
       do {
         const waiting=messages?.pending.slice() ?? [];
         if (waiting.length) prompt+="\nUser guidance:\n"+waiting.join("\n");
         // A live Director may remember older permissions or a plan approved under different access.
-        const current=planning ? prompt : "Current Executor permissions override earlier access descriptions. "+accessNow()+"\n"+prompt;
+        const goalExecution=!!draft && !planning;
+        const retry=goalExecution && review && options.sandboxMode==="workspace-write" ? approvalRetry+"\n" : "";
+        const current=planning ? prompt : "Current Executor permissions override earlier access descriptions. "+accessNow()+"\n"+retry+prompt;
         const answer=await engine.run(state,ledger,current,{
-          signal:controller.signal,sandboxMode:options.sandboxMode,folder,planning,
+          signal:controller.signal,sandboxMode:options.sandboxMode,folder,planning,goalExecution,
+          review:planning ? undefined : review,
           schema:planning ? proposal : draft ? result : undefined,
           history:()=> {
             const previous=conversation.messages.filter(m=>m.run!==goal.reportRun);
@@ -526,13 +548,19 @@ relay --version        Show the installed version`);
     }
   }
 
-  const accessNow = () => describeAccess(options.sandboxMode, folder);
+  const accessNow = () => reviewName(mode)
+    ? reviewAccess(mode==="ask" ? "user" : "auto_review")
+    : describeAccess(options.sandboxMode, folder);
   async function changePermissions(choice = "") {
     if (!choice) {
-      choice = await ask("Permissions › ", "permissions", folder ? "folder" : mode) || "";
+      choice = await ask("Permissions › ", backend==="codex" ? "permissions" : "basicPermissions", folder ? "folder" : mode) || "";
     }
     if (!choice) return false;
-    const selected = /^([1-4])$/.test(choice) ? ["", "read-only", "workspace", "full", "folder"][Number(choice)] : choice;
+    const selected = /^([1-6])$/.test(choice) ? ["", "read-only", "workspace", "full", "folder","ask","auto"][Number(choice)] : choice;
+    if (reviewName(selected) && backend!=="codex") {
+      terminalOutput.log("Approval modes require /backend codex. Permissions unchanged.");
+      return false;
+    }
     if (selected === "folder") {
       const path = await ask("Folder to create or allow › ");
       if (!path) return false;
@@ -546,8 +574,8 @@ relay --version        Show the installed version`);
         terminalOutput.error(String(error));
         return false;
       }
-    } else if (selected === "read-only" || selected === "workspace" || selected === "full") {
-      const modes = { "read-only": "read-only", workspace: "workspace-write", full: "danger-full-access" } as const;
+    } else if (selected === "read-only" || selected === "workspace" || selected === "full" || selected==="ask" || selected==="auto") {
+      const modes = { ask:"workspace-write", auto:"workspace-write", "read-only": "read-only", workspace: "workspace-write", full: "danger-full-access" } as const;
       options.sandboxMode = modes[selected];
       folder = undefined;
       mode = selected;
@@ -557,7 +585,8 @@ relay --version        Show the installed version`);
     }
     thread = openThread(options, thread.id, folder);
     remember();
-    terminalOutput.log("Permissions:", mode);
+    terminalOutput.log("Permissions:", reviewName(mode) ?? mode);
+    if (!interactive && reviewName(mode)) terminalOutput.log("Requests needing a person are declined without an interactive terminal.");
     return true;
   }
 
@@ -606,7 +635,7 @@ relay --version        Show the installed version`);
     const pair = goal.adaptive ?? goal.pair;
     if (draft.approved) return runGoal(goal, revision);
     while (true) {
-      const access = goal.delegate ? delegateAccess() : pair ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
+      const access = goal.delegate ? delegateAccess() : pair || reviewName(mode) ? accessNow() : mode === "full" ? "Full access as your computer user, including network access."
         : mode === "read-only" ? "Read files only. Cannot save changes."
         : "Can edit files in " + process.cwd() + (folder ? " and " + folder : "") + ".";
       if (pair) syncAccess(pair, access);
@@ -627,7 +656,7 @@ relay --version        Show the installed version`);
         if (goal.delegate) { onPromptPause(abort); process.on("SIGINT",abort); }
         try {
           if (goal.delegate) saveGoal(chatId()!,goal);
-          draft.plan = await (planner ? makePlan(planner, goal, access, planning,controller.signal,!folder && mode==="workspace")
+          draft.plan = await (planner ? makePlan(planner, goal, access, planning,controller.signal,!folder && options.sandboxMode==="workspace-write")
             : delegateTurn(goal,planning,controller,true));
         } catch (error) {
           if (goal.delegate) {
@@ -737,7 +766,7 @@ relay --version        Show the installed version`);
     track(goal,"running",pause);
     const feed = new Activity(goal.reportRun ??= randomUUID(), chatId);
     const messages: Messages = {
-      share, activity: feed,
+      share, activity: feed, review:reviewFor(feed,goal.pair?"Builder":goal.adaptive?"Adaptive":"Goal"),
       record: (who,text) => conversation.add(who === "You" ? "You" : "Relay",text,feed.run,!!goal.delegate || backend==="agents"),
       tokens: context?.total ?? (thread.id ? undefined : 0),
       chat: goal.chat ?? [], draft: "", notice: "", pending: goal.pending ?? [],
@@ -1294,6 +1323,10 @@ relay --version        Show the installed version`);
           const selected=selectBackend(choice,apiKey);
           if(selected!==backend){
             const id=chatId();
+            if (reviewName(mode)) {
+              mode="workspace";
+              terminalOutput.log("Codex approvals disabled. Permissions reset to Workspace.");
+            }
             backend=selected;
             options.model=settings(backend).model;
             options.modelReasoningEffort=settings(backend).modelReasoningEffort;
@@ -1502,10 +1535,12 @@ relay --version        Show the installed version`);
       if (!/^\/permissions(?:\s|$)/.test(task)) {
         try {
           const paid=backend==="agents";
-          const adapter=paid ? apiAdapter() : codexAdapter(thread,localId ? messages=>messages : data().pending);
           ensureLocal(originalTask);
           const reportRun=resumed?.reportRun??randomUUID();
           const feed = new Activity(reportRun, chatId);
+          const review=reviewFor(feed,"Chat · "+(options.model ?? defaults.model));
+          if (review) thread=reviewedThread(cli,options,thread.id,review);
+          const adapter=paid ? apiAdapter() : codexAdapter(thread,localId ? messages=>messages : data().pending);
           feed.start("Reading your request");
           const stop = showActivity(feed);
           if(!resumed || conversation.messages.at(-1)?.text!==originalTask)

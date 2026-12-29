@@ -1,4 +1,5 @@
 import type { ThreadOptions } from "@openai/codex-sdk";
+import { reviewAccess } from "../codex/approvals.ts";
 import { describeAccess } from "../codex/access.ts";
 import { linkBuilder } from "../codex/usage.ts";
 import { approvedDocument } from "../goals/autonomous.ts";
@@ -119,6 +120,7 @@ export async function execute(goal: Goal, ctx: Context) {
           draft: "",
           notice: "",
           pending: [],
+          review: messages.review,
           refresh: messages.refresh,
           status: parallel ? undefined : messages.status,
           updateTokens(total) {
@@ -146,7 +148,7 @@ export async function execute(goal: Goal, ctx: Context) {
             : "",
           parallel
             ? "The approval describes the original project. Use only your copy, even when original paths are mentioned."
-            : "Current access overrides the plan: " + describeAccess(options.sandboxMode, folder),
+            : "Current access overrides the plan: " + (messages.review ? reviewAccess(messages.review.reviewer) : describeAccess(options.sandboxMode, folder)),
           executionGuide,
           ...evidence.flatMap((check, index) => (check ? [`Step ${index + 1} already checked: ${check}`] : [])),
           !parallel &&

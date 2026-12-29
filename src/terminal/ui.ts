@@ -60,7 +60,7 @@ export function wrap(text: string, width: number, limit = Infinity) {
   return [...lines, line];
 }
 
-export type Status = { agent?: string; name: string; access: string; model: string; remaining: string };
+export type Status = { permissions?:()=>string; agent?: string; name: string; access: string; model: string; remaining: string };
 export function header(status: Status, width: number) {
   const access = clip(status.access.charAt(0).toUpperCase() + status.access.slice(1), Math.max(10, Math.floor(width / 2)));
   const left = status.remaining + (width < 45 ? " left" : " context left");

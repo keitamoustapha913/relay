@@ -140,6 +140,7 @@ Type a prompt, or type `/` to browse commands. Use the arrow keys to select a co
 | `/model` | Choose a model and reasoning effort |
 | `/visual` | Ask for a diagram |
 | `/new`, `/resume`, `/rename` | Manage conversations |
+| `/permissions` | Choose workspace access and approval settings |
 | `/compact`, `/tokens` | Manage context and review token use |
 | `/status` | See the current mode, models and how the next message will be handled |
 | `/reports` | Read progress reports |
@@ -151,6 +152,23 @@ The line above the input shows where your next message goes. In normal chat, eac
 Scroll with the mouse wheel, Shift plus the arrow keys, or Page Up and Page Down. Press End to return to the latest message.
 
 Saved sessions are associated with the working directory. Relay stores its goal and message records in `terminal-goals` under `CODEX_HOME` (by default `~/.codex`). Review exported files for private information before sharing them.
+
+## Permissions and approvals
+
+Open `/permissions` to change access. Workspace remains the default. The original numeric choices 1–4 are unchanged. The Codex backend adds two workspace options for chat, Delegate, paired work and goals.
+
+| Command | What happens when an operation needs extra access |
+|---|---|
+| `/permissions workspace` | The sandbox blocks the operation. Relay cannot request an exception. |
+| `/permissions ask` (5) | **Ask for approval** shows you the requested action, reason and scope when available. |
+| `/permissions auto` (6) | **Approve for me** sends eligible requests to Codex’s separate automatic reviewer. It can approve or deny. You may still receive a manual prompt. |
+| `/permissions full` | Commands can use your computer user’s permissions and network without approval prompts. |
+
+Both approval modes keep the workspace sandbox. Routine work inside it proceeds without extra prompts. Planning and explicit read-only inspections cannot request more access. Plan approval still requires typing `approve` where applicable. Delegate’s Director cannot approve its Executor’s requests.
+
+Use the arrow keys to select a decision and Enter to confirm. Decline is selected initially. Esc declines, and Page Up and Page Down scroll long requests. An explicit permission grant can last for a turn. A session grant applies to the current Codex server session, which can end between Relay turns or Executor assignments. Piped input cannot approve requests. A detached interactive session can wait for you to return with `relay attach`.
+
+Use `/status` for decision counts and `/reports` for recorded actions and explanations. Review reports before sharing because they can contain paths and other project details. If Codex cannot confirm the selected reviewer, Relay stops the turn. Choose the mode again after restarting Relay. Switching to the Agents backend resets an approval mode to Workspace.
 
 ## Reviewing goal results
 

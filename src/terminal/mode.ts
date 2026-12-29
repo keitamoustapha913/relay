@@ -94,6 +94,8 @@ export function modeReport(mode: Mode, status: Status, stage?: string, liveCheck
   if (mode.resumeOnContinue) lines.push("Typing “continue” alone resumes the paused work.");
   if (stage) lines.push(stage);
   lines.push("## Session", status.name, "Model · " + status.model, "Access · " + status.access);
+  const permissions=status.permissions?.();
+  if (permissions) lines.push(permissions);
   if (mode.delegate) lines.push("## Delegate chat",describeDelegate(mode.delegate));
   if (goal) {
     const roles = goal.adaptive ?? goal.pair;

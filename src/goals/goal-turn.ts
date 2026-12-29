@@ -1,9 +1,12 @@
-import type { ThreadOptions, UserInput } from "@openai/codex-sdk";
+import { ApprovalHandler, checkReview, reviewSettings, type Review } from "../codex/approvals.ts";
+import type { ThreadOptions, UserInput, Usage } from "@openai/codex-sdk";
 import { connection } from "../codex/sessions.ts";
 import { checkpointSchema, type ChatLine } from "./goal.ts";
 import type { liveProgress } from "../terminal/progress.ts";
 
 export type Messages = {
+  review?: Review;
+  onUsage?: (usage:Usage)=>void;
   share?: import("../sharing/share.ts").Share;
   record?: (who: "You" | "Agent", text:string) => void;
   activity?: import("../terminal/activity.ts").Activity;
@@ -37,6 +40,8 @@ export async function goalTurn(
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
   outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(),
 ) {
+  const review = options.sandboxMode==="workspace-write" ? messages.review : undefined;
+  const approvals = review && new ApprovalHandler(review);
   let response = "";
   let interrupt: (() => void) | undefined;
   let included = messages.pending.length;
@@ -48,18 +53,24 @@ export async function goalTurn(
     messages.refresh?.();
   };
   try {
-    for await (const { id, method, params, result, error, send } of connection(cli, "goal")) {
+    signal.throwIfAborted();
+    for await (const { id, method, params, result, error, send, reply } of connection(cli, "goal")) {
+      // Server request IDs are independent of client IDs, including initialization and steering.
+      if (method && params?.threadId===threadId && approvals &&
+          await approvals.handle(method,params,reply,signal)) continue;
+      if (method && id!=null) throw Error("Unsupported Codex request: "+method);
       if (id === 1) {
         send(threadId ? "thread/resume" : "thread/start", 2, {
           ...(threadId ? { threadId, excludeTurns: true } : { threadSource: pairMode === "isolated" ? "terminal_builder" : "terminal_harness" }),
           cwd, model: options.model, sandbox: options.sandboxMode,
-          approvalPolicy: options.approvalPolicy,
+          ...reviewSettings(options.sandboxMode,review),
           config: {
             "sandbox_workspace_write.writable_roots": folder ? [folder] : [],
-            ...(pairMode && options.sandboxMode === "workspace-write" ? { "sandbox_workspace_write.network_access": false } : {}),
+            ...((pairMode || review) && options.sandboxMode === "workspace-write" ? { "sandbox_workspace_write.network_access": false } : {}),
           },
         });
       } else if (id === 2) {
+        if (review) checkReview(result,review);
         threadId = result.thread.id;
         started(result.thread.id);
         if (signal.aborted) break;
@@ -85,7 +96,11 @@ export async function goalTurn(
         notice(waiting.size ? "Waiting to send remaining messages…" : "Message received by Relay.");
       } else if (params?.threadId === threadId) {
         if (method === "thread/tokenUsage/updated") {
-          const total = params.tokenUsage.total?.totalTokens;
+          const counts=params.tokenUsage.total;
+          if (counts) messages.onUsage?.({input_tokens:counts.inputTokens,cached_input_tokens:counts.cachedInputTokens,
+            cache_write_input_tokens:counts.cacheWriteInputTokens ?? 0, output_tokens:counts.outputTokens,
+            reasoning_output_tokens:counts.reasoningOutputTokens ?? 0});
+          const total = counts?.totalTokens;
           const used = params.tokenUsage.last?.totalTokens;
           const limit = params.tokenUsage.modelContextWindow;
           if (messages.status && Number.isFinite(used) && limit > 0) {
@@ -104,6 +119,7 @@ export async function goalTurn(
             agentMessage: "agent_message", commandExecution: "command_execution",
             fileChange: "file_change", webSearch: "web_search", mcpToolCall: "mcp_tool_call", dynamicToolCall: "tool_call",
           };
+          if (item.type==="fileChange") item.changes=item.changes.map((c:any)=>({...c,kind:c.kind?.type ?? c.kind}));
           if (types[item.type]) update({ ...item, type: types[item.type] }, complete);
         } else if (method === "turn/plan/updated") {
           update({ type: "todo_list", id: params.turnId, items: params.plan.map(
@@ -118,6 +134,7 @@ export async function goalTurn(
     }
     throw new Error("Goal stopped.");
   } finally {
+    approvals?.close();
     if (interrupt) signal.removeEventListener("abort", interrupt);
     messages.send = undefined;
   }

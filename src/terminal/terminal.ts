@@ -1,3 +1,5 @@
+import { reviewName } from "../codex/approvals.ts";
+import { approvalKey, drawApproval } from "./approval.ts";
 import { modeLine, type Mode } from "./mode.ts";
 import { ReportMenu } from "./report-menu.ts";
 import { layoutLine, messageLines, type Speaker, type TranscriptLine } from "./messages.ts";
@@ -51,9 +53,11 @@ const permissions = [
   ["workspace", "Edit the workspace (default)"],
   ["full", "Files, commands and network as your user, no approval"],
   ["folder", "Workspace plus one folder (created if missing)"],
+  ["ask", "You decide when Codex requests extra access"],
+  ["auto", "Codex reviews eligible requests automatically"],
 ];
 
-export const menu = permissions.map(([name, text], i) => `${i + 1}  ${name}  ${text}`).join("\n");
+export const menu = permissions.map(([name, text], i) => `${i + 1}  ${reviewName(name) ?? name}  ${text}`).join("\n");
 
 export function createTerminal(share?: import("../sharing/share.ts").Share, agent = "default") {
   const interactive = Boolean(stdin.isTTY && stdout.isTTY);
@@ -172,7 +176,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
         rows.push(" " + accent(group));
       }
       const number = options.length ? (options.indexOf(choices[i]) + 1) + "  " : "";
-      const label = number + name;
+      const label = number + (kind==="permissions" ? reviewName(name) ?? name : name);
       const item = stacked ? label : pad(label, Math.max(15, cells(label) + 2)) + text;
       const row = clip((i === index ? "› " : "  ") + item, width);
       rows.push(" " + (i === index ? highlight(pad(row, width)) : row));
@@ -185,7 +189,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
   }
 
   function draw() {
-    if (!interactive || closed || goalKey || share?.draw()) return;
+    if (!interactive || closed || drawApproval() || goalKey || share?.draw()) return;
     const width = Math.max(2, stdout.columns - 3);
     const height = stdout.rows;
     const top = status && height >= 7 && width >= 18 ? header(status, width).map(line => " " + line) : [];
@@ -278,6 +282,7 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
   }
 
   function onKey(text: string, key: Key) {
+    if (approvalKey(key)) return;
     if (share?.key(key)) return;
     if (detach && paste === undefined && key.ctrl && key.name === "d") return detach();
     if (pausePrompt && key.ctrl && key.name==="c")return pausePrompt();
@@ -388,10 +393,10 @@ export function createTerminal(share?: import("../sharing/share.ts").Share, agen
     } else kind = picker;
     reportMenu = reports ? new ReportMenu() : undefined;
 
-    options = Array.isArray(picker) ? picker : picker === "permissions" ? permissions : picker === "goalModes" ? goalModes : [];
+    options = Array.isArray(picker) ? picker : picker === "permissions" ? permissions : picker === "basicPermissions" ? permissions.slice(0,4) : picker === "goalModes" ? goalModes : [];
     if (!interactive && picker === "goalModes") console.log(goalHint);
     index = Math.max(0, options.findIndex(([name]) => name === current));
-    if (!interactive) options.forEach(([name, text], i) => console.log(i + 1, name, text));
+    if (!interactive) options.forEach(([name, text], i) => console.log(i + 1, picker==="permissions" ? reviewName(name) ?? name : name, text));
     if (!closed) {
       label = prompt;
       rl.setPrompt(interactive ? "" : prompt);
