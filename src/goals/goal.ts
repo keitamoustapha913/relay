@@ -11,6 +11,7 @@ type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
   delegate?: import("../delegate/run.ts").Delegate;
+  assessmentAttempts?: import("../delegate/goal.ts").AssessmentAttempt[];
   assessment?: import("../delegate/goal.ts").Assessment;
   adaptive?: import("../adaptive/schedule.ts").Adaptive;
   reportRun?: string;

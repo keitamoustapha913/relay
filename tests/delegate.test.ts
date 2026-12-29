@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Codex } from "@openai/codex-sdk";
 import { Director, delegation, directorSetup, type Ledger } from "../src/delegate/run.ts";
 import { documentText } from "../src/goals/autonomous.ts";
-import { executorAssignment, planningRequest, readProposal, finishGoal, executionRequest, result } from "../src/delegate/goal.ts";
+import { executorAssignment, planningRequest, readProposal, assessGoal, correctionRequest, finishGoal, executionRequest, result } from "../src/delegate/goal.ts";
 import { goalStatus, acceptGoal, closed } from "../src/goals/status.ts";
 import { outcome, restoredMessages } from "../src/terminal/outcome.ts";
 import type { Goal } from "../src/goals/goal.ts";
@@ -135,6 +135,13 @@ test("a restored audit carries the approved scope, evidence and previous obstruc
   assert.match(prompt,/File exists/);
   assert.match(prompt,/safari-access/);
   assert.match(prompt,/Never substitute for an explicitly mandatory requirement/);
+  assert.match(prompt,/first implementation assignment.*verification checklist/);
+  assert.match(prompt,/Before requesting another Executor assignment.*materially change your completion decision/);
+  assert.match(prompt,/Do not repeat successful checks/);
+  assert.match(prompt,/Request only the missing evidence/);
+  assert.match(prompt,/stop delegating and return the final assessment immediately/);
+  assert.match(prompt,/Continue investigating any genuine required failure/);
+  assert.doesNotMatch(planningRequest(restored,"Workspace"),/stop delegating/);
   finishGoal(restored,JSON.stringify(missing));
   assert.equal(restored.assessment.obstruction.turns,2);
   assert.equal(restored.status,"continue");
@@ -268,6 +275,12 @@ test("unchanged assignments and reports, persistent threads, permissions and rou
     ["same-worker","workspace-write",false,"workspace",[]],
     ["same-worker","read-only",false,"inspect",[]],
   ]);
+  const before=state.rounds;
+  for (const prompt of ["inspect","write"]) {
+    assert.match(await engine.run(state,ledger,prompt,{...full,assessmentOnly:true}),/Assessment correction only/);
+  }
+  assert.equal(state.rounds,before);
+  assert.equal(calls.length,8);
   await assert.rejects(engine.run(state,ledger,"loop",hooks),/round limit/);
   assert.equal(calls.length,18);
 });
@@ -303,5 +316,82 @@ test("only reviewed goal execution tells Luna to request approval before fallbac
     assert.match(prompt,/do not need another instruction from the Director/);
     assert.match(prompt,/Never repeat an operation after an explicit approval denial/);
     assert.ok(prompt.endsWith(instruction));
+  }
+});
+
+test("an approved Chrome fallback can verify the full outcome without inventing gaps",()=>{
+  const goal=task();
+  const chrome="Use direct Chrome DevTools Protocol interaction if automation libraries are unavailable.";
+  goal.autonomous!.plan!.steps[1]=chrome;
+  finishGoal(goal,JSON.stringify({...passed,fallback_used:true,fallback_succeeded:true,
+    fallback_plan_quote:chrome,fallback_evidence:"Chrome verified all twelve moves using CDP."}));
+  assert.equal(goal.status,"done");
+  assert.equal(goalStatus(goal).verification,"Passed");
+  assert.deepEqual(goal.assessment?.verification_gaps,[]);
+  assert.match(outcome(goal),/Approved fallback · Passed/);
+});
+
+test("incomplete or unsuccessful checks never close a goal, even during correction",()=>{
+  for (const change of [
+    {required_checks:"missing"}, {required_checks:"failed"}, {verification_status:"failed"},
+    {verification_gaps:["Mandatory visual check unavailable"]}, {evidence:["Written",""]},
+    {fallback_succeeded:false}, {fallback_plan_quote:"Use Firefox instead."},
+    {fallback_evidence:""}, {blocker:"Chrome did not launch."}, {implementation_status:"partial"}
+  ]) {
+    const goal=task();
+    const text=JSON.stringify({...limited,...passed,fallback_used:true,fallback_succeeded:true,
+      fallback_plan_quote:clause,fallback_evidence:"Observed heading",...change});
+    const snapshots:Goal[]=[];
+    const save=()=>snapshots.push(JSON.parse(JSON.stringify(goal)));
+    for (const attempt of [0,1]) {
+      const prompt=assessGoal(goal,text,attempt,save)!;
+      assert.match(prompt,/Do not call the Executor/);
+      assert.ok(prompt.includes(goal.assessmentAttempts!.at(-1)!.reason!));
+    }
+    assert.throws(()=>assessGoal(goal,text,2,save),/Two corrections failed/);
+    assert.equal(snapshots.length,3);
+    const restored=snapshots.at(-1)!;
+    assert.equal(restored.assessment,undefined);
+    assert.equal(restored.autonomous?.evidence,undefined);
+    assert.equal(restored.step,0);
+    assert.equal(closed(restored),false);
+    assert.deepEqual(restored.assessmentAttempts?.map(a=>a.correction),[0,1,2]);
+    assert.equal(restored.assessmentAttempts![0].answer,text);
+    assert.match(correctionRequest(restored.assessmentAttempts!.at(-1)!),/Rejected assessment/);
+  }
+});
+
+test("assessment-only correction preserves the rejected evidence and promotes only validated results",()=>{
+  const goal=task();
+  const rejected=JSON.stringify({...passed,verification_status:"partial"});
+  const save=()=>{};
+  assert.match(assessGoal(goal,rejected,0,save)!,/requires verification_status passed/);
+  assert.equal(goal.assessment,undefined);
+  assert.match(assessGoal(goal,"{",1,save)!,/valid JSON/);
+  const corrected=JSON.stringify({...passed,required_checks:"failed",verification_status:"failed",
+    goal_status:"failed",blocker:"Chrome assertion failed",evidence:["File exists","Count mismatch"]});
+  assert.equal(assessGoal(goal,corrected,2,save),undefined);
+  assert.equal(goal.status,"blocked");
+  assert.equal(closed(goal),false);
+  assert.equal(goal.assessmentAttempts![0].answer,rejected);
+  assert.equal(goal.assessmentAttempts![2].answer,corrected);
+  assert.equal(goal.assessmentAttempts![2].reason,undefined);
+  assert.deepEqual(goal.autonomous?.evidence,["File exists","Count mismatch"]);
+  assert.throws(()=>acceptGoal(goal));
+});
+
+test("a corrected assessment can close the goal or explicitly request more work",()=>{
+  for (const corrected of [passed,{...missing,goal_status:"in_progress"}]) {
+    const goal=task();
+    const save=()=>{};
+    const bad=JSON.stringify({...passed,verification_gaps:["Unconfirmed"]});
+    const retry=assessGoal(goal,bad,0,save);
+    assert.match(retry!,/outstanding verification_gaps/);
+    const restored:Goal=JSON.parse(JSON.stringify(goal));
+    assert.equal(correctionRequest(restored.assessmentAttempts!.at(-1)!),retry);
+    assert.equal(assessGoal(restored,JSON.stringify(corrected),1,save),undefined);
+    assert.equal(restored.assessmentAttempts?.length,2);
+    assert.equal(restored.assessmentAttempts?.at(-1)?.reason,undefined);
+    assert.equal(restored.status,corrected.goal_status==="completed" ? "done" : "continue");
   }
 });

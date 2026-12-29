@@ -3,7 +3,7 @@ import { askApproval, pendingApprovals } from "./terminal/approval.ts";
 import { reviewedThread } from "./execution/reviewed.ts";
 import { acceptGoal, closed, assessmentTitle } from "./goals/status.ts";
 import { Director, delegation, describeDelegate, withDelegateUsage, type Delegate, type Ledger } from "./delegate/run.ts";
-import { approvalRetry, planningRequest, readProposal, executionRequest, finishGoal, proposal, result } from "./delegate/goal.ts";
+import { approvalRetry, planningRequest, readProposal, executionRequest, assessGoal, correctionRequest, proposal, result } from "./delegate/goal.ts";
 import { chatMode, goalMode, modeReport } from "./terminal/mode.ts";
 import { execute } from "./adaptive/run.ts";
 import { agentList, startAgent, launch, type Runtime } from "./runtime/background.ts";
@@ -476,6 +476,12 @@ relay --version        Show the installed version`);
       let stalled=0;
       const review=reviewFor(feed,"Executor · "+state.executor.model);
       let prompt=planning ? planningRequest(goal,delegateAccess(),review?.reviewer) : draft ? executionRequest(goal) : goal.objective;
+      const rejected=draft && !planning ? goal.assessmentAttempts?.at(-1) : undefined;
+      let correction=0;
+      if (rejected?.reason && !messages?.pending.length) {
+        prompt+="\n"+correctionRequest(rejected);
+        correction=1;
+      }
       do {
         const waiting=messages?.pending.slice() ?? [];
         if (waiting.length) prompt+="\nUser guidance:\n"+waiting.join("\n");
@@ -484,7 +490,7 @@ relay --version        Show the installed version`);
         const retry=goalExecution && review && options.sandboxMode==="workspace-write" ? approvalRetry+"\n" : "";
         const current=planning ? prompt : "Current Executor permissions override earlier access descriptions. "+accessNow()+"\n"+retry+prompt;
         const answer=await engine.run(state,ledger,current,{
-          signal:controller.signal,sandboxMode:options.sandboxMode,folder,planning,goalExecution,
+          signal:controller.signal,sandboxMode:options.sandboxMode,folder,planning,goalExecution,assessmentOnly:correction>0,
           review:planning ? undefined : review,
           schema:planning ? proposal : draft ? result : undefined,
           history:()=> {
@@ -508,12 +514,20 @@ relay --version        Show the installed version`);
         if (planning) return readProposal(answer);
         messages!.pending.splice(0,waiting.length);
         if (messages!.pending.length) {
+          correction=0;
           prompt="Apply the latest guidance before finishing. "+(draft ? executionRequest(goal) : "");
           continue;
         }
         if (draft) {
           const previous=goal.note;
-          finishGoal(goal,answer);
+          const retryPrompt=assessGoal(goal,answer,correction,save);
+          if (retryPrompt) {
+            prompt=retryPrompt;
+            correction++;
+            feed.start("Correcting assessment ("+correction+"/2)","Director");
+            continue;
+          }
+          correction=0;
           if (goal.status==="continue") {
             // A repeated in-progress response must not spin forever without new evidence.
             stalled=!waiting.length && previous?.verified===goal.note!.verified &&

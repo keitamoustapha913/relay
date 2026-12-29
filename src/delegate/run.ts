@@ -65,6 +65,7 @@ type Hooks = {
   folder?: string;
   planning?: boolean;
   goalExecution?: boolean;
+  assessmentOnly?: boolean;
   review?: Review;
   schema?: object;
   history: () => string;
@@ -191,6 +192,10 @@ export class Director {
         if (m.method === "item/tool/call") {
           const a = p.arguments;
           if (p.tool !== this.setup.dynamicTools[0].name || ++rounds>10) throw Error("Unexpected tool or Delegate round limit reached.");
+          if (hooks.assessmentOnly) {
+            m.reply({success:false,contentItems:[{type:"inputText",text:"Assessment correction only. Return in_progress if more work is needed."}]});
+            continue;
+          }
           if (!a || typeof a.instruction!=="string" || !a.instruction.trim() || !["workspace","read-only"].includes(a.access))
             throw Error("Invalid Executor assignment.");
           const round = ++state.rounds;
