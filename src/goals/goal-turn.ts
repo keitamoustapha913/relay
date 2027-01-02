@@ -33,17 +33,27 @@ export type Messages = {
   send?: (message: string) => void;
 };
 
+export const clarificationSettings = {
+  ephemeral:true, environments:[], isolatedDynamicTools:true, dynamicTools:[],
+  baseInstructions:"Assess the supplied checkpoint only. No tools or external actions.",
+  developerInstructions:"Use only the supplied record. Never invent evidence.",
+};
+
 // Unlike the SDK's single-request runner, this connection can take new input mid-step.
 export async function goalTurn(
   cli: string, threadId: string | null, options: ThreadOptions, folder: string | undefined,
   input: UserInput[], signal: AbortSignal, messages: Messages,
   started: (id: string) => void, update: ReturnType<typeof liveProgress>["update"],
-  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared", cwd = process.cwd(),
+  outputSchema: unknown = checkpointSchema, pairMode?: "isolated" | "shared" | "clarify", cwd = process.cwd(),
 ) {
+  const isolatedReview=pairMode==="clarify";
+  if (isolatedReview && (threadId || folder || options.sandboxMode!=="read-only"))
+    throw Error("Clarification requires a separate read-only thread.");
   const review = options.sandboxMode==="workspace-write" ? messages.review : undefined;
   const approvals = review && new ApprovalHandler(review);
   let response = "";
   let interrupt: (() => void) | undefined;
+  const initialTokens=messages.tokens ?? 0;
   let included = messages.pending.length;
   let request = 10;
   const waiting = new Map<number, string>();
@@ -54,7 +64,7 @@ export async function goalTurn(
   };
   try {
     signal.throwIfAborted();
-    for await (const { id, method, params, result, error, send, reply } of connection(cli, "goal")) {
+    for await (const { id, method, params, result, error, send, reply } of connection(cli, "goal", isolatedReview)) {
       // Server request IDs are independent of client IDs, including initialization and steering.
       if (method && params?.threadId===threadId && approvals &&
           await approvals.handle(method,params,reply,signal)) continue;
@@ -64,12 +74,16 @@ export async function goalTurn(
           ...(threadId ? { threadId, excludeTurns: true } : { threadSource: pairMode === "isolated" ? "terminal_builder" : "terminal_harness" }),
           cwd, model: options.model, sandbox: options.sandboxMode,
           ...reviewSettings(options.sandboxMode,review),
+          ...(isolatedReview ? clarificationSettings : {}),
           config: {
             "sandbox_workspace_write.writable_roots": folder ? [folder] : [],
             ...((pairMode || review) && options.sandboxMode === "workspace-write" ? { "sandbox_workspace_write.network_access": false } : {}),
           },
         });
       } else if (id === 2) {
+        if (isolatedReview && (result.sandbox?.type!=="readOnly" || result.sandbox.networkAccess!==false ||
+            result.approvalPolicy!=="never" || !result.thread?.ephemeral))
+          throw Error("Codex did not confirm isolated read-only clarification.");
         if (review) checkReview(result,review);
         threadId = result.thread.id;
         started(result.thread.id);
@@ -83,6 +97,7 @@ export async function goalTurn(
         interrupt = () => send("turn/interrupt", 4, { threadId, turnId });
         signal.addEventListener("abort", interrupt, { once: true });
         if (signal.aborted) interrupt();
+        if (isolatedReview) continue;
         messages.send = message => {
           included++;
           const key = request++;
@@ -103,10 +118,11 @@ export async function goalTurn(
           const total = counts?.totalTokens;
           const used = params.tokenUsage.last?.totalTokens;
           const limit = params.tokenUsage.modelContextWindow;
-          if (messages.status && Number.isFinite(used) && limit > 0) {
+          if (!isolatedReview && messages.status && Number.isFinite(used) && limit > 0) {
             messages.status.remaining = Math.round(100 * Math.max(0, 1 - used / limit)) + "%";
           }
-          if (Number.isFinite(total)) {
+          if (isolatedReview && Number.isFinite(total)) messages.tokens=initialTokens+total;
+          else if (Number.isFinite(total)) {
             if (messages.updateTokens) messages.updateTokens(total);
             else messages.tokens = total;
           }

@@ -300,7 +300,7 @@ test("cancelling during an assignment closes the Director and interrupts the Exe
     }
   }));
   await assert.rejects(engine.run(state,{},"inspect",{
-    signal:control.signal,readOnly:true,save(){},history:()=>"",event(){}
+    signal:control.signal,sandboxMode:"read-only",save(){},history:()=>"",event(){}
   }),{name:"AbortError"});
   assert.equal(control.signal.aborted,true);
 });

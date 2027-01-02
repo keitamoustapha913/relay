@@ -111,7 +111,7 @@ export class Activity {
     const prefix = work ? work + (/[.!?…]$/.test(work) ? " " : ". ") : "";
     this.report("Step " + n + " · " + label, prefix + "Check · " + check, n);
   }
-  checkpoint(goal: Goal, planning: boolean) {
+  checkpoint(goal: Goal, planning: boolean, finalReport?: string) {
     const plan = goal.autonomous, board = goal.pair?.board;
     const steps = plan?.plan?.steps ?? board?.steps ?? [];
     steps.forEach((label, i) => {
@@ -119,6 +119,7 @@ export class Activity {
       const action = plan?.actions?.[i] || board?.results[i+1]?.action;
       if (check) this.stepReport(i+1, label, action, check);
     });
+    if (finalReport) return this.report(goal.status==="done" ? "Task complete" : "Needs attention", finalReport);
     const note = goal.note;
     if (goal.status === "blocked") this.report("Needs attention", goal.pair?.unavailable || note?.next || goal.pair?.summary || "Work stopped.");
     else if (goal.status === "done" && goal.pair?.summary) this.report("Goal complete", goal.pair.summary);

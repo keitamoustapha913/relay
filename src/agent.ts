@@ -28,7 +28,10 @@ import { workspace, localChats } from "./codex/workspace.ts";
 import { seedThread, compact, listSessions, renameSession, type Session } from "./codex/sessions.ts";
 import { clearGoal, checkpoint, handoff, loadGoal, saveGoal, showGoal, type Goal } from "./goals/goal.ts";
 import { goalInput } from "./goals/goal-input.ts";
-import { approve, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
+import { solo } from "./goals/solo/planning.ts";
+import { assess, clarify, refreshEvidence } from "./goals/solo/completion.ts";
+import { executionGuide, clarificationPrompt, clarificationSchema } from "./goals/solo/execution.ts";
+import { approvedDocument, soloWorkSchema, approve, checkPlan, documentText, instructions, makePlan, workSchema } from "./goals/autonomous.ts";
 import { builderSchema, syncAccess, builderResult, describe, pairedInput, plannerResult, plannerSchema, type Choice, type Pair } from "./pair/pair.ts";
 import { goalTurn as nativeTurn, type Messages } from "./goals/goal-turn.ts";
 import { liveProgress, addChat } from "./terminal/progress.ts";
@@ -909,10 +912,32 @@ relay --version        Show the installed version`);
         const isolated = Boolean(pair?.optimized && !planning);
         const settings = { ...options, ...role };
         if (planning) settings.sandboxMode = "read-only";
+        const continuous=solo(goal);
+        if (continuous) {
+          approvedDocument(goal);
+          await refreshEvidence(goal,controller.signal);
+          if (messages.pending.length && goal.solo) {
+            goal.solo.clarify=false;
+            goal.solo.clarified=false;
+            goal.solo.confirmed=false;
+            if (messages.pending.some(message => message !== recoveryGuide))
+              goal.solo.stale=goal.solo.checks.map(c=>c.id);
+            goal.autonomous!.recovery=undefined;
+            goal.autonomous!.review=false;
+          }
+        }
+        const clarifying=continuous && !!goal.solo?.clarify;
         const guidance = messages.pending.join("\n");
         const input = pair ? pairedInput(goal, guidance, accessNow()) : handoff(goal, guidance);
         if (interactive) input.push({type:"text", text:visualGuide + " Put Visual lines ONLY in commentary, separate from Reply and Plan lines. Keep the final JSON unchanged."});
         if (!pair && goal.autonomous) input.push({ type: "text", text: instructions(goal) });
+        if (clarifying) {
+          settings.sandboxMode="read-only";
+          settings.approvalPolicy="never";
+          input.splice(0,input.length,{type:"text",text:clarificationPrompt(goal)});
+        } else if (continuous) {
+          input.unshift({type:"text",text:executionGuide(goal,accessNow(),!!messages.review && settings.sandboxMode==="workspace-write")});
+        }
         if (pair?.assignment && (!interactive || !ordinary)) terminalOutput.log("Instructions for the builder:", pair.assignment);
         if (role) terminalOutput.log(planning ? "Planner:" : "Builder:", describe(role));
         messages.notice = messages.pending.length ? "Including your message in this step." : "";
@@ -929,7 +954,7 @@ relay --version        Show the installed version`);
           };
         }
         messages.status = status(role ? describe(role) : `${settings.model ?? defaults.model} · ${settings.modelReasoningEffort ?? defaults.effort}`,
-          planning ? "read-only" : mode);
+          planning || clarifying ? "read-only" : mode);
         if (ordinary && pair?.board && (!sessionName || sessionName === goal.objective)) {
           messages.status.name = pair.board.title;
         }
@@ -938,16 +963,18 @@ relay --version        Show the installed version`);
         let turn;
         try {
           const schema = planning ? plannerSchema(pair!, !!goal.autonomous) : pair ? builderSchema(!!goal.autonomous)
-            : goal.autonomous ? workSchema : undefined;
-          turn = await executeTurn(cli, isolated ? null : thread.id, settings, planning ? undefined : folder, input, controller.signal,
+            : clarifying ? clarificationSchema : continuous ? soloWorkSchema : goal.autonomous ? workSchema : undefined;
+          turn = await executeTurn(cli, isolated || clarifying ? null : thread.id, settings, planning || clarifying ? undefined : folder, input, controller.signal,
             messages, id => {
+              if (clarifying) return;
               if (isolated && backend==="codex") linkBuilder(home, thread.id!, id);
               else if (!thread.id) thread = openThread(options, id, folder);
               remember();
               conversation.flush();
               saveRun(thread.id!);
-            }, progress.update, schema, isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
+            }, progress.update, schema, clarifying ? "clarify" : isolated ? "isolated" : pair ? "shared" : undefined).finally(progress.stop);
           if (!thread.id || controller.signal.aborted) break;
+          if (continuous) approvedDocument(goal);
           if (planning) {
             const gap = JSON.parse(turn.response).permissionGap?.trim();
             if (gap && !pair!.accessFixed) {
@@ -966,18 +993,29 @@ relay --version        Show the installed version`);
             if (firstAssignment && pair!.direction && (!interactive || !ordinary)) terminalOutput.log(formatDirection(pair!.direction));
             if (!interactive || goal.status === "continue") terminalOutput.log("Planner:", pair!.summary);
           } else {
-            const next = checkpoint(goal, turn.response);
+            const next = clarifying ? goal : checkpoint(goal, turn.response);
             if (ordinary) {
               stalled = next.note?.verified === goal.note?.verified && next.note?.current === goal.note?.current ? stalled + 1 : 0;
             }
             if (next.autonomous) {
-              const previous = goal.autonomous?.evidence?.filter(Boolean).length ?? 0;
-              checkPlan(next, turn.response);
-              const checked = next.autonomous.evidence!.filter(Boolean).length;
-              const repeating = next.note?.verified === goal.note?.verified || next.autonomous.review;
-              stalled = checked === previous && repeating && next.status === "continue" ? stalled + 1 : 0;
+              if (clarifying) {
+                await refreshEvidence(next,controller.signal);
+                if (next.solo!.clarify) clarify(next,turn.response);
+                else next.status="continue";
+              } else if (continuous) {
+                await assess(next,turn.response,controller.signal);
+                const unchanged=JSON.stringify(next.solo?.outcomes)===JSON.stringify(goal.solo?.outcomes) &&
+                  JSON.stringify(next.solo?.remaining_required)===JSON.stringify(goal.solo?.remaining_required);
+                stalled=unchanged && next.status==="continue" ? stalled+1 : 0;
+              } else {
+                const previous = goal.autonomous?.evidence?.filter(Boolean).length ?? 0;
+                checkPlan(next, turn.response);
+                const checked = next.autonomous.evidence!.filter(Boolean).length;
+                const repeating = next.note?.verified === goal.note?.verified || next.autonomous.review;
+                stalled = checked === previous && repeating && next.status === "continue" ? stalled + 1 : 0;
+              }
               if (stalled >= 2) {
-                next.autonomous.review = true;
+                if (!continuous) next.autonomous.review = true;
                 next.autonomous.recovery = "Progress stalled. Inspect what failed, try another approach and identify genuine blockers.";
               }
             }
@@ -991,7 +1029,8 @@ relay --version        Show the installed version`);
           failures = 0;
         } catch (error) {
           // A denied operation or an identical checkpoint won't improve by replaying the turn.
-          if (pair && error instanceof Error && /permission denied|access denied|operation not permitted|no change since the previous checkpoint/i.test(error.message)) throw error;
+          if (clarifying) throw error;
+          if ((pair || continuous) && error instanceof Error && /permission denied|access denied|operation not permitted|no change since the previous checkpoint/i.test(error.message)) throw error;
           if ((!goal.autonomous && !pair) || controller.signal.aborted || ++failures > 2) throw error;
           await refreshUsage();
           terminalOutput.log("The step stopped early. Checking the work and trying again.");
@@ -1015,7 +1054,8 @@ relay --version        Show the installed version`);
           goal.status = "continue";
           if (pair) pair.ready = false;
         }
-        feed.checkpoint(goal, planning);
+        const finalReport = continuous && (goal.status==="done" || goal.status==="blocked") ? outcome(goal) : undefined;
+        feed.checkpoint(goal, planning, finalReport);
         saveRun(thread.id);
         if (pair && !planning && (!interactive || (!ordinary && goal.status === "continue"))) {
           terminalOutput.log("Builder report:", goal.note?.current, goal.note?.verified);
@@ -1031,6 +1071,7 @@ relay --version        Show the installed version`);
         if (pair && roles && goal.status !== "continue") terminalOutput.log(splitLabel(roles));
         if (backend==="agents") await compactAgentsIfNeeded(controller.signal);
         if (!interactive && !ordinary && goal.status === "blocked") terminalOutput.log("Use /goal resume [guidance] when ready.");
+        if (continuous && goal.status==="paused") break;
         if (goal.status !== "continue") return;
         if (stalled >= 4) {
           terminalOutput.log("Several attempts made no verifiable progress. Pausing to avoid repeating the same work.");
@@ -1098,7 +1139,13 @@ relay --version        Show the installed version`);
           work.phase !== "blocked" && saved.status !== "accepted")
         return terminalOutput.log("This goal is not awaiting acceptance. Use /goal status to review it.");
       let accepted:Goal;
-      try { accepted = acceptGoal(saved); }
+      try {
+        if (solo(saved) && saved.status==="blocked") {
+          approvedDocument(saved);
+          await refreshEvidence(saved,new AbortController().signal);
+        }
+        accepted = acceptGoal(saved);
+      }
       catch (error) { return terminalOutput.log((error as Error).message); }
       accepted.reportRun ??= randomUUID();
       saveGoal(id,accepted);
@@ -1184,6 +1231,7 @@ relay --version        Show the installed version`);
     if (!autonomous && !pair && !delegate) return runGoal(goal);
     if (adaptive && pair) goal.adaptive={...pair,planningMs:0,executionMs:0,plannerTokens:0,builderTokens:0,calls:0,overlapMs:0};
     else goal.pair = pair;
+    if (autonomous && !pair && !delegate) goal.soloVersion="6k";
     goal.autonomous = { revisions: [] };
     await reviewGoal(goal);
   }

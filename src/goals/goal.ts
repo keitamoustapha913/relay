@@ -1,3 +1,4 @@
+import { solo } from "./solo/planning.ts";
 import { assessmentTitle, goalStatus, statusLines, acceptHint } from "../goals/status.ts";
 import { metrics } from "../adaptive/schedule.ts";
 import { output as terminalOutput } from "../terminal/output.ts";
@@ -10,6 +11,8 @@ const fields = ["current", "verified", "decisions", "remaining", "next"] as cons
 type Note = Record<typeof fields[number], string>;
 export type ChatLine = { who: "You" | "Agent"; text: string };
 export type Goal = {
+  soloVersion?: "6k";
+  solo?: import("./solo/completion.ts").SoloState;
   delegate?: import("../delegate/run.ts").Delegate;
   assessmentAttempts?: import("../delegate/goal.ts").AssessmentAttempt[];
   assessment?: import("../delegate/goal.ts").Assessment;
@@ -110,7 +113,7 @@ export function handoff(goal: Goal, guidance = ""): UserInput[] {
 The goal above is the original request. Honor later user corrections recorded in the note,
 even when they replace parts of that request. The newest user guidance takes priority. Apply messages received during
 work before declaring completion. Carry any lasting changes forward in the decisions field.
-Work autonomously on one substantial milestone toward the goal. Check the actual state first.
+${solo(goal) ? "Work autonomously through the entire approved goal." : "Work autonomously on one substantial milestone toward the goal."} Check the actual state first.
 Use the referenced files as source material and read them as needed. Respect the user's scope.
 Reference paths: ${JSON.stringify(goal.references)}
 Latest checkpoint: ${JSON.stringify(goal.note ?? null)}

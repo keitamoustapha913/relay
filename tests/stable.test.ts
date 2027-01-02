@@ -96,7 +96,7 @@ test("the same folder and chat cannot resume or overwrite experimental work", as
 
 // Exercise the real Agents SDK and its streaming parser without API charges.
 test(
-  "Agents chat, default goal, approval, final review and backend switching",
+  "Agents chat, default goal, Solo approval, integrated review and backend switching",
   { timeout: 30000 },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), "stable-agents-"));
@@ -117,6 +117,13 @@ test(
         needs: [],
         understanding: "Answer",
         steps: ["Answer"],
+        overview: ["Answer"],
+        criteria: [{result:"Give a short answer",rule:"pass"}],
+        purposes: ["required_success"],
+        outcomes: ["passed"], limitations: [], remaining_required: [], blocker:"none",
+        checks: [{id:1,expected:"short answer",observed:"short answer",comparison:"exact",
+          outcome:"passed",applicability:"applies",basis:"",covered:true,shared_check:"",
+          evidence:"One sentence supplied",absent_files:[],files:[],rechecked:true}],
         actions: ["Answered"],
         evidence: ["Checked"],
       };
@@ -206,9 +213,13 @@ test(
     assert.equal(code, 0, output);
     assert.match(output, /Local response/);
     assert.equal(output.match(/Goal reached/g)?.length, 2, output);
-    assert.match(output, /Agents session tokens: 50/);
+    assert.match(output, /Agents session tokens: 40/);
     assert.match(output, /Switched to Codex/);
-    assert.equal(schemas.length, 5);
+    assert.equal(schemas.length, 4);
+    assert.ok(!schemas[1].includes("checks"));
+    assert.ok(schemas[2].includes("criteria"));
+    assert.ok(schemas[3].includes("checks"));
+    assert.match(output,/Completion criteria/);
     assert.ok(schemas[2].includes("steps"));
     assert.ok(
       schemas.every(

@@ -24,12 +24,14 @@ export function workflows(
     isolated: boolean,
     folder?: string,
     cwd?: string,
+    clarify = false,
   ) {
     const prompt = input
       .flatMap((i) => (i.type === "text" ? [i.text] : []))
       .join("\n");
     const request: Request = {
       prompt,
+      ...(clarify ? {toolFree:true} : {}),
       images: input.flatMap((i) => (i.type === "local_image" ? [i.path] : [])),
       history: isolated ? [] : history(),
       instructions:
@@ -101,9 +103,10 @@ export function workflows(
         input,
         schema,
         signal,
-        pairMode === "isolated",
+        pairMode === "isolated" || pairMode === "clarify",
         folder,
         cwd,
+        pairMode === "clarify",
       )) {
         if (e.type === "turn.failed") throw Error(e.error.message);
         if (e.type === "error") throw Error(e.message);

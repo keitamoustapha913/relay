@@ -35,7 +35,7 @@ export function agentsAdapter(apiKey: string, model?: Model): Adapter {
         tracingDisabled: true,
         modelProvider: new OpenAIProvider({ apiKey }),
       });
-      const isolated = request.compact;
+      const isolated = request.compact || request.toolFree;
       const catalog =
         model || isolated ? [] : await skills(request.cwd ?? process.cwd());
       const commandResult = (command: string | string[]) =>

@@ -172,7 +172,11 @@ Use `/status` for decision counts and `/reports` for recorded actions and explan
 
 ## Reviewing goal results
 
-Relay shows implementation and verification separately. For example, an app can be complete while browser checks are restricted by permissions. New Delegate goals use the Director’s structured assessment. Older records and other modes use the saved summary, blocker and evidence to identify verification gaps. If the result is ambiguous, review it with `/goal status`.
+Relay shows implementation and verification separately. For example, an app can be complete while browser checks are restricted by permissions. New **Single model** goals show completion criteria before approval. Relay checks the results against those criteria during execution. A conclusive negative finding can finish an investigation. A required fix still has to work. Use `/goal status` to see individual checks and optional limitations.
+
+On resume, Relay compares the workspace files listed as evidence with their earlier fingerprints using a read-only sandbox. Changed or missing evidence requires a recheck. Relay may ask the model to clarify conflicting results without tools. Plan approval never changes execution permissions. Existing saved goals keep their original approval documents and review process.
+
+New Delegate goals use the Director’s structured assessment. Older records and other modes use the saved summary, blocker and evidence to identify verification gaps. If the result is ambiguous, review it with `/goal status`.
 
 When Relay offers `/goal accept`, choose `/goal resume` to continue checking or `/goal accept` to close the goal with those gaps. Acceptance is final for that goal. The original evidence and limitations stay in the report. Acceptance runs locally without calling a model, changing permissions or marking outstanding checks as passed. Use `approve` during plan review to begin work.
 

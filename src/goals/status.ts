@@ -1,3 +1,5 @@
+import { solo } from "./solo/planning.ts";
+import { soloStatus, satisfied } from "./solo/completion.ts";
 import type { Goal } from "./goal.ts";
 
 // Existing checkpoints contain prose, including evidence describing checks
@@ -37,6 +39,7 @@ export function assessmentTitle(goal:Goal) {
 }
 
 export function goalStatus(goal: Goal) {
+  if (solo(goal)) return soloStatus(goal);
   const { status, autonomous, note, pair } = goal;
   const accepted = status === "accepted";
   if (goal.assessment) {
@@ -78,6 +81,19 @@ export function statusLines(goal:Goal) {
   const a=goal.assessment;
   if (a?.fallback_used) lines.push("Approved fallback · "+(a.fallback_succeeded ? "Passed" : "Inconclusive or failed")+" — "+a.fallback_evidence);
   if (a?.verification_gaps.length) lines.push("Unverified checks", ...a.verification_gaps.map(gap=>"- "+gap));
+  if (solo(goal) && goal.solo) {
+    const s=goal.solo;
+    lines.push("Completion criteria");
+    goal.autonomous!.plan!.criteria!.forEach((item,i)=>{
+      const check=s.checks[i];
+      const label=s.stale.includes(i+1) ? "Recheck" : s.remaining_required.includes(i+1) && check.outcome!=="failed" ? "Open" : satisfied(item.rule,check) ?
+        check.outcome==="not_applicable" ? "Not applicable" : item.rule==="observe" ? "Investigated" : "Passed" :
+        check.outcome==="failed" ? "Failed" : "Open";
+      lines.push("- "+label+" · "+item.result+" — "+(check.basis || check.evidence || check.observed));
+    });
+    if (s.conflicts.length) lines.push("Unresolved checks",...s.conflicts);
+    if (s.limitations.length) lines.push("Optional limitations",...s.limitations);
+  }
   return lines;
 }
 
